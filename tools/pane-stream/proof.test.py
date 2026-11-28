@@ -23,7 +23,7 @@ class PaneStreamProofTest(unittest.TestCase):
     def screen(self, content):
         return f'<hierarchy rotation="0"><node class="android.widget.FrameLayout" package="{PACKAGE}" bounds="[0,0][1080,1920]">{content}</node></hierarchy>'
 
-    def chat(self, choices=True, dots=True, question=True, option=True, clickable=True):
+    def chat(self, choices=False, dots=True, question=True, option=True, clickable=True):
         awaiting = self.screen("".join([
             self.node(text="Opus", bounds="[40,300][300,340]") if choices else "",
             self.node(description="Working", bounds="[40,900][300,940]") if dots else "",
@@ -95,10 +95,10 @@ class PaneStreamProofTest(unittest.TestCase):
             root = Path(temporary)
             self.seed(root)
             self.assertIn("PANE_STREAM_DOTS_MISSING", self.broken(root, "pane-stream-chat-awaiting.xml", self.chat(dots=False)[0]))
-            self.assertIn("PANE_STREAM_MODEL_CHOICES_MISSING", self.broken(root, "pane-stream-chat-awaiting.xml", self.chat(choices=False)[0]))
+            self.assertIn("PANE_STREAM_MODEL_CHOICES_PRESENT", self.broken(root, "pane-stream-chat-awaiting.xml", self.chat(choices=True)[0]))
             self.assertIn("PANE_STREAM_QUESTION_MISSING", self.broken(root, "pane-stream-chat-updated.xml", self.chat(question=False)[1]))
             self.assertIn("PANE_STREAM_QUESTION_DISABLED", self.broken(root, "pane-stream-chat-updated.xml", self.chat(clickable=False)[1]))
-            self.assertIn("PANE_STREAM_MODEL_CHOICES_MISSING", self.broken(root, "pane-stream-chat-updated.xml", self.chat(choices=False)[1]))
+            self.assertIn("PANE_STREAM_MODEL_CHOICES_PRESENT", self.broken(root, "pane-stream-chat-updated.xml", self.chat(choices=True)[1]))
             self.assertEqual("off", proof.prove(root)["native_scope"])
 
 
