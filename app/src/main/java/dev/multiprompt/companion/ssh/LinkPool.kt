@@ -63,7 +63,7 @@ class LinkPool<L : Any>(
     private val close: suspend (L) -> Unit,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
-    internal class Held<L>(val identity: LinkPolicy.Identity, val link: L, var inUse: Int, var lastUsedAtMillis: Long)
+    internal class Held<L>(val identity: LinkPolicy.Identity, val link: L, var inUse: Int, var lastUsedAtMillis: Long, var stale: Boolean = false)
 
     class Rented<L : Any> internal constructor(
         private val pool: LinkPool<L>,
@@ -163,11 +163,18 @@ class LinkPool<L : Any>(
         }
     }
 
-    private suspend fun release(hostId: String, entry: Held<L>) = withContext(NonCancellable) {
-        lock(hostId).withLock {
-            entry.inUse--
-            entry.lastUsedAtMillis = now()
+    private suspend fun release(hostId: String, entry: Held<L>) {
+        val closeNow = withContext(NonCancellable) {
+            lock(hostId).withLock {
+                entry.inUse--
+                entry.lastUsedAtMillis = now()
+                if (entry.stale && entry.inUse <= 0) {
+                    held[hostId]?.remove(entry)
+                    true
+                } else false
+            }
         }
+        if (closeNow) runCatching { close(entry.link) }
     }
 
     suspend fun sweep(idleMs: Long = LinkPolicy.IDLE_MS) {
@@ -183,7 +190,11 @@ class LinkPool<L : Any>(
 
     suspend fun dropAll() {
         held.keys.toList().forEach { hostId ->
-            val dropped = lock(hostId).withLock { held.remove(hostId)?.toList().orEmpty() }
+            val dropped = lock(hostId).withLock {
+                val entries = held[hostId] ?: return@withLock emptyList()
+                entries.forEach { it.stale = true }
+                entries.filter { it.inUse <= 0 }.also { entries.removeAll(it.toSet()) }
+            }
             dropped.forEach { runCatching { close(it.link) } }
         }
     }
@@ -200,7 +211,7 @@ class LinkPool<L : Any>(
         val invalid = entries.filter { LinkPolicy.acquire(it.identity, identity, isAlive(it.link)) == LinkPolicy.Acquire.OPEN }
         entries.removeAll(invalid.toSet())
         invalid.forEach { runCatching { close(it.link) } }
-        val current = entries.firstOrNull { it.link !in refused }
+        val current = entries.firstOrNull { !it.stale && it.link !in refused }
         val chosen = if (current != null) {
             current to true
         } else {

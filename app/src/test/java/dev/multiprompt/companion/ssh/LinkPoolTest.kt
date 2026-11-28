@@ -230,10 +230,28 @@ class LinkPoolTest {
     }
 
     @Test
-    fun networkReturnDropsEvenALinkInUseAndTheNextRefreshReconnects() = runBlocking {
+    fun networkReturnRetiresAUsedLinkWithoutBreakingTheWorkOnIt() = runBlocking {
         val server = Server()
         val pool = pool()
-        pool.refresh(server) { pool.dropAll() }
+        pool.refresh(server) { }
+        val held = pool.rent(host.id, LinkPolicy.identity(host)) { server.open() }
+        pool.dropAll()
+        assertFalse(server.opened.first().closed)
+        assertEquals(2, pool.refresh(server) { link -> link.number })
+        assertEquals(2, server.opened.size)
+        assertEquals(1, held.use { it.number })
+        held.release()
+        assertTrue(server.opened.first().closed)
+        assertEquals(2, pool.refresh(server) { link -> link.number })
+        assertEquals(2, server.opened.size)
+    }
+
+    @Test
+    fun networkReturnClosesAnIdleLinkAtOnce() = runBlocking {
+        val server = Server()
+        val pool = pool()
+        pool.refresh(server) { }
+        pool.dropAll()
         assertTrue(server.opened.single().closed)
         assertEquals(2, pool.refresh(server) { link -> link.number })
         assertEquals(2, server.opened.size)
