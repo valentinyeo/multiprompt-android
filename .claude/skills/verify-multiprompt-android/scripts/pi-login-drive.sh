@@ -7,6 +7,7 @@ scroll_to_newest
 "$mpa" screenshot pi-model-choices
 "$mpa" proof --name pi-model-choices --require-text PI_HISTORY_CAUGHT_UP_2569 --forbid-text pi-fast --forbid-text pi-deep --forbid-text ' · current' --forbid-text PI_PANE_ONLY_545 --forbid-desc 'Jump to newest'
 sudo cat /home/verifyssh/reader-requests.jsonl > "$EVIDENCE/pi-model-requests-after.jsonl"
+printf '7\tmodels\tpi\t-\t-\t\n' | sudo -u verifyssh env HOME=/home/verifyssh python3 /home/verifyssh/ai-switch-fixture.py models > /dev/null
 sudo cat /home/verifyssh/ai-switch-models.json > "$EVIDENCE/pi-models-served.json"
 python3 - "$EVIDENCE" > "$EVIDENCE/pi-model-host.json" <<'PYMODEL'
 import json

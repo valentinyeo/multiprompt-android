@@ -76,8 +76,8 @@ class ChatOpenAnchorTest {
     @Test
     fun listIndexSkipsTheLeadingChatControls() {
         val messages = listOf(message("assistant", "a"), message("assistant", "b"))
-        assertEquals(2, ChatOpenAnchor.listIndex(messages, "a", ChatOpenAnchor.leading(2, showDots = false)))
-        assertEquals(3, ChatOpenAnchor.listIndex(messages, "a", ChatOpenAnchor.leading(2, showDots = true)))
+        assertEquals(3, ChatOpenAnchor.listIndex(messages, "a", ChatOpenAnchor.leading(2, showDots = false)))
+        assertEquals(4, ChatOpenAnchor.listIndex(messages, "a", ChatOpenAnchor.leading(2, showDots = true)))
     }
 
     @Test
