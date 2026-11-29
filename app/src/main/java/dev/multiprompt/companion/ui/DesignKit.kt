@@ -679,6 +679,7 @@ internal fun KitNameField(
     error: String? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None,
 ) {
     val colors = kit()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -692,6 +693,7 @@ internal fun KitNameField(
                 onValueChange = onValueChange,
                 singleLine = true,
                 textStyle = Kit.Body.copy(color = colors.text),
+                visualTransformation = visualTransformation,
                 cursorBrush = SolidColor(colors.text),
                 keyboardOptions = keyboardOptions,
                 keyboardActions = keyboardActions,

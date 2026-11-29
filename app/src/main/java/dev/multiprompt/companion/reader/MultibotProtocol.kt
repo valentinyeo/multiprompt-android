@@ -1,0 +1,179 @@
+package dev.multiprompt.companion.reader
+
+import dev.multiprompt.companion.model.TmuxSession
+import java.io.ByteArrayOutputStream
+import org.json.JSONArray
+import org.json.JSONObject
+
+object MultibotProtocol {
+    const val COMMAND = "\"\$HOME/.multibot/multibotd\" --stdio"
+    const val PROTOCOL_VERSION = 1
+    const val READ_ONLY = "Sending on Multibot hosts is coming next; read-only in this release"
+
+    sealed interface Request {
+        data class Hello(val clientVersion: String) : Request
+        data class Ping(val nonce: Long) : Request
+        data class ListSessions(val limit: Int = 50, val includeArchived: Boolean = false) : Request
+        data class ListLifecycleSessions(val limit: Int = 50) : Request
+        data object WatchDirectory : Request
+        data object UnwatchDirectory : Request
+        data class ReadHistory(val sessionId: String, val sourcePath: String, val agent: String,
+            val tail: Int? = null, val beforeOffset: Long? = null, val maxBytes: Int? = null, val knownProbe: String? = null) : Request
+        data class WatchSession(val sessionId: String, val sourcePath: String, val agent: String) : Request
+        data class UnwatchSession(val sessionId: String) : Request
+    }
+
+    sealed interface Event {
+        data class HelloAck(val protocolVersion: Int, val daemonVersion: String, val hostname: String, val pid: Long, val binaryHash: String) : Event
+        data class Pong(val nonce: Long, val serverTimeMs: Long) : Event
+        data class Sessions(val sessions: List<MultibotSessionSummary>) : Event
+        data class History(val sessionId: String, val messages: List<MultibotMessage>, val oldestOffset: Long? = null,
+            val latestOffset: Long? = null, val hasMore: Boolean = false, val fileSize: Long? = null,
+            val fileMtimeMs: Long? = null, val probeSha256: String? = null, val todos: List<MultibotTodoItem> = emptyList()) : Event
+        data class HistoryAppend(val sessionId: String, val messages: List<MultibotMessage>, val latestOffset: Long? = null,
+            val working: Boolean? = null, val todos: List<MultibotTodoItem> = emptyList(), val probeSha256: String? = null) : Event
+        data class SessionUpdated(val session: MultibotSessionSummary) : Event
+        data class SessionArchived(val sessionId: String, val archived: Boolean) : Event
+        data class Error(val code: String, val message: String) : Event
+        data class Unknown(val event: String) : Event
+    }
+
+    class IncompatibleProtocol(val actual: Int) : Exception("Multibot daemon is incompatible on this host (protocol $actual; Android requires $PROTOCOL_VERSION). Update the host daemon.")
+
+    fun validateHelloAck(ack: Event.HelloAck): Result<Unit> =
+        if (ack.protocolVersion == PROTOCOL_VERSION) Result.success(Unit) else Result.failure(IncompatibleProtocol(ack.protocolVersion))
+
+    fun encodeRequest(request: Request): String {
+        val json = JSONObject()
+        fun op(name: String) { json.put("op", name) }
+        fun session(id: String, path: String, agent: String) {
+            json.put("session_id", id).put("source_path", path).put("agent", agent)
+        }
+        when (request) {
+            is Request.Hello -> { op("hello"); json.put("client_version", request.clientVersion) }
+            is Request.Ping -> { op("ping"); json.put("nonce", request.nonce) }
+            is Request.ListSessions -> { op("list_sessions"); json.put("limit", request.limit).put("include_archived", request.includeArchived) }
+            is Request.ListLifecycleSessions -> { op("list_lifecycle_sessions"); json.put("limit", request.limit) }
+            Request.WatchDirectory -> op("watch_directory")
+            Request.UnwatchDirectory -> op("unwatch_directory")
+            is Request.ReadHistory -> {
+                op("read_history"); session(request.sessionId, request.sourcePath, request.agent)
+                json.put("tail", request.tail).put("before_offset", request.beforeOffset)
+                    .put("max_bytes", request.maxBytes).put("known_probe", request.knownProbe)
+            }
+            is Request.WatchSession -> { op("watch_session"); session(request.sessionId, request.sourcePath, request.agent) }
+            is Request.UnwatchSession -> { op("unwatch_session"); json.put("session_id", request.sessionId) }
+        }
+        return json.toString() + "\n"
+    }
+
+    fun decodeEvent(line: String): Event {
+        val json = JSONObject(line)
+        return when (val event = json.getString("event")) {
+            "hello_ack" -> Event.HelloAck(json.getInt("protocol_version"), json.getString("daemon_version"), json.getString("hostname"), json.getLong("pid"), json.optString("binary_hash"))
+            "pong" -> Event.Pong(json.getLong("nonce"), json.getLong("server_time_ms"))
+            "sessions" -> Event.Sessions(json.objects("sessions", ::summary))
+            "history" -> Event.History(json.getString("session_id"), json.objects("messages", ::message), json.long("oldest_offset"),
+                json.long("latest_offset"), json.optBoolean("has_more"), json.long("file_size"), json.long("file_mtime_ms"), json.string("probe_sha256"), json.objects("todos", ::todo))
+            "history_append" -> Event.HistoryAppend(json.getString("session_id"), json.objects("messages", ::message), json.long("latest_offset"),
+                if (json.isNull("working")) null else json.getBoolean("working"), json.objects("todos", ::todo), json.string("probe_sha256"))
+            "session_updated" -> Event.SessionUpdated(summary(json.getJSONObject("session")))
+            "session_archived" -> Event.SessionArchived(json.getString("session_id"), json.getBoolean("archived"))
+            "error" -> Event.Error(json.getString("code"), json.getString("message"))
+            else -> Event.Unknown(event)
+        }
+    }
+
+    private fun summary(j: JSONObject) = MultibotSessionSummary(
+        id = j.getString("id"), agent = j.getString("agent"), title = j.getString("title"), cwd = j.string("cwd"),
+        sourcePath = j.getString("source_path"), updatedAtMs = j.getLong("updated_at_ms"), working = j.getBoolean("working"),
+        lastAssistantId = j.string("last_assistant_id"), lastAssistantPreview = j.string("last_assistant_preview"), lastAssistantMs = j.long("last_assistant_ms"),
+        needsAttention = j.optBoolean("needs_attention"), archived = j.optBoolean("archived"), workspace = j.string("workspace"),
+        subworkers = j.objects("subworkers") { s -> MultibotSubworker(s.getLong("pid"), s.getString("label"), s.string("ticket"), s.string("cwd"), s.string("runtime"), s.string("model"), s.long("started_at_ms")) },
+        model = j.string("model"), effort = j.string("effort"), contextTokens = j.long("context_tokens"), contextLimit = j.long("context_limit"),
+        todosDone = j.optInt("todos_done"), todosTotal = j.optInt("todos_total"), cwdExists = if (j.isNull("cwd_exists")) null else j.getBoolean("cwd_exists"),
+        shellAttached = if (j.isNull("shell_attached")) null else j.getBoolean("shell_attached"), archiveKillProcess = j.optBoolean("archive_kill_process"),
+    )
+
+    private fun message(j: JSONObject): MultibotMessage {
+        val range = j.optJSONArray("source_byte_range")
+        return MultibotMessage(j.getString("id"), j.getString("role"), j.optString("text"), j.long("timestamp_ms"),
+            j.objects("blocks", ::block), j.objects("todos", ::todo), range?.let { it.getLong(0) to it.getLong(1) }, j.string("quoted_message_id"))
+    }
+
+    private fun block(j: JSONObject): MultibotMessageBlock = when (val type = j.getString("type")) {
+        "text" -> MultibotMessageBlock.Text(j.getString("text"))
+        "tool_use" -> MultibotMessageBlock.ToolUse(j.optString("call_id"), j.getString("name"), j.optString("summary"), j.optString("detail"), j.optString("status", "completed"),
+            j.optJSONObject("diff")?.let { d -> MultibotDiffBlock(d.string("path"), d.optInt("added"), d.optInt("removed"), d.optJSONArray("lines")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(), d.optInt("truncated_lines")) }, j.string("output"))
+        "image" -> MultibotMessageBlock.Image(j.string("url"), j.string("local_path"), j.optString("alt"))
+        "question_prompt" -> MultibotMessageBlock.QuestionPrompt(j.getString("prompt_id"), j.optString("provider"), j.objects("questions") { q ->
+            MultibotPromptQuestion(q.getString("question"), q.optString("header"), q.optBoolean("multi_select", q.optBoolean("multiSelect")),
+                q.objects("options") { o -> MultibotPromptOption(o.getString("label"), o.optString("description")) })
+        })
+        else -> MultibotMessageBlock.Unknown(type, j.toString())
+    }
+
+    private fun todo(j: JSONObject) = MultibotTodoItem(j.getString("content"), j.optString("status", "pending"))
+    private fun JSONObject.string(key: String): String? = if (isNull(key)) null else getString(key)
+    private fun JSONObject.long(key: String): Long? = if (isNull(key)) null else getLong(key)
+    private fun <T> JSONObject.objects(key: String, convert: (JSONObject) -> T): List<T> =
+        optJSONArray(key)?.let { a -> (0 until a.length()).map { convert(a.getJSONObject(it)) } }.orEmpty()
+}
+
+data class MultibotSessionSummary(
+    val id: String, val agent: String, val title: String, val cwd: String?, val sourcePath: String, val updatedAtMs: Long, val working: Boolean,
+    val lastAssistantId: String? = null, val lastAssistantPreview: String? = null, val lastAssistantMs: Long? = null,
+    val needsAttention: Boolean = false, val archived: Boolean = false, val workspace: String? = null,
+    val subworkers: List<MultibotSubworker> = emptyList(), val model: String? = null, val effort: String? = null,
+    val contextTokens: Long? = null, val contextLimit: Long? = null, val todosDone: Int = 0, val todosTotal: Int = 0,
+    val cwdExists: Boolean? = null, val shellAttached: Boolean? = null, val archiveKillProcess: Boolean = false,
+) {
+    fun toTmuxSession(hostId: String): TmuxSession = TmuxSession(
+        hostId = hostId, name = id, windows = 1, attachedClients = if (shellAttached == true) 1 else 0,
+        lastActivityEpochSeconds = updatedAtMs / 1000, workingDirectory = cwd.orEmpty(), title = title,
+        preview = lastAssistantPreview.orEmpty(), workspaceName = workspace.orEmpty(),
+        outputActivityEpochSeconds = (lastAssistantMs ?: updatedAtMs) / 1000,
+        replyAtEpochSeconds = lastAssistantMs?.div(1000), replyWaiting = !working && lastAssistantId != null,
+        multibotSessionId = id, multibotAgent = agent, multibotSourcePath = sourcePath,
+        multibotWorking = working, multibotNeedsAttention = needsAttention, multibotArchived = archived,
+    )
+}
+
+data class MultibotSubworker(val pid: Long, val label: String, val ticket: String?, val cwd: String?, val runtime: String?, val model: String?, val startedAtMs: Long?)
+data class MultibotMessage(val id: String, val role: String, val text: String, val timestampMs: Long? = null,
+    val blocks: List<MultibotMessageBlock> = emptyList(), val todos: List<MultibotTodoItem> = emptyList(),
+    val sourceByteRange: Pair<Long, Long>? = null, val quotedMessageId: String? = null)
+sealed interface MultibotMessageBlock {
+    data class Text(val text: String) : MultibotMessageBlock
+    data class ToolUse(val callId: String, val name: String, val summary: String, val detail: String, val status: String,
+        val diff: MultibotDiffBlock?, val output: String?) : MultibotMessageBlock
+    data class Image(val url: String?, val localPath: String?, val alt: String) : MultibotMessageBlock
+    data class QuestionPrompt(val promptId: String, val provider: String, val questions: List<MultibotPromptQuestion>) : MultibotMessageBlock
+    data class Unknown(val type: String, val json: String) : MultibotMessageBlock
+}
+data class MultibotPromptQuestion(val question: String, val header: String, val multiSelect: Boolean, val options: List<MultibotPromptOption>)
+data class MultibotPromptOption(val label: String, val description: String)
+data class MultibotDiffBlock(val path: String?, val added: Int, val removed: Int, val lines: List<String>, val truncatedLines: Int)
+data class MultibotTodoItem(val content: String, val status: String)
+
+class LineAccumulator(private val maxLineBytes: Int = 8 * 1024 * 1024) {
+    private val pending = ByteArrayOutputStream()
+
+    init { require(maxLineBytes > 0) }
+
+    fun append(chunk: ByteArray): List<String> = buildList {
+        chunk.forEach { byte ->
+            if (byte == '\n'.code.toByte()) {
+                val bytes = pending.toByteArray()
+                pending.reset()
+                val size = bytes.size - if (bytes.lastOrNull() == '\r'.code.toByte()) 1 else 0
+                if (size > 0) add(String(bytes, 0, size, Charsets.UTF_8))
+            } else {
+                require(pending.size() < maxLineBytes) { "Multibot daemon sent a line exceeding $maxLineBytes bytes" }
+                pending.write(byte.toInt())
+            }
+        }
+    }
+
+    fun finish() { require(pending.size() == 0) { "Multibot daemon closed during a JSONL message" } }
+}

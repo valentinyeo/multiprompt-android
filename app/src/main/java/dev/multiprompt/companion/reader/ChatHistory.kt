@@ -16,6 +16,7 @@ data class ChatHistoryMessage(
     val unknownId: String? = null,
     val cancellable: Boolean = false,
     val hostItem: String? = null,
+    val multibot: MultibotMessage? = null,
 ) {
     fun transcript(): TranscriptMessage = TranscriptMessage(role, timestamp.ifEmpty { null }, text)
 }
@@ -33,8 +34,53 @@ data class ChatHistory(
     val held: List<QueuedMessages.SentPrompt> = emptyList(),
     val pendingQuestions: List<PendingQuestion> = emptyList(),
     val clearedAt: Double = 0.0,
+    val multibotHostId: String? = null,
+    val multibotMessages: List<MultibotMessage> = emptyList(),
+    val multibotTodos: List<MultibotTodoItem> = emptyList(),
+    val multibotFileSize: Long? = null,
+    val multibotFileMtimeMs: Long? = null,
 ) {
-    val messages: List<ChatHistoryMessage> by lazy { transcript(rows) }
+    val messages: List<ChatHistoryMessage> by lazy {
+        if (multibotHostId == null) transcript(rows) else multibotMessages.map { message ->
+            val body = message.text.ifBlank {
+                message.blocks.filterIsInstance<MultibotMessageBlock.Text>().joinToString("\n") { it.text }
+            }
+            val indicators = message.blocks.mapNotNull { block ->
+                when (block) {
+                    is MultibotMessageBlock.Text -> null
+                    is MultibotMessageBlock.ToolUse -> "[Tool: ${block.name}${block.summary.takeIf { it.isNotBlank() }?.let { " — $it" }.orEmpty()}]"
+                    is MultibotMessageBlock.Image -> "[Image]"
+                    is MultibotMessageBlock.QuestionPrompt -> "[Question] " + block.questions.joinToString("; ") { it.question }
+                    is MultibotMessageBlock.Unknown -> "[${block.type}]"
+                }
+            }
+            ChatHistoryMessage(
+                key = MessageIdentity.multibot(multibotHostId, sid, message.id), role = message.role,
+                text = (listOf(body).filter { it.isNotBlank() } + indicators).joinToString("\n"),
+                timestamp = message.timestampMs?.let { java.time.Instant.ofEpochMilli(it).toString() }.orEmpty(),
+                offset = message.sourceByteRange?.first ?: 0, end = message.sourceByteRange?.second ?: 0,
+                requestId = message.id, multibot = message,
+            )
+        }
+    }
+
+    fun applyMultibot(hostId: String, page: MultibotProtocol.Event.History, older: Boolean = false): ChatHistory {
+        require(!older || sid == page.sessionId)
+        val messages = if (older) (page.messages + multibotMessages).associateBy { it.id }.values.toList()
+            else page.messages.associateBy { it.id }.values.toList()
+        return copy(sid = page.sessionId, multibotHostId = hostId, multibotMessages = messages,
+            start = page.oldestOffset ?: 0, offset = if (older) offset else page.latestOffset ?: 0,
+            more = page.hasMore, probe = page.probeSha256 ?: probe, multibotTodos = if (older) multibotTodos else page.todos,
+            multibotFileSize = page.fileSize ?: multibotFileSize, multibotFileMtimeMs = page.fileMtimeMs ?: multibotFileMtimeMs)
+    }
+
+    fun appendMultibot(append: MultibotProtocol.Event.HistoryAppend): ChatHistory {
+        require(sid == append.sessionId)
+        val patched = multibotMessages.associateByTo(LinkedHashMap()) { it.id }
+        append.messages.forEach { patched[it.id] = it }
+        return copy(multibotMessages = patched.values.toList(), offset = append.latestOffset ?: offset,
+            probe = append.probeSha256 ?: probe, multibotTodos = append.todos)
+    }
 
     private fun transcript(source: List<Row>): List<ChatHistoryMessage> {
         val grouped = LinkedHashMap<String, ChatHistoryMessage>()
@@ -73,6 +119,7 @@ data class ChatHistory(
         sent: List<QueuedMessages.SentPrompt>? = null,
         waiting: List<PendingPrompts.Entry> = emptyList(),
     ): List<ChatHistoryMessage> {
+        if (multibotHostId != null) return messages
         val scoped = replica?.messages?.values.orEmpty().filter { it.sid == sid }
         val waitingIds = waiting.map { it.id }.toSet()
         val source = rows.toMutableList()

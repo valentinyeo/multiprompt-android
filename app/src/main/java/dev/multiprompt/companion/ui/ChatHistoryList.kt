@@ -152,6 +152,7 @@ internal fun ChatHistoryView(
     val hostCards = hostRequest?.takeIf { it.id !in hostClosed }?.cards()?.filter { "${it.callId}#${it.index}" !in hostClosed }.orEmpty()
     val questions = if (hostRequest != null) hostCards else state.history.pendingQuestions
     Column(modifier.fillMaxSize()) {
+        if (connection.readOnly) Text("Read-only Multibot chat", style = Kit.Hint, color = Kit.TextMuted, modifier = Modifier.padding(horizontal = Kit.SideChange))
         state.connectionError?.let { error ->
             KitListGroup(Modifier.padding(horizontal = Kit.SideChange).padding(
                 top = if (LocalReaderStyle.current) ReaderFloatingInset + WindowInsets.statusBars.asPaddingValues().calculateTopPadding() else Kit.SideChange,
@@ -173,7 +174,7 @@ internal fun ChatHistoryView(
             focusKey = focusKey,
             loaded = state.loaded,
             loadFailed = state.connectionError != null,
-            hasOlder = !state.loaded || state.history.start > 0 || state.history.more,
+            hasOlder = if (connection.readOnly) !state.loaded || state.history.more else !state.loaded || state.history.start > 0 || state.history.more,
             agent = agent,
             skills = reader.nativeSkills,
             fontScale = fontScale,

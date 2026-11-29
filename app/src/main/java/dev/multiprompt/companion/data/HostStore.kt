@@ -1,6 +1,7 @@
 package dev.multiprompt.companion.data
 
 import android.content.Context
+import dev.multiprompt.companion.model.HostBackend
 import dev.multiprompt.companion.model.HostProfile
 import org.json.JSONArray
 import org.json.JSONObject
@@ -18,6 +19,7 @@ class HostStore(context: Context) {
                     add(
                         HostProfile(
                             id = item.getString("id"),
+                            backend = HostBackend.fromWire(item.optString("backend")),
                             label = item.getString("label"),
                             hostname = item.getString("hostname"),
                             port = item.optInt("port", 22),
@@ -50,6 +52,7 @@ class HostStore(context: Context) {
             array.put(
                 JSONObject()
                     .put("id", host.id)
+                    .put("backend", host.backend.wire)
                     .put("label", host.label)
                     .put("hostname", host.hostname)
                     .put("port", host.port)

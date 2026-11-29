@@ -2,6 +2,14 @@ package dev.multiprompt.companion.model
 
 import java.util.UUID
 
+enum class HostBackend(val wire: String) {
+    LEGACY("legacy"), MULTIBOT("multibot");
+
+    companion object {
+        fun fromWire(raw: String?): HostBackend = entries.firstOrNull { it.wire == raw } ?: LEGACY
+    }
+}
+
 data class HostProfile(
     val id: String = UUID.randomUUID().toString(),
     val label: String,
@@ -14,6 +22,7 @@ data class HostProfile(
     val hostKeyFingerprint: String? = null,
     val hostKeys: List<String> = emptyList(),
     val dismissedHostKeyFingerprint: String? = null,
+    val backend: HostBackend = HostBackend.LEGACY,
 )
 
 data class HostDraft(
@@ -23,5 +32,6 @@ data class HostDraft(
     val port: String = "22",
     val username: String = "",
     val passphrase: String = "",
+    val backend: HostBackend = HostBackend.LEGACY,
 )
 

@@ -1,0 +1,197 @@
+package dev.multiprompt.companion.reader
+
+import dev.multiprompt.companion.model.HostProfile
+import dev.multiprompt.companion.model.TmuxSession
+import dev.multiprompt.companion.ssh.SshRepository
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentHashMap
+
+interface MultibotTransport {
+    val stdout: ReceiveChannel<ByteArray>
+    val stderr: ReceiveChannel<ByteArray>
+    suspend fun write(bytes: ByteArray)
+    suspend fun exitDescription(): String
+    suspend fun close()
+}
+
+class MultibotConnection internal constructor(
+    val hostId: String,
+    private val open: suspend () -> MultibotTransport,
+    private val timeoutMs: Long = 20_000,
+) : AutoCloseable {
+    constructor(repository: SshRepository, host: HostProfile) : this(host.id, { repository.openMultibot(host) })
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val connectLock = Mutex()
+    private val writeLock = Mutex()
+    private val requestLock = Mutex()
+    private data class Pending(val accepts: (MultibotProtocol.Event) -> Boolean, val result: CompletableDeferred<MultibotProtocol.Event>)
+    @Volatile private var pending: Pending? = null
+    @Volatile private var transport: MultibotTransport? = null
+    private val watchers = ConcurrentHashMap<String, Channel<MultibotProtocol.Event>>()
+    private val _directory = MutableSharedFlow<MultibotProtocol.Event>(extraBufferCapacity = 32)
+    val directory: SharedFlow<MultibotProtocol.Event> = _directory.asSharedFlow()
+    private val _failure = MutableSharedFlow<Throwable>(extraBufferCapacity = 1)
+    val failures: SharedFlow<Throwable> = _failure.asSharedFlow()
+    @Volatile private var closed = false
+
+    private suspend fun connect(): MultibotTransport = connectLock.withLock {
+        check(!closed) { "Multibot connection is closed" }
+        transport?.let { return@withLock it }
+        val link = withTimeout(timeoutMs) { open() }
+        val hello = CompletableDeferred<MultibotProtocol.Event>()
+        pending = Pending({ it is MultibotProtocol.Event.HelloAck }, hello)
+        val diagnostics = StringBuilder()
+        val stderr = scope.launch {
+            for (chunk in link.stderr) synchronized(diagnostics) {
+                diagnostics.append(chunk.toString(Charsets.UTF_8))
+                if (diagnostics.length > 4096) diagnostics.delete(0, diagnostics.length - 4096)
+            }
+        }
+        transport = link
+        scope.launch {
+            try {
+                val framer = LineAccumulator()
+                for (chunk in link.stdout) {
+                    for (line in framer.append(chunk)) dispatch(MultibotProtocol.decodeEvent(line))
+                }
+                framer.finish()
+                val exit = withTimeoutOrNull(1_000) { link.exitDescription() }.orEmpty()
+                withTimeoutOrNull(1_000) { stderr.join() }
+                error("Multibot daemon is missing or stopped on this host. Check ~/.multibot/multibotd ($exit). ${synchronized(diagnostics) { diagnostics.toString().trim() }}")
+            } catch (failure: Exception) {
+                if (transport === link) {
+                    transport = null
+                    pending?.result?.completeExceptionally(failure)
+                    watchers.values.forEach { it.close(failure) }
+                    _failure.emit(failure)
+                }
+            } finally {
+                stderr.cancel()
+                withContext(NonCancellable) { runCatching { link.close() } }
+            }
+        }
+        try {
+            write(link, MultibotProtocol.Request.Hello("android"))
+            val ack = withTimeout(timeoutMs) { hello.await() } as MultibotProtocol.Event.HelloAck
+            MultibotProtocol.validateHelloAck(ack).getOrThrow()
+            link
+        } catch (failure: Exception) {
+            if (transport === link) transport = null
+            withContext(NonCancellable) { runCatching { link.close() } }
+            if (failure is MultibotProtocol.IncompatibleProtocol) throw failure
+            if (failure is kotlinx.coroutines.CancellationException && failure !is TimeoutCancellationException) throw failure
+            throw IllegalStateException("Multibot daemon could not start on this host. Check that ~/.multibot/multibotd is installed and compatible. ${failure.message.orEmpty()} ${synchronized(diagnostics) { diagnostics.toString().trim() }}", failure)
+        } finally {
+            if (pending?.result === hello) pending = null
+        }
+    }
+
+    private suspend fun dispatch(event: MultibotProtocol.Event) {
+        val waiter = pending
+        if (event is MultibotProtocol.Event.Error) {
+            val failure = IllegalStateException("Multibot daemon: ${event.message} (${event.code})")
+            if (waiter != null) waiter.result.completeExceptionally(failure)
+            else { watchers.values.forEach { it.close(failure) }; _failure.emit(failure) }
+            return
+        }
+        if (waiter != null && waiter.accepts(event)) {
+            waiter.result.complete(event)
+            return
+        }
+        when (event) {
+            is MultibotProtocol.Event.History -> deliver(event.sessionId, event)
+            is MultibotProtocol.Event.HistoryAppend -> deliver(event.sessionId, event)
+            is MultibotProtocol.Event.SessionUpdated, is MultibotProtocol.Event.SessionArchived, is MultibotProtocol.Event.Sessions -> _directory.emit(event)
+            else -> Unit
+        }
+    }
+
+    private suspend fun deliver(sessionId: String, event: MultibotProtocol.Event) {
+        val watcher = watchers[sessionId] ?: return
+        try { watcher.send(event) } catch (_: kotlinx.coroutines.channels.ClosedSendChannelException) { }
+    }
+
+    private suspend fun write(link: MultibotTransport, request: MultibotProtocol.Request) = writeLock.withLock {
+        link.write(MultibotProtocol.encodeRequest(request).toByteArray(Charsets.UTF_8))
+    }
+
+    private suspend fun request(request: MultibotProtocol.Request, accepts: (MultibotProtocol.Event) -> Boolean): MultibotProtocol.Event = requestLock.withLock {
+        val link = connect()
+        val result = CompletableDeferred<MultibotProtocol.Event>()
+        pending = Pending(accepts, result)
+        try {
+            write(link, request)
+            withTimeout(timeoutMs) { result.await() }
+        } catch (failure: Exception) {
+            disconnect()
+            throw failure
+        } finally {
+            if (pending?.result === result) pending = null
+        }
+    }
+
+    suspend fun listSessions(limit: Int = 50, includeArchived: Boolean = false): List<MultibotSessionSummary> =
+        (request(MultibotProtocol.Request.ListSessions(limit, includeArchived)) { it is MultibotProtocol.Event.Sessions } as MultibotProtocol.Event.Sessions).sessions
+
+    suspend fun watchDirectory() { requestLock.withLock { write(connect(), MultibotProtocol.Request.WatchDirectory) } }
+    suspend fun unwatchDirectory() { transport?.let { write(it, MultibotProtocol.Request.UnwatchDirectory) } }
+
+    suspend fun watchSession(session: TmuxSession, onEvent: (MultibotProtocol.Event) -> Unit) {
+        require(session.hostId == hostId && session.isMultibot && session.multibotAgent != "shell")
+        val events = Channel<MultibotProtocol.Event>(32)
+        check(watchers.putIfAbsent(session.multibotSessionId, events) == null) { "This Multibot chat already has a reader" }
+        try {
+            val initial = request(MultibotProtocol.Request.WatchSession(session.multibotSessionId, session.multibotSourcePath, session.multibotAgent)) {
+                it is MultibotProtocol.Event.History && it.sessionId == session.multibotSessionId
+            }
+            onEvent(initial)
+            for (event in events) onEvent(event)
+        } finally {
+            watchers.remove(session.multibotSessionId, events)
+            events.cancel()
+            withContext(NonCancellable) { withTimeoutOrNull(2_000) { runCatching { unwatchSession(session.multibotSessionId) } } }
+        }
+    }
+
+    suspend fun unwatchSession(sessionId: String) { transport?.let { write(it, MultibotProtocol.Request.UnwatchSession(sessionId)) } }
+
+    suspend fun readOlderHistory(session: TmuxSession, beforeOffset: Long, maxBytes: Int = 524_288, knownProbe: String? = null): MultibotProtocol.Event.History {
+        require(session.hostId == hostId)
+        return request(MultibotProtocol.Request.ReadHistory(session.multibotSessionId, session.multibotSourcePath, session.multibotAgent,
+            beforeOffset = beforeOffset, maxBytes = maxBytes, knownProbe = knownProbe)) {
+            it is MultibotProtocol.Event.History && it.sessionId == session.multibotSessionId
+        } as MultibotProtocol.Event.History
+    }
+
+    suspend fun disconnect() {
+        val link = transport
+        transport = null
+        val failure = IllegalStateException("Multibot daemon disconnected")
+        pending?.result?.completeExceptionally(failure)
+        watchers.values.forEach { it.close(failure) }
+        withContext(NonCancellable) { runCatching { link?.close() } }
+    }
+
+    override fun close() {
+        closed = true
+        scope.launch { disconnect(); scope.cancel() }
+    }
+}

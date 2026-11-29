@@ -240,6 +240,7 @@ import dev.multiprompt.companion.model.DirectoryRanking
 import dev.multiprompt.companion.model.RecentFolder
 import dev.multiprompt.companion.model.RecentFolders
 import dev.multiprompt.companion.model.SessionFinder
+import dev.multiprompt.companion.model.HostBackend
 import dev.multiprompt.companion.model.HostDraft
 import dev.multiprompt.companion.model.HostProfile
 import dev.multiprompt.companion.model.TmuxSession
@@ -376,6 +377,7 @@ private fun AppScreens(viewModel: MainViewModel) {
         dismissedVersionCode = dismissedVersion,
     )
     val context = LocalContext.current
+    var hostsOpen by remember { mutableStateOf(false) }
     var useWithoutAccount by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val systemDark = isSystemInDarkTheme()
     val sunlight = when (state.appTheme) {
@@ -634,6 +636,7 @@ private fun AppScreens(viewModel: MainViewModel) {
                     onClearCrashReport = viewModel::clearCrashReport,
                     material3 = BuildConfig.MATERIAL3,
                     onMapAccountHost = viewModel::mapAccountHost,
+                    onManageHosts = { hostsOpen = true },
                     onShowAiUsage = viewModel::showAiUsage,
                     onDismissAiUsage = viewModel::dismissAiUsage,
                 )
@@ -673,6 +676,24 @@ private fun AppScreens(viewModel: MainViewModel) {
         }
     }
 
+    if (hostsOpen && !state.editorVisible) {
+        KitSheet(onDismiss = { hostsOpen = false }) {
+            Text("Hosts", style = Kit.Heading, color = Kit.Text)
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Kit.ControlGap)) {
+                state.hosts.forEach { host ->
+                    KitListRow(host.label, onClick = { viewModel.showHostEditor(host) }, trailing = {
+                        Text(if (host.backend == HostBackend.MULTIBOT) "Multibot daemon" else "Legacy", style = Kit.Hint, color = Kit.TextMuted)
+                    })
+                }
+                KitSecondaryButton("Add host", onClick = { viewModel.showHostEditor() }, modifier = Modifier.semantics { contentDescription = "Add host" })
+            }
+        }
+    }
+    if (state.editorVisible) {
+        HostEditorSheet(state.editorHost, state.editorError, onDismiss = viewModel::hideHostEditor,
+            onSave = { draft, key -> hostsOpen = false; viewModel.saveHost(draft, key) })
+    }
+
     state.pendingHostKeys.entries.firstOrNull()?.let { (hostId, key) ->
         val host = state.hosts.firstOrNull { it.id == hostId }
         val warning = HostKeyWarning.text(host, key)
@@ -686,6 +707,53 @@ private fun AppScreens(viewModel: MainViewModel) {
                 KitPrimaryButton(warning.confirm, onClick = { viewModel.trustHostKey(hostId) })
                 KitSecondaryButton("Not now", onClick = { viewModel.dismissHostKey(hostId) })
             }
+        }
+    }
+}
+
+@Composable
+private fun HostEditorSheet(
+    host: HostProfile?,
+    error: String?,
+    onDismiss: () -> Unit,
+    onSave: (HostDraft, ByteArray?) -> Unit,
+) {
+    var draft by remember(host) { mutableStateOf(HostDraft(id = host?.id, label = host?.label.orEmpty(),
+        hostname = host?.hostname.orEmpty(), port = (host?.port ?: 22).toString(), username = host?.username.orEmpty(),
+        backend = host?.backend ?: HostBackend.LEGACY)) }
+    var keyBytes by remember(host) { mutableStateOf<ByteArray?>(null) }
+    var keyError by remember(host) { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                val bytes = ByteArray(256 * 1024 + 1)
+                var size = 0
+                while (size < bytes.size) {
+                    val count = input.read(bytes, size, bytes.size - size)
+                    if (count < 0) break
+                    size += count
+                }
+                require(size < bytes.size) { "Private key is too large" }
+                bytes.copyOf(size)
+            }
+        }.onSuccess { keyBytes = it; keyError = null }.onFailure { keyError = it.message }
+    }
+    KitSheet(onDismiss = onDismiss) {
+        Text(if (host == null) "Add VPS" else "Edit VPS", style = Kit.Heading, color = Kit.Text)
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Kit.ControlGap)) {
+            KitNameField(draft.label, { draft = draft.copy(label = it) }, "Label")
+            KitNameField(draft.hostname, { draft = draft.copy(hostname = it) }, "Hostname or IP")
+            KitNameField(draft.username, { draft = draft.copy(username = it) }, "Username")
+            KitNameField(draft.port, { draft = draft.copy(port = it) }, "Port")
+            Text("Backend", style = Kit.Label, color = Kit.Text)
+            KitSegmented(listOf(HostBackend.LEGACY to "Legacy", HostBackend.MULTIBOT to "Multibot daemon"), draft.backend, { draft = draft.copy(backend = it) })
+            if (draft.backend == HostBackend.MULTIBOT) Text("Read chats from the installed Multibot daemon. AI chats are read-only in this release.", style = Kit.Hint, color = Kit.TextMuted)
+            KitSecondaryButton(if (keyBytes == null) "Import private key" else "Private key imported", onClick = { picker.launch(arrayOf("*/*")) })
+            KitNameField(draft.passphrase, { draft = draft.copy(passphrase = it) }, "Key passphrase", visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+            (keyError ?: error)?.let { Text(it, style = Kit.Hint, color = Kit.Danger) }
+            KitPrimaryButton("Save and connect", onClick = { onSave(draft, keyBytes) })
+            KitSecondaryButton("Cancel", onClick = onDismiss)
         }
     }
 }
@@ -1276,6 +1344,7 @@ internal fun SessionsScreen(
     crashReport: CrashReport?,
     onClearCrashReport: () -> Unit,
     onMapAccountHost: (Int, String?) -> Unit,
+    onManageHosts: () -> Unit = {},
     nowMillis: () -> Long = System::currentTimeMillis,
     onSetSessionListSetting: (String, Boolean) -> Unit = { _, _ -> },
     onSetWorkspaceColor: (String, Int?) -> Unit = { _, _ -> },
@@ -1509,6 +1578,7 @@ internal fun SessionsScreen(
                     KitListGroup {
                         KitListRow(if (signedIn) "Switch / renew login" else "Sign in", onClick = onSignIn)
                         if (signedIn) KitListRow("Sign out", destructive = true, onClick = onSignOut)
+                        KitListRow("Hosts", onClick = onManageHosts)
                         KitListRow("Host mapping", onClick = { settingsPage = SettingsPage.MAPPING })
                         if (dictation != null) {
                             val dictationConfigured = dictation.state.collectAsState().value.configured
@@ -2470,6 +2540,7 @@ private fun AgentIcon(
 ) {
     val glyph = when (agent) {
         AgentKind.CLAUDE -> "✳"
+        AgentKind.ANTIGRAVITY -> "◈"
         AgentKind.CODEX -> "⬡"
         AgentKind.PI -> "π"
         AgentKind.KIMI -> "☾"
@@ -2490,6 +2561,7 @@ private fun AgentIcon(
 
 @Composable
 private fun agentAccent(agent: AgentKind): Color = if (LocalMaterial3.current || MaterialTheme.colorScheme.background.luminance() > 0.5f) MaterialTheme.colorScheme.primary else when (agent) {
+    AgentKind.ANTIGRAVITY -> Kit.TextMuted
     AgentKind.CLAUDE -> Color(0xFFD97757)
     AgentKind.CODEX -> Color(0xFF10A37F)
     AgentKind.PI -> Color(0xFFA78BFA)
@@ -3134,8 +3206,8 @@ internal fun ReaderScreen(
     }
     val aiStopped = AiStopped.stopped(connection.agent, session.paneCommand, reader.aiRestartRequestedAtMillis, aiClockMillis)
     val transcript = reader.transcript.takeUnless { technicalMode }
-    val historyAgent = ChatHistoryProtocol.supports(session.agent, session.hostSessionId)
-    val historyChat = historyAgent && !technicalMode
+    val historyAgent = session.isMultibot || ChatHistoryProtocol.supports(session.agent, session.hostSessionId)
+    val historyChat = historyAgent && (session.isMultibot || !technicalMode)
     val chatListState = key(connection) { rememberLazyListState() }
     val sessionKey = SessionReadStore.key(session.hostId, session.name)
     val sharedDictationState by dictation.state.collectAsState()

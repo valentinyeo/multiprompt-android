@@ -21,12 +21,20 @@ data class TmuxSession(
     val replyAtEpochSeconds: Long? = null,
     val replyWaiting: Boolean? = null,
     val hostProvider: String = "",
+    val multibotSessionId: String = "",
+    val multibotAgent: String = "",
+    val multibotSourcePath: String = "",
+    val multibotWorking: Boolean = false,
+    val multibotNeedsAttention: Boolean = false,
+    val multibotArchived: Boolean = false,
 ) {
+    val isMultibot: Boolean get() = multibotSessionId.isNotBlank()
+
     val replyActivityEpochSeconds: Long
         get() = replyAtEpochSeconds ?: outputActivityEpochSeconds.takeIf { it > 0 } ?: lastActivityEpochSeconds
 
     val agent: AgentKind
-        get() = (if (liveChat) AgentKind.registered(hostProvider) else null)
+        get() = if (isMultibot) AgentKind.fromMultibotWire(multibotAgent) else (if (liveChat) AgentKind.registered(hostProvider) else null)
             ?: AgentKind.detect(name, title, preview, paneCommand)
 
     val liveChat: Boolean
@@ -34,6 +42,7 @@ data class TmuxSession(
 
     val displayName: String
         get() {
+            if (isMultibot) return accountName ?: title.ifBlank { multibotSessionId }
             accountName?.let { return it }
             val rawName = when {
                 usefulWindowName(windowName) -> windowName
@@ -58,6 +67,7 @@ data class TmuxSession(
 enum class AgentKind(val label: String, val hostProvider: String? = null) {
     CLAUDE("Claude", "claude"),
     CODEX("Codex", "codex"),
+    ANTIGRAVITY("Antigravity", "antigravity"),
     PI("Pi", "pi"),
     KIMI("Kimi"),
     HAX("Hax", "hax"),
@@ -65,6 +75,15 @@ enum class AgentKind(val label: String, val hostProvider: String? = null) {
     OTHER("Shell");
 
     companion object {
+        fun fromMultibotWire(wire: String): AgentKind = when (wire) {
+            "claude" -> CLAUDE
+            "antigravity" -> ANTIGRAVITY
+            "codex" -> CODEX
+            "pi" -> PI
+            "cursor" -> CURSOR
+            else -> OTHER
+        }
+
         fun detect(name: String, title: String = "", preview: String = "", paneCommand: String = ""): AgentKind {
             val command = paneCommand.lowercase().substringAfterLast('/').substringAfterLast('\\')
             if (liveChat(name, paneCommand)) return liveAgent(name)

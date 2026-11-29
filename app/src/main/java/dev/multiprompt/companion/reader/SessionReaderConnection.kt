@@ -148,6 +148,8 @@ class SessionReaderConnection(
     private val messageJournal: MessageJournal? = null,
     private val messageGate: MessageGate? = null,
     private val hostSessionId: String = "",
+    private val multibotConnection: MultibotConnection? = null,
+    private val multibotSession: dev.multiprompt.companion.model.TmuxSession? = null,
 ) : AutoCloseable {
     private sealed interface Request {
         data class Prompt(val record: QueuedMessages.SentPrompt) : Request
@@ -175,6 +177,15 @@ class SessionReaderConnection(
     private val _piModels = MutableStateFlow(PiModelList())
     val piModels: StateFlow<PiModelList> = _piModels.asStateFlow()
 
+    val readOnly: Boolean get() = host.backend == dev.multiprompt.companion.model.HostBackend.MULTIBOT
+    private var multibotHistory: MultibotHistoryReader? = null
+
+    private fun rejectMutation(): Boolean {
+        if (!readOnly) return false
+        _state.update { it.copy(actionError = MultibotProtocol.READ_ONLY) }
+        return true
+    }
+
     private var historyConnection: ChatHistoryConnection? = null
     private var pendingPromptJob: Job? = null
     private val histories = MutableStateFlow<ChatHistoryConnection?>(null)
@@ -186,7 +197,7 @@ class SessionReaderConnection(
     fun matches(host: HostProfile, agent: AgentKind, hostSessionId: String): Boolean =
         this.host == host && this.agent == agent && this.hostSessionId == hostSessionId
 
-    val sharedMessages: Boolean get() = ChatHistoryProtocol.messageProvider(agent, hostSessionId) != null
+    val sharedMessages: Boolean get() = !readOnly && ChatHistoryProtocol.messageProvider(agent, hostSessionId) != null
 
     suspend fun openComputerTunnel(target: ComputerTarget): ComputerTunnel? {
         val client = streamClient ?: return null
@@ -209,6 +220,7 @@ class SessionReaderConnection(
     }
 
     fun nudge() {
+        multibotHistory?.nudge()
         if (ReconnectBackoff.shouldNudge(_state.value.status is ReaderStatus.Failed)) streamNudge.trySend(Unit)
         historyConnection?.takeIf { pollGate.active.value && it.state.value.retrying }?.nudge()
     }
@@ -216,11 +228,17 @@ class SessionReaderConnection(
     fun hostSettings(): HostSettings? = historyConnection?.state?.value?.replica?.host?.settings
 
     suspend fun changeHost(change: HostChange): MessageActionResult =
-        historyConnection?.changeHost(change) ?: MessageActionResult.Rejected("Chat is not ready")
+        if (readOnly) MessageActionResult.Rejected(MultibotProtocol.READ_ONLY) else historyConnection?.changeHost(change) ?: MessageActionResult.Rejected("Chat is not ready")
 
     fun interruptHost(): Boolean = historyConnection?.interruptHost { requests.trySend(Request.Action(TmuxAction.ESCAPE)) } == true
 
-    fun chatHistory(agent: AgentKind, cwd: String): ChatHistoryConnection {
+    fun chatHistory(agent: AgentKind, cwd: String): ChatHistorySource {
+        if (readOnly) {
+            return multibotHistory ?: MultibotHistoryReader(requireNotNull(multibotConnection), requireNotNull(multibotSession), pollGate,
+                onWorking = { working -> _state.update { it.copy(working = working) } },
+                onStatus = { status -> _state.update { it.copy(status = status, lastFailure = (status as? ReaderStatus.Failed)?.message) } },
+            ).also { multibotHistory = it }
+        }
         require(ChatHistoryProtocol.supports(agent, hostSessionId))
         val identity = ChatHistoryProtocol.Identity(agent, tmuxSessionName, cwd, hostSessionId)
         if (historyIdentity == identity) return requireNotNull(historyConnection)
@@ -258,10 +276,11 @@ class SessionReaderConnection(
     }
 
     fun resetConversation(): kotlinx.coroutines.Deferred<MessageActionResult> =
-        historyConnection?.resetConversation() ?: kotlinx.coroutines.CompletableDeferred(MessageActionResult.Rejected("Chat is not ready"))
+        if (readOnly) kotlinx.coroutines.CompletableDeferred(MessageActionResult.Rejected(MultibotProtocol.READ_ONLY)) else historyConnection?.resetConversation() ?: kotlinx.coroutines.CompletableDeferred(MessageActionResult.Rejected("Chat is not ready"))
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun start() {
+        if (readOnly) return
         if (pendingPromptJob == null) {
             pendingPromptJob = scope.launch {
                 combine(histories.flatMapLatest { it?.state ?: flowOf(ChatHistoryState()) }, pendingPrompts.state, pollGate.active) { history, pending, selected ->
@@ -296,7 +315,7 @@ class SessionReaderConnection(
         retryDelayMillis: Long = SkillsLoader.RETRY_DELAY_MILLIS,
         fetch: suspend () -> List<NativeSkill>,
     ) {
-        if (agent != AgentKind.CLAUDE || !skillsRunning.compareAndSet(false, true)) return
+        if (readOnly || agent != AgentKind.CLAUDE || !skillsRunning.compareAndSet(false, true)) return
         _state.update { it.copy(skillsLoading = true, skillsError = null) }
         scope.launch {
             val outcome = try {
@@ -318,7 +337,7 @@ class SessionReaderConnection(
     }
 
     internal fun loadPiModels(fetch: suspend () -> List<PiModel>) {
-        if (agent != AgentKind.PI || !piModelsRunning.compareAndSet(false, true)) return
+        if (readOnly || agent != AgentKind.PI || !piModelsRunning.compareAndSet(false, true)) return
         _piModels.update { it.copy(loading = true, error = null) }
         scope.launch {
             try {
@@ -337,9 +356,10 @@ class SessionReaderConnection(
     }
 
     suspend fun changePiModel(model: PiModel): MessageActionResult =
-        historyConnection?.changePiModel(model) ?: MessageActionResult.Rejected("Chat is not ready")
+        if (readOnly) MessageActionResult.Rejected(MultibotProtocol.READ_ONLY) else historyConnection?.changePiModel(model) ?: MessageActionResult.Rejected("Chat is not ready")
 
     suspend fun sendPrompt(text: String): PromptAdmission {
+        if (rejectMutation()) return PromptAdmission.Rejected(MultibotProtocol.READ_ONLY)
         if (sharedMessages) {
             val history = historyConnection ?: return PromptAdmission.Rejected("Chat is not ready")
             if (!pollGate.active.value) return PromptAdmission.Rejected("Chat is no longer selected")
@@ -378,6 +398,7 @@ class SessionReaderConnection(
         historyConnection?.editWaiting(messageId, text) ?: QueuedEdit.Outcome.TooLate
 
     fun sendRuntimeCommand(command: String): Boolean {
+        if (rejectMutation()) return false
         val sent = requests.trySend(Request.RuntimeCommand(command)).isSuccess
         if (sent) {
             modelFamilyFromCommand(command)?.let(::markModelPick)
@@ -402,15 +423,18 @@ class SessionReaderConnection(
     }
 
     fun cancelQueued(messageId: String, held: List<QueuedMessages.SentPrompt> = emptyList()): Boolean {
+        if (rejectMutation()) return false
         val record = (_state.value.sentRecord + held).firstOrNull { it.messageId == messageId } ?: return false
         return requests.trySend(Request.Cancel(record)).isSuccess
     }
 
     fun sendEnter() {
+        if (rejectMutation()) return
         requests.trySend(Request.Action(TmuxAction.ENTER))
     }
 
     fun restartAi(cwd: String): Boolean {
+        if (rejectMutation()) return false
         val sid = historyConnection?.state?.value?.history?.sid.orEmpty()
         val sent = requests.trySend(Request.RestartAi(sid, cwd)).isSuccess
         if (sent) _state.update { it.copy(aiRestartRequestedAtMillis = System.currentTimeMillis()) }
@@ -418,12 +442,14 @@ class SessionReaderConnection(
     }
 
     fun freshStart(): Boolean {
+        if (rejectMutation()) return false
         val provider = ChatHistoryProtocol.hostedProvider(agent, hostSessionId)
         if (!dev.multiprompt.companion.reader.FreshStart.supported(provider, hostSessionId)) return false
         return requests.trySend(Request.FreshStart(requireNotNull(provider), hostSessionId)).isSuccess
     }
 
     suspend fun switchAi(to: String): SwitchAi.Outcome {
+        if (rejectMutation()) return SwitchAi.Outcome.Failed(MultibotProtocol.READ_ONLY)
         val provider = ChatHistoryProtocol.hostedProvider(agent, hostSessionId)
         if (!SwitchAi.supported(provider, hostSessionId) || to == provider || SwitchAi.TARGETS.none { it.provider == to }) {
             return SwitchAi.Outcome.Failed("Switch AI is not available for this chat")
@@ -444,6 +470,7 @@ class SessionReaderConnection(
     }
 
     suspend fun restartNewest(): RestartNewest.Outcome {
+        if (rejectMutation()) return RestartNewest.Outcome.Failed(MultibotProtocol.READ_ONLY)
         val provider = ChatHistoryProtocol.hostedProvider(agent, hostSessionId)
         if (!RestartNewest.supported(provider, hostSessionId)) {
             return RestartNewest.Outcome.Failed(RestartNewest.NOT_HOSTED)
@@ -462,10 +489,12 @@ class SessionReaderConnection(
     }
 
     fun interrupt() {
+        if (rejectMutation()) return
         requests.trySend(Request.Action(TmuxAction.INTERRUPT))
     }
 
     fun scrollBackPage() {
+        if (rejectMutation()) return
         requests.trySend(Request.Action(TmuxAction.SCROLL_UP))
     }
 
@@ -516,6 +545,7 @@ class SessionReaderConnection(
     }
 
     fun scrollLive() {
+        if (rejectMutation()) return
         if (_state.value.alternateOn) {
             requests.trySend(Request.Action(TmuxAction.SCROLL_BOTTOM))
         }
@@ -629,11 +659,13 @@ class SessionReaderConnection(
     }
 
     fun selectModelPickerOption(index: Int): Boolean {
+        if (rejectMutation()) return false
         awaitModelSwitchConfirmation("/model")
         return requests.trySend(Request.ModelPickerOption(index)).isSuccess
     }
 
     fun answerQuestion(question: PendingQuestion, choices: Set<Int>, other: String): Boolean {
+        if (rejectMutation()) return false
         if (_state.value.sending ||
             historyConnection?.state?.value?.history?.pendingQuestions?.contains(question) != true) return false
         return requests.trySend(Request.QuestionAnswer(question, choices, other)).isSuccess
@@ -700,6 +732,7 @@ class SessionReaderConnection(
     }
 
     private suspend fun runAction(request: Request) {
+        if (rejectMutation()) return
         _state.update { it.copy(sending = true, actionError = null) }
         try {
             withTimeout(REQUEST_TIMEOUT_MS) {
@@ -791,6 +824,7 @@ class SessionReaderConnection(
     }
 
     private suspend fun <T> withFreshClient(block: suspend (SshClient) -> T): T {
+        check(!readOnly) { MultibotProtocol.READ_ONLY }
         val client = withTimeout(CONNECT_TIMEOUT_MS) { repository.connect(host) }
         return try {
             block(client)
@@ -807,6 +841,7 @@ class SessionReaderConnection(
         streamJob?.cancel()
         actionJob?.cancel()
         historyConnection?.close()
+        multibotHistory?.close()
         val oldClient = streamClient
         streamClient = null
         CoroutineScope(Dispatchers.IO).launch {
