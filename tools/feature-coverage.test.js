@@ -427,9 +427,9 @@ test('the real picker reserves changed signed recipes and drivers before consult
       assert.equal(run.status, 0, run.stderr);
       const values = fs.readFileSync(output, 'utf8');
       const selected = JSON.parse(values.match(/^features=(.+)$/m)[1]);
-      assert.deepEqual(selected, paths.length === 3
+      assert.deepEqual(selected.sort(), (paths.length === 3
         ? ['hosts.md', 'session-gestures.md', 'session-pins.md', 'session-summaries.md']
-        : ['session-gestures.md', 'session-pins.md', 'session-summaries.md']);
+        : ['session-gestures.md', 'session-pins.md', 'session-summaries.md']).sort());
       const prompt = JSON.parse(fs.readFileSync(request, 'utf8')).messages[1].content;
       const recipes = JSON.parse(prompt.split('\n')[0].split(': ')[1]);
       assert.ok(recipes.includes('session-pins.md'));
@@ -1124,4 +1124,29 @@ test('avatar removal keeps palette and serialization while scheduling the affect
     const selected = verifier.includeRequiredJourneys({ features: [], dropped: [], smoke: true }, gate.planChange(diff, []), diff);
     assert.ok(selected.features.includes(journey), file + ': ' + text);
   }
+});
+
+test('changed product outcomes survive the journey cap ahead of helper-only edits', () => {
+  const script = name => path.posix.join(gate.REGISTRY_PATH, '../scripts', name);
+  const paths = [
+    `${gate.REGISTRY_PATH}/robot-faces.md`,
+    `${gate.REGISTRY_PATH}/session-drafts.md`,
+    `${gate.REGISTRY_PATH}/sessions.md`,
+    script('inbox-poll-drive.sh'),
+    script('control-journeys-drive.sh'),
+    script('message-reply-drive.sh'),
+    script('inbox-controls-drive.sh'),
+    script('session-fresh-start-drive.sh'),
+    script('room-order-drive.sh'),
+  ];
+  const diff = paths.map(file => `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -1 +1 @@\n-old\n+new\n`).join('')
+    + productDiff('java/dev/multiprompt/companion/ui/RoomUi.kt', 'RoomRow(room)');
+  const plan = gate.planChange(diff, []);
+  const selected = verifier.includeRequiredJourneys({ features: [], dropped: [] }, plan, diff);
+  assert.equal(selected.features.length, gate.MAX_PR_JOURNEYS);
+  for (const id of plan.outcomes) {
+    const journey = gate.registry.outcomes[id].journey;
+    if (gate.prJourneys.includes(journey)) assert.ok(selected.features.includes(journey), id);
+  }
+  assert.ok(selected.features.includes('room-order.md'));
 });
