@@ -136,7 +136,7 @@ class SessionRowsTest {
         store.applySyncedBotPhotos(mapOf(key to null))
         try {
             render()
-            val row = compose.onNodeWithContentDescription("Session ${session.name}", useUnmergedTree = true).assertIsDisplayed()
+            val row = compose.onNodeWithContentDescription("Session row ${session.name}", useUnmergedTree = true).assertIsDisplayed()
             fun capture(name: String): Int {
                 val bitmap = row.captureToImage().asAndroidBitmap()
                 val pixels = IntArray(bitmap.width * bitmap.height)

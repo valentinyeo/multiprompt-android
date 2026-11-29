@@ -28,7 +28,7 @@ class InboxRowTest {
         compose.setContent { M3TestScreen(M3Screen.INBOX_LIST, material3 = false, sunlight = false) }
         compose.onNodeWithText("claude-reader").assertIsDisplayed()
         compose.onAllNodesWithText("Ready for your next prompt").assertCountEquals(2)
-        compose.onNodeWithContentDescription("Session claude-reader", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Session row claude-reader", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("Robot claude-reader", useUnmergedTree = true).assertDoesNotExist()
         assertEquals(2, compose.onAllNodesWithTag("Session activity", useUnmergedTree = true).fetchSemanticsNodes().size)
         compose.onNodeWithContentDescription("Session actions").assertDoesNotExist()
@@ -39,8 +39,8 @@ class InboxRowTest {
         compose.setContent { EmojiNamesInbox() }
         compose.onNodeWithText("Rocket 🤖 Chief").assertIsDisplayed()
         compose.onNodeWithText("Kraków 🚀 Lead").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Session Rocket 🤖 Chief", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithContentDescription("Session Kraków 🚀 Lead", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Session row Rocket 🤖 Chief", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Session row Kraków 🚀 Lead", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test

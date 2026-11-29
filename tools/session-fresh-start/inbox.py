@@ -6,7 +6,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 BOUNDS = re.compile(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]')
-AVATAR = 'Session '
+ROW = 'Session row '
 
 
 def row_bounds(node, parents):
@@ -31,11 +31,11 @@ def row_bounds(node, parents):
 def scan(xml_path, session):
     root = ET.parse(xml_path).getroot()
     parents = {child: parent for parent in root.iter('node') for child in parent}
-    wanted = AVATAR + session
+    wanted = ROW + session
     matches, others = [], []
     for node in root.iter('node'):
         description = (node.get('content-desc') or '').strip()
-        if not description.startswith(AVATAR.strip()):
+        if not description.startswith(ROW):
             continue
         found = row_bounds(node, parents)
         if found is None:
@@ -60,7 +60,7 @@ def main(argv):
     arguments = parser.parse_args(argv[1:])
     matches, others = scan(arguments.xml, arguments.session)
     others = [row for row in others if row['description'] not in
-              {AVATAR + session for session in arguments.allow_session}]
+              {ROW + session for session in arguments.allow_session}]
     if len(matches) != 1:
         print(f'FRESH_START_INBOX_ROW_COUNT: expected exactly one row for {arguments.session}, got {len(matches)}', file=sys.stderr)
         for row in matches:

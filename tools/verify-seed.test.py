@@ -152,7 +152,7 @@ class VerifySeedTest(unittest.TestCase):
         chosen = seed.target(self.home)
         self.assertIn('row-27', chosen['initial_names'])
         self.assertEqual('cl-long-chat', chosen['name'])
-        self.assertEqual('Session cl-long-chat', chosen['description'])
+        self.assertEqual('Session row cl-long-chat', chosen['description'])
         self.assertEqual('Message cl-long-chat', chosen['reader_label'])
         self.assertEqual(long_chat.LATEST, chosen['ready_text'])
         self.assertEqual(page.name, chosen['initial_xml'])
@@ -166,7 +166,7 @@ class VerifySeedTest(unittest.TestCase):
 
     def test_deep_target_fails_setup_when_every_seeded_name_is_in_the_dump(self):
         page = self.home / '04-seed-deep-before.xml'
-        page.write_text('<hierarchy>' + ''.join(f'<node content-desc="Session {name}"/>' for name in self.names) + '</hierarchy>')
+        page.write_text('<hierarchy>' + ''.join(f'<node content-desc="Session row {name}"/>' for name in self.names) + '</hierarchy>')
         with self.assertRaisesRegex(ValueError, 'SEED_DEEP_SETUP_FAILED: every seeded session'):
             seed.target(self.home)
         page.unlink()

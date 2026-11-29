@@ -6293,7 +6293,7 @@
     {
       "path": "app/src/main/java/dev/multiprompt/companion/ui/MultipromptApp.kt",
       "label": "Audited screen composition, labels and finite choice domains",
-      "sha256": "b2814446f176257c47c5ef0b177805b9594f092bb51cc6cfb086ed54a13bc30b"
+      "sha256": "4e9758937c16346e53759506be350e280628e680af9e4d737ed033af14f37fad"
     },
     {
       "path": "app/src/main/java/dev/multiprompt/companion/ui/NewBelow.kt",

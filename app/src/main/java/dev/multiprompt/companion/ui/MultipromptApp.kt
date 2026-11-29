@@ -2620,7 +2620,7 @@ private fun SessionCard(
                         onLongClickLabel = "Session actions",
                         onLongClick = { menuExpanded = true },
                     )
-                    .semantics { contentDescription = "Session ${session.name}" }
+                    .semantics { contentDescription = "Session row ${session.name}" }
                     .heightIn(min = 68.dp)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,

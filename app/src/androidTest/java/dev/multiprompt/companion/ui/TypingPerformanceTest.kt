@@ -54,7 +54,7 @@ class TypingPerformanceTest {
                 if (entry.text?.toString() == "Use without account (debug)") click(entry)
                 click(waitNode { it.contentDescription?.toString() == "Search sessions" })
                 setText(session)
-                click(waitNode(240_000) { it.contentDescription?.toString() == "Session $session" })
+                click(waitNode(240_000) { it.contentDescription?.toString() == "Session row $session" })
                 waitNode(600_000) { it.text?.contains(marker) == true }
                 click(waitNode { it.isEditable })
                 Debug.startMethodTracingSampling(File(output, "typing-profile").absolutePath, 8 * 1024 * 1024, 1000)
@@ -87,7 +87,7 @@ class TypingPerformanceTest {
                 leaveChat()
                 click(waitNode(120_000) { it.contentDescription?.toString() == "Search sessions" })
                 setText(session)
-                click(waitNode(120_000) { it.contentDescription?.toString() == "Session $session" })
+                click(waitNode(120_000) { it.contentDescription?.toString() == "Session row $session" })
                 assertDraft(expected)
                 File(output, "draft-reopened.txt").writeText(expected)
             } finally {

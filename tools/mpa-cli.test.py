@@ -15,7 +15,7 @@ UI = SCRIPTS / 'ui.py'
 SCREEN = """<hierarchy rotation="0">
   <node class="android.widget.FrameLayout" package="dev.multiprompt.companion.debug" visible-to-user="true" bounds="[0,0][1080,1920]">
     <node text="Inbox" package="dev.multiprompt.companion.debug" bounds="[40,80][300,140]" class="android.widget.TextView" />
-    <node content-desc="Session verify-session" package="dev.multiprompt.companion.debug" bounds="[0,200][1080,400]" clickable="true" enabled="true" class="android.view.View">
+    <node content-desc="Session row verify-session" package="dev.multiprompt.companion.debug" bounds="[0,200][1080,400]" clickable="true" enabled="true" class="android.view.View">
       <node text="verify-session" package="dev.multiprompt.companion.debug" bounds="[40,240][600,300]" class="android.widget.TextView" />
     </node>
     <node content-desc="Session actions" package="dev.multiprompt.companion.debug" bounds="[900,80][1050,140]" clickable="true" enabled="true" class="android.view.View" />
@@ -140,7 +140,7 @@ class MpaCliTest(unittest.TestCase):
     def test_tap_uses_the_seeded_session_row_on_the_inbox(self):
         (self.evidence / 'seed-counts.json').write_text(json.dumps({'session_names': ['verify-session']}))
         payload = self.payload('tap', 'text', 'verify-session', '--xml', str(self.screen), '--dry-run')
-        self.assertEqual('Session verify-session', payload['value'])
+        self.assertEqual('Session row verify-session', payload['value'])
         self.assertEqual('desc', payload['mode'])
 
     def test_dry_run_seed_prints_tmux_work_and_creates_nothing(self):
@@ -363,7 +363,7 @@ if os.environ.get("FAKE_ADB_MODE") == "fill":
 
 
 INBOX = window(node('text="Inbox" bounds="[40,80][300,140]" class="android.widget.TextView"'),
-               node('content-desc="Session verify-session" clickable="true" enabled="true" bounds="[0,200][1080,400]" class="android.view.View"'))
+               node('content-desc="Session row verify-session" clickable="true" enabled="true" bounds="[0,200][1080,400]" class="android.view.View"'))
 READER = window(node('text="Message verify-session" bounds="[40,1700][900,1780]" class="android.widget.TextView"'),
                 node('content-desc="Session actions" clickable="true" enabled="true" bounds="[900,80][1050,140]" class="android.view.View"'))
 SHEET = window(node('text="Message verify-session" bounds="[40,1700][900,1780]" class="android.widget.TextView"'),
@@ -595,7 +595,7 @@ def xml_for(data):
     screen = data["screen"]
     if screen == "inbox":
         inbox_mention = text('Mention 2953', 300, clickable=True) if mode == "reply" else ''
-        return window(text('Inbox', 80) + desc('Session verify-session', 200, left=0, right=1080) + desc('Session list actions', 80) + inbox_mention)
+        return window(text('Inbox', 80) + desc('Session row verify-session', 200, left=0, right=1080) + desc('Session list actions', 80) + inbox_mention)
     if mode == "reply":
         if screen == "mention-chat":
             return window(MENTION_READER)
@@ -616,7 +616,7 @@ def xml_for(data):
             return window(text('Inbox', 80) + desc('Session list actions', 80) + text('AI usage', 300, clickable=True) + text('Refresh', 420, clickable=True))
         if screen == "sheet":
             return window(SHEET)
-        return window(text('Inbox', 80) + desc('Session verify-session', 200, left=0, right=1080) + text('verify-session', 240))
+        return window(text('Inbox', 80) + desc('Session row verify-session', 200, left=0, right=1080) + text('verify-session', 240))
     if screen == "ready":
         return window(CHAT + composer(data))
     if screen == "picker":
@@ -684,7 +684,7 @@ if args[:2] == ["shell", "input"] and len(args) > 2:
                 data["text"] = "@Mention 2953 "
         elif "Cancel reply" in descs:
             data["screen"] = "chat"
-        elif "Session verify-session" in descs:
+        elif "Session row verify-session" in descs:
             data["screen"] = "chat" if mode == "reply" else "ready"
         elif "Session list actions" in descs:
             data["screen"] = "menu"
