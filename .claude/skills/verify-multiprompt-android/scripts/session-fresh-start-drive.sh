@@ -52,7 +52,7 @@ seed_stale_cache
 fresh_fixture apply-fresh-start > "$EVIDENCE/fresh-start-applied.json"
 fresh_fixture evidence > "$EVIDENCE/fresh-start-host.json"
 assert_one_inbox_row inbox-after-fresh-start
-"$mpa" tap desc "Robot $fixture_session"
+"$mpa" tap desc "Session $fixture_session"
 assert_chat open
 "$mpa" key back
 "$mpa" read --wait-text Inbox
@@ -62,15 +62,15 @@ if "$mpa" read --select text --value 'Use without account (debug)' --timeout 15 
   printf 'FRESH_START_RELAUNCH_REENTERED_DEBUG_ACCOUNT\n' | tee "$EVIDENCE/fresh-start-relaunch.txt"
   "$mpa" tap text 'Use without account (debug)'
 fi
-"$mpa" read --select desc --value "Robot $fixture_session" --timeout 60
+"$mpa" read --select desc --value "Session $fixture_session" --timeout 60
 "$mpa" tap text All
-"$mpa" read --select desc --value "Robot $fixture_session" --timeout 30
+"$mpa" read --select desc --value "Session $fixture_session" --timeout 30
 assert_one_inbox_row inbox-after-relaunch
-"$mpa" tap desc "Robot $fixture_session"
+"$mpa" tap desc "Session $fixture_session"
 assert_chat after-relaunch
 "$mpa" key back
 "$mpa" read --wait-text Inbox
-"$mpa" tap desc "Robot $fixture_session"
+"$mpa" tap desc "Session $fixture_session"
 assert_chat after-reopen
 fresh_fixture evidence > "$EVIDENCE/fresh-start-final-host.json"
 python3 - "$EVIDENCE" <<'PYPROOF'
@@ -85,7 +85,7 @@ assert transcript[-2:] == ['HANDOVER_3000', 'FRESH_REPLY_3000'], transcript
 assert host['tmux_sid'] == host['sid']
 inbox = json.loads((root / 'fresh-start-inbox-inbox-after-fresh-start.json').read_text())
 assert inbox['session'] == 'live-fresh-start-3000', inbox
-assert inbox['description'] == 'Robot live-fresh-start-3000', inbox
+assert inbox['description'] == 'Session live-fresh-start-3000', inbox
 (root / 'fresh-start-state.json').write_text(json.dumps(dict(inbox=inbox, transcript=transcript), indent=2) + '\n')
 PYPROOF
 printf 'FRESH_START_ONE_ROW_AND_NEW_TRANSCRIPT_3000\n'

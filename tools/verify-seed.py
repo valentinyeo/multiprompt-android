@@ -92,12 +92,12 @@ def target(evidence):
         raise ValueError('SEED_DEEP_SETUP_FAILED: expected one initial inbox dump')
     root = ET.parse(pages[0]).getroot()
     present = {value for node in root.iter('node') for value in
-               (node.get('text', ''), node.get('content-desc', '').removeprefix('Robot '))}
+               (node.get('text', ''), node.get('content-desc', '').removeprefix('Session '))}
     name = next((name for name in counts['session_names']
                  if name not in present and not name.startswith(LIVE_PREFIX)), None)
     if name is None:
         raise ValueError('SEED_DEEP_SETUP_FAILED: every seeded session is present in the initial dump; no off-screen target')
-    return dict(name=name, description='Robot ' + name, reader_label='Message ' + name,
+    return dict(name=name, description='Session ' + name, reader_label='Message ' + name,
                 ready_text=counts['transcript']['latest'] if name == counts['transcript']['session'] else 'VERIFY_READY_528',
                 initial_xml=pages[0].name, initial_names=[name for name in counts['session_names'] if name in present])
 

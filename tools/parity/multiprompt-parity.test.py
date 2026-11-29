@@ -267,7 +267,7 @@ class ParityTests(unittest.TestCase):
         data = json.loads((ROOT / "tools/parity/multiprompt-features.json").read_text())
         rows = {row["id"]: row for row in data["features"]}
         self.assertEqual(rows["codex-chat"]["android"]["ticket"], "IGSH-1220")
-        self.assertEqual(rows["robot-faces"]["desktop"]["ticket"], "IGSH-1221")
+        self.assertNotIn("robot-faces", rows)
         self.assertEqual(rows["message-queue"]["android"]["ticket"], "IGSH-1223")
 
     def test_timer_runs_the_daily_parity_job_as_its_own_agent(self):

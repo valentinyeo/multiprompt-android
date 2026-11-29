@@ -205,7 +205,8 @@ class ReaderActionsMenuTest {
         val top = labels.map { compose.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
         assertEquals(top.sorted(), top)
         val chatRows = listOf("Enter / approve", "Interrupt session", "Read reply", "Voice Mode", "Reset this chat")
-        val sessionRows = listOf("Rename", "Remind Me…", "Waiting", "Pin a page…", "Bot look", "Computer", "Open live terminal", "Hide from sidebar")
+        compose.onNodeWithText("Bot look").assertDoesNotExist()
+        val sessionRows = listOf("Rename", "Remind Me…", "Waiting", "Pin a page…", "Computer", "Open live terminal", "Hide from sidebar")
         val dangerRows = listOf("End tmux session", "Delete")
         val y = { text: String -> compose.onNodeWithText(text).fetchSemanticsNode().positionInRoot.y }
         chatRows.forEach { assertTrue(it, y("CHAT") < y(it) && y(it) < y("SESSION")) }

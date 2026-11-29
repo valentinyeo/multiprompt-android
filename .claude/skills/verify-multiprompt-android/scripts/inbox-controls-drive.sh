@@ -130,8 +130,8 @@ switch_inbox_bucket() {
 }
 hold_inbox_session() {
     local point x y
-    tap_node desc 'Robot verify-session' reveal
-    point=$(select_node desc 'Robot verify-session') || return
+    tap_node desc 'Session verify-session' reveal
+    point=$(select_node desc 'Session verify-session') || return
     read -r x y <<< "$point"
     adb shell input swipe "$x" "$y" "$x" "$y" 800
 }
@@ -155,7 +155,7 @@ find_inbox_session() {
         python3 "$scripts/ui.py" "$EVIDENCE/current.xml" field-value '' verify-session
     fi
     wait_for_text '1 result across all splits'
-    tap_node desc 'Robot verify-session' reveal
+    tap_node desc 'Session verify-session' reveal
 }
 open_inbox_reminder() {
     find_inbox_session
@@ -165,12 +165,12 @@ open_inbox_reminder() {
 }
 restore_reminded_session() {
     switch_inbox_bucket Waiting
-    tap_node desc 'Robot verify-session' reveal
+    tap_node desc 'Session verify-session' reveal
     inbox_control_state "reminder-$1-waiting" '{"text":["Waiting","verify-session"],"absent":["Remind me"]}'
     hold_inbox_session
     tap_text 'Return to open'
     switch_inbox_bucket Inbox
-    tap_node desc 'Robot verify-session' reveal
+    tap_node desc 'Session verify-session' reveal
     inbox_control_state "reminder-$1-restored" '{"text":["Inbox","verify-session"]}'
 }
 reminder_receipt() {
@@ -206,9 +206,9 @@ inbox_control_state bucket-open '{"text":["Inbox","Waiting","Archive","Unread on
 adb shell input keyevent KEYCODE_BACK
 inbox_control_state bucket-dismissed '{"text":["Inbox"],"absent":["Unread only","Archive"]}'
 switch_inbox_bucket Waiting
-inbox_control_state bucket-waiting '{"text":["Waiting"],"absent_desc":["Robot verify-session"]}'
+inbox_control_state bucket-waiting '{"text":["Waiting"],"absent_desc":["Session verify-session"]}'
 switch_inbox_bucket Archive
-inbox_control_state bucket-archive '{"text":["Archive"],"absent_desc":["Robot verify-session"]}'
+inbox_control_state bucket-archive '{"text":["Archive"],"absent_desc":["Session verify-session"]}'
 switch_inbox_bucket Inbox
 inbox_control_state bucket-inbox '{"text":["Inbox"],"desc":["Session list actions"]}'
 tap_desc 'Switch session bucket'
@@ -220,10 +220,10 @@ inbox_control_state bucket-unread-off '{"text":["Inbox"],"absent":["Inbox · Unr
 open_inbox_reminder
 inbox_control_state reminder-open '{"text":["Remind me","verify-session","In 30 minutes","Cancel","Set reminder"]}'
 tap_text Cancel
-inbox_control_state reminder-cancelled '{"text":["Inbox"],"desc":["Robot verify-session"],"absent":["Remind me"]}'
+inbox_control_state reminder-cancelled '{"text":["Inbox"],"desc":["Session verify-session"],"absent":["Remind me"]}'
 open_inbox_reminder
 adb shell input keyevent KEYCODE_BACK
-inbox_control_state reminder-dismissed '{"text":["Inbox"],"desc":["Robot verify-session"],"absent":["Remind me"]}'
+inbox_control_state reminder-dismissed '{"text":["Inbox"],"desc":["Session verify-session"],"absent":["Remind me"]}'
 adb shell wm size 1080x1280
 wait_for_text Inbox
 sleep 2

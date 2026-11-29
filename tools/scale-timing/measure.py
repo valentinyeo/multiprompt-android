@@ -44,7 +44,7 @@ def wait_text(value, timeout, what):
 
 
 def has_robot(payload):
-    return any(description.startswith('Robot ') for description in payload.get('descriptions') or [])
+    return any(description.startswith('Session ') for description in payload.get('descriptions') or [])
 
 
 def poll(predicate, timeout, what):
@@ -204,7 +204,7 @@ def launch_stages(log, offset, started_unix, inbox_at, events):
 def open_chat(chat, timeout, phases):
     started = time.time()
     before = probe_threads()
-    mpa('tap', 'desc', 'Robot ' + chat['session'], timeout=timeout + 120)
+    mpa('tap', 'desc', 'Session ' + chat['session'], timeout=timeout + 120)
     tapped = time.time()
     after = probe_threads()
     phase(phases, 'tap the Inbox row', started, tapped, before, after)

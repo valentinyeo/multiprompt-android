@@ -1061,9 +1061,9 @@ test('clear ranking citations require retained head ranking, action and exact in
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
 
-test('Bot look and reader menu changes schedule their registered verify.yml journeys on PRs', () => {
+test('Removed appearance picker and reader menu changes schedule their registered verify.yml journeys on PRs', () => {
   for (const [file, text, journey] of [
-    ['java/dev/multiprompt/companion/ui/BotLookSheet.kt', 'contentDescription = "Face ${index + 1}"', 'bot-look.md'],
+    ['java/dev/multiprompt/companion/ui/BotLookSheet.kt', 'BotLookSheet(', 'bot-look.md'],
     ['java/dev/multiprompt/companion/ui/MultipromptApp.kt', 'label = "Bot look"', 'bot-look.md'],
     ['java/dev/multiprompt/companion/ui/MultipromptApp.kt', 'renameDraft = it', 'reader-controls.md'],
     ['java/dev/multiprompt/companion/ui/MultipromptApp.kt', 'onTechnicalModeChanged(!technicalMode)', 'reader-controls.md'],
@@ -1104,4 +1104,24 @@ test('Pi login changes always pick the registered head journey through its exist
   assert.equal(gate.registry.outcomes['chat.pi-login'].journey, 'pi-login.md');
   assert.equal(verifier.journeyRunners(['pi-login.md'])['pi-login.md'].feature, 'ai-switch.md');
   assert.ok(gate.registry.journeys['pi-login.md'].evidence['pi-login-browser.json']);
+});
+
+test('avatar removal keeps palette and serialization while scheduling the affected surfaces', () => {
+  const ui = 'app/src/main/java/dev/multiprompt/companion/ui/';
+  for (const file of ['MultipromptApp.kt', 'RoomUi.kt', 'BotAvatar.kt']) {
+    const source = read(ui + file);
+    assert.doesNotMatch(source, /\bBotAvatar\s*\(|\bBotLookSheet\s*\(|label = "Bot look"/);
+  }
+  assert.match(read(ui + 'BotAvatar.kt'), /internal const val BOT_COLORS = 8/);
+  assert.match(read(ui + 'BotAvatar.kt'), /internal fun botPaletteColor/);
+  for (const [file, text, journey] of [
+    ['MultipromptApp.kt', 'SessionCard(', 'robot-faces.md'],
+    ['MultipromptApp.kt', 'ReaderTopBar(', 'robot-faces.md'],
+    ['MultipromptApp.kt', 'ChatMentionPicker(', 'message-reply.md'],
+    ['RoomUi.kt', 'RoomRow(', 'room-order.md'],
+  ]) {
+    const diff = productDiff('java/dev/multiprompt/companion/ui/' + file, text);
+    const selected = verifier.includeRequiredJourneys({ features: [], dropped: [], smoke: true }, gate.planChange(diff, []), diff);
+    assert.ok(selected.features.includes(journey), file + ': ' + text);
+  }
 });

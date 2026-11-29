@@ -6,7 +6,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 BOUNDS = re.compile(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]')
-AVATAR = 'Robot '
+AVATAR = 'Session '
 
 
 def row_bounds(node, parents):

@@ -161,7 +161,7 @@ tap_text() { [[ "$screen" == Settings ]]; }
         import xml.etree.ElementTree as ET
         fixture = Path(__file__).parent / 'fixtures/7b7f76f1-clipped-session.xml'
         nodes = list(ET.parse(fixture).getroot().iter('node'))
-        self.assertTrue(any(n.get('content-desc') == 'Robot verify-session' for n in nodes))
+        self.assertTrue(any(n.get('content-desc') == 'Session verify-session' for n in nodes))
         self.assertFalse(any(n.get('text') == 'verify-session' for n in nodes))
         source = (Path(__file__).resolve().parents[2] / '.claude/skills/verify-multiprompt-android/scripts/inbox-controls-drive.sh').read_text()
         helpers = '\n'.join(name + '() {' + source.split(name + '() {', 1)[1].split('\n}', 1)[0] + '\n}'
@@ -178,7 +178,7 @@ select_node() {
     elif [[ "$1" == focused-field ]]; then
         [[ "$search_open" == true && "$keyboard_hidden" == true ]]
     else
-        [[ "$searched" == true && "$1" == desc && "$2" == 'Robot verify-session' ]]
+        [[ "$searched" == true && "$1" == desc && "$2" == 'Session verify-session' ]]
         printf '105 450\\n'
     fi
 }
@@ -188,7 +188,7 @@ clear_field() { select_node focused-field ''; cleared=true; }
 dump_ui() { :; }
 python3() { [[ "$3" == field-value && "$4" == '' && "$5" == verify-session && "$searched" == true && "$keyboard_hidden" == true ]]; }
 wait_for_text() { [[ "$1" == 'Remind me' || "$searched" == true && "$1" == '1 result across all splits' ]]; }
-tap_node() { [[ "$searched" == true && "$1" == desc && "$2" == 'Robot verify-session' && "$3" == reveal ]]; }
+tap_node() { [[ "$searched" == true && "$1" == desc && "$2" == 'Session verify-session' && "$3" == reveal ]]; }
 hold_text() { return 1; }
 adb() {
     if [[ "$*" == 'shell input text verify-session' ]]; then

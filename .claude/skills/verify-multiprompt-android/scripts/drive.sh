@@ -150,7 +150,7 @@ if [[ "$feature" == session-routing.md && "$package" == dev.multiprompt.companio
 fi
 session_name() {
     [[ -f "$EVIDENCE/seed-counts.json" ]] || return 1
-    jq -er --arg name "${1#Robot }" '.session_names | if index($name) != null then $name elif $name == "verify-session" and index("live-verify-session") != null then "live-verify-session" else empty end' "$EVIDENCE/seed-counts.json"
+    jq -er --arg name "${1#Session }" '.session_names | if index($name) != null then $name elif $name == "verify-session" and index("live-verify-session") != null then "live-verify-session" else empty end' "$EVIDENCE/seed-counts.json"
 }
 select_node() {
     local mode=$1 value=$2 session=
@@ -162,7 +162,7 @@ select_node() {
     if [[ -n "$session" ]] &&
         python3 "$scripts/ui.py" "$EVIDENCE/current.xml" text Inbox >/dev/null 2>&1; then
         mode=desc
-        value="Robot $session"
+        value="Session $session"
         tap_node "$mode" "$value" reveal || return
     fi
     python3 "$scripts/ui.py" "$EVIDENCE/current.xml" "$mode" "$value"
@@ -176,7 +176,7 @@ tap_node() {
         if (( taps > 0 )) && [[ -z "$expected" && "$(sha256sum "$EVIDENCE/current.xml")" != "$before" ]]; then return 0; fi
         if [[ -n "$session" ]] &&
             python3 "$scripts/ui.py" "$EVIDENCE/current.xml" text Inbox >/dev/null 2>&1; then
-            set -- desc "Robot $session" "${3:-tap}"
+            set -- desc "Session $session" "${3:-tap}"
         fi
         direction=forward
         if (( attempt > 12 )); then direction=backward; fi
@@ -620,7 +620,7 @@ if [[ "$feature" == session-favorite-dot.md ]]; then
             search)
                 python3 "$scripts/mpa" read --xml "$path" --select absent --value verify-keep >/dev/null
                 python3 "$scripts/mpa" read --xml "$path" --select text --value '1 result across all splits' >/dev/null
-                python3 "$scripts/mpa" read --xml "$path" --select desc --value 'Session favorite dot' --inside 'Robot verify-session'
+                python3 "$scripts/mpa" read --xml "$path" --select desc --value 'Session favorite dot' --inside 'Session verify-session'
                 ;;
             plain)
                 python3 "$scripts/mpa" read --xml "$path" --select desc-absent --value 'Session favorite dot' >/dev/null
@@ -888,16 +888,16 @@ PYFAVORITES
     adb shell input swipe "$row_x" "$row_y" "$row_x" "$row_y" 1000
     wait_for_text 'End tmux session'
     tap_text Waiting
-    wait_for_absence 'Robot verify-session' desc-absent
+    wait_for_absence 'Session verify-session' desc-absent
     wait_for_text verify-keep
     shot favorites-waiting
     tap_desc 'Switch session bucket'
     tap_text Waiting
-    tap_node desc 'Robot verify-session' reveal
-    read -r row_x row_y <<< "$(select_node desc 'Robot verify-session')"
+    tap_node desc 'Session verify-session' reveal
+    read -r row_x row_y <<< "$(select_node desc 'Session verify-session')"
     adb shell input swipe "$row_x" "$row_y" "$row_x" "$row_y" 1000
     tap_text 'Return to open'
-    wait_for_absence 'Robot verify-session' desc-absent
+    wait_for_absence 'Session verify-session' desc-absent
     tap_desc 'Switch session bucket'
     tap_text Inbox
     wait_for_text verify-session
@@ -1145,7 +1145,7 @@ if [[ "$feature" == room-order.md ]]; then
 fi
 
 if [[ "$feature" == session-drafts.md ]]; then
-    tap_node desc 'Robot verify-session' reveal
+    tap_node desc 'Session verify-session' reveal
     wait_for_text 'Inbox preview stays.'
     python3 "$scripts/mpa" read --xml "$EVIDENCE/current.xml" --select absent --value Draft
     shot inbox-before-draft
@@ -1159,7 +1159,7 @@ if [[ "$feature" == session-drafts.md ]]; then
     fi
     tap_desc Back
     wait_for_text Inbox
-    tap_node desc 'Robot verify-session' reveal
+    tap_node desc 'Session verify-session' reveal
     wait_for_text Draft
     wait_for_text 'Inbox preview stays.'
     shot inbox-draft
@@ -1180,7 +1180,7 @@ if [[ "$feature" == session-drafts.md ]]; then
     wait_receipt 'VERIFY_RECEIVED:unsent draft text'
     tap_desc Back
     wait_for_text Inbox
-    tap_node desc 'Robot verify-session' reveal
+    tap_node desc 'Session verify-session' reveal
     wait_for_text 'Inbox preview stays.'
     for attempt in {1..30}; do
         dump_ui
@@ -1360,7 +1360,7 @@ if [[ "$feature" == session-stop.md ]]; then
     exit 0
 fi
 if [[ "$feature" == session-summaries.md ]]; then
-    select_node desc 'Robot verify-session' reveal >/dev/null || true
+    select_node desc 'Session verify-session' reveal >/dev/null || true
     wait_for_text 'Lauren Tan profile is done, checked and pushed.'
     shot summary-reply
     sudo -u verifyssh tmux send-keys -t verify-session summary-question Enter
@@ -1388,7 +1388,8 @@ PYSUMMARY
     exit 0
 fi
 if [[ "$feature" == robot-faces.md ]]; then
-    select_node desc 'Robot verify-session'
+    select_node desc 'Session verify-session'
+    "$scripts/mpa" proof --name robot-inbox --require-desc 'Session verify-session' --forbid-desc 'Robot verify-session'
     shot robot-inbox
 fi
 sudo grep 'Accepted publickey for verifyssh' "$FIXTURE/sshd.log" > "$EVIDENCE/ssh-auth.txt"
@@ -2221,10 +2222,13 @@ else
 fi
 shot reader-ready
 if [[ "$feature" == robot-faces.md ]]; then
-    select_node desc 'Robot verify-session'
     select_node text verify-session
+    "$scripts/mpa" proof --name robot-chat-title --require-text verify-session --require-desc 'Session actions' --forbid-desc 'Robot verify-session'
+    tap_desc 'Session actions'
+    "$scripts/mpa" proof --name robot-menu --require-text Rename --forbid-text 'Bot look'
+    adb shell input keyevent KEYCODE_BACK
     shot robot-chat-title
-    printf 'SIGNED_ROBOT_INBOX_AND_CHAT_VERIFIED\n' | tee "$EVIDENCE/robot-result.txt"
+    printf 'SIGNED_AVATAR_FREE_INBOX_AND_CHAT_VERIFIED\n' | tee "$EVIDENCE/robot-result.txt"
     exit 0
 fi
 if [[ "$feature" == chat-queued.md ]]; then

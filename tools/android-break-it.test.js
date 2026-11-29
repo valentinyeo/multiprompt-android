@@ -103,7 +103,7 @@ test('the shared session-ready event runs all stress before drivers that never f
   assert.match(run.stdout, /ACTION Back\nWAIT Inbox\nTAP All/);
   const driver = fs.readFileSync(path.join(__dirname, '../.claude/skills/verify-multiprompt-android/scripts/drive.sh'), 'utf8');
   assert.match(driver, /shot sessions\nbreak_it_ready\n/);
-  assert.match(run.stdout, /ACTION Search sessions\nFILL Search all sessions live-pi_verify-breakit-probe\nWAIT 1 result across all splits\nACTION Robot live-pi_verify-breakit-probe\nWAIT BREAK_IT_READY/);
+  assert.match(run.stdout, /ACTION Search sessions\nFILL Search all sessions live-pi_verify-breakit-probe\nWAIT 1 result across all splits\nACTION Session live-pi_verify-breakit-probe\nWAIT BREAK_IT_READY/);
   const seed = fs.readFileSync(path.join(__dirname, '../.claude/skills/verify-multiprompt-android/scripts/fixture.sh'), 'utf8');
   assert.match(seed, /new-session -d -s live-pi_verify-breakit-probe[^\n]*'sleep infinity'/);
   assert.match(seed, /rename-window -t live-pi_verify-breakit-probe verify-breakit-probe/);
@@ -129,7 +129,7 @@ test('chat opening retries a missed inbox tap but never drops the target asserti
   for (const recovers of ['true', 'false']) {
     const run = spawnSync('bash', ['-euo', 'pipefail', '-c', script], { cwd: path.join(__dirname, '..'), env: { ...process.env, EVIDENCE: fixture.dir, RECOVERS: recovers }, encoding: 'utf8' });
     assert.equal(run.status === 0, recovers === 'true', run.stderr);
-    assert.equal(run.stdout.match(/TAP Robot verify-breakit-other/g)?.length, 2);
+    assert.equal(run.stdout.match(/TAP Session verify-breakit-other/g)?.length, 2);
     assert.equal(run.stdout.match(/ASSERT Message verify-breakit-other/g)?.length, 2);
   }
 });

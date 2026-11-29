@@ -15,7 +15,7 @@ UI = SCRIPTS / 'ui.py'
 SCREEN = """<hierarchy rotation="0">
   <node class="android.widget.FrameLayout" package="dev.multiprompt.companion.debug" visible-to-user="true" bounds="[0,0][1080,1920]">
     <node text="Inbox" package="dev.multiprompt.companion.debug" bounds="[40,80][300,140]" class="android.widget.TextView" />
-    <node content-desc="Robot verify-session" package="dev.multiprompt.companion.debug" bounds="[0,200][1080,400]" clickable="true" enabled="true" class="android.view.View">
+    <node content-desc="Session verify-session" package="dev.multiprompt.companion.debug" bounds="[0,200][1080,400]" clickable="true" enabled="true" class="android.view.View">
       <node text="verify-session" package="dev.multiprompt.companion.debug" bounds="[40,240][600,300]" class="android.widget.TextView" />
     </node>
     <node content-desc="Session actions" package="dev.multiprompt.companion.debug" bounds="[900,80][1050,140]" clickable="true" enabled="true" class="android.view.View" />
@@ -140,7 +140,7 @@ class MpaCliTest(unittest.TestCase):
     def test_tap_uses_the_seeded_session_row_on_the_inbox(self):
         (self.evidence / 'seed-counts.json').write_text(json.dumps({'session_names': ['verify-session']}))
         payload = self.payload('tap', 'text', 'verify-session', '--xml', str(self.screen), '--dry-run')
-        self.assertEqual('Robot verify-session', payload['value'])
+        self.assertEqual('Session verify-session', payload['value'])
         self.assertEqual('desc', payload['mode'])
 
     def test_dry_run_seed_prints_tmux_work_and_creates_nothing(self):
@@ -363,7 +363,7 @@ if os.environ.get("FAKE_ADB_MODE") == "fill":
 
 
 INBOX = window(node('text="Inbox" bounds="[40,80][300,140]" class="android.widget.TextView"'),
-               node('content-desc="Robot verify-session" clickable="true" enabled="true" bounds="[0,200][1080,400]" class="android.view.View"'))
+               node('content-desc="Session verify-session" clickable="true" enabled="true" bounds="[0,200][1080,400]" class="android.view.View"'))
 READER = window(node('text="Message verify-session" bounds="[40,1700][900,1780]" class="android.widget.TextView"'),
                 node('content-desc="Session actions" clickable="true" enabled="true" bounds="[900,80][1050,140]" class="android.view.View"'))
 SHEET = window(node('text="Message verify-session" bounds="[40,1700][900,1780]" class="android.widget.TextView"'),
@@ -536,40 +536,12 @@ def window(body):
     return '<hierarchy rotation="0"><node class="android.widget.FrameLayout" package="' + PKG + '" visible-to-user="true" bounds="[0,0][1080,1920]">' + body + '</node></hierarchy>'
 
 
-AVATAR = 160
 WIDTH, HEIGHT = 1080, 1920
-DEFAULT_BOT = (36, 32, 40)
-CHOSEN_BOT = (80, 150, 210)
-BACK_TO = {"bot-look": "mention-chat", "mention-chat": "inbox"}
-
-
-def avatar(top, left=20):
-    return ('<node class="android.view.View" package="' + PKG + '" bounds="[' + str(left) + ',' + str(top) + ']['
-            + str(left + AVATAR) + ',' + str(top + AVATAR) + ']" content-desc="Robot live-cl_mention-2953" />')
-
-
-def bot_colour(data):
-    return CHOSEN_BOT if data.get("colour") is not None else DEFAULT_BOT
+BACK_TO = {"mention-chat": "inbox"}
 
 
 def rows():
     return [bytearray(b"\\xf7\\xf7\\xf7" * WIDTH) for _ in range(HEIGHT)]
-
-
-def draw_bot(image, bounds, colour, face):
-    left, top, right, bottom = bounds
-    centre_x, centre_y = (left + right) / 2, (top + bottom) / 2
-    radius = min(right - left, bottom - top) / 2
-    for y in range(top, bottom):
-        for x in range(left, right):
-            if (x - centre_x + 0.5) ** 2 + (y - centre_y + 0.5) ** 2 <= radius * radius:
-                image[y][x * 3:x * 3 + 3] = bytes(colour)
-    eye = bytes(max(0, channel - 120) for channel in colour)
-    eye_y = int(centre_y) - 10 + face
-    for offset in (-12, 12):
-        for y in range(eye_y - 4, eye_y + 4):
-            for x in range(int(centre_x) + offset - 4, int(centre_x) + offset + 4):
-                image[y][x * 3:x * 3 + 3] = eye
 
 
 def png(image):
@@ -583,26 +555,11 @@ def png(image):
 
 
 def render(data):
-    image = rows()
-    colour = bot_colour(data)
-    for node in ET.fromstring(xml_for(data)).iter("node"):
-        if not (node.get("content-desc") or "").startswith("Robot "):
-            continue
-        draw_bot(image, [int(value) for value in re.findall(r"-?\\d+", node.get("bounds"))], colour, data.get("face") or 0)
-    return png(image)
-
+    return png(rows())
 
 CHAT = text('Native session skills are ready.', 1200) + desc('Session actions', 80) + desc('Send prompt', 1400)
 REPLY_CHAT = text('REPLY_BUBBLE_418', 600, clickable=True) + desc('Session actions', 80) + desc('Send prompt', 1400)
-MENTION_READER = avatar(60) + text('Mention 2953', 320) + desc('Session actions', 80)
-BOT_LOOK = (text('Bot look', 100) + text('Face', 200)
-            + desc('Face 1', 260, left=40, right=100) + desc('Face 2', 260, left=120, right=180) + desc('Face 3', 260, left=200, right=260)
-            + text('Colour', 360)
-            + desc('Colour 1', 420, left=40, right=100) + desc('Colour 2', 420, left=120, right=180)
-            + desc('Colour 3', 420, left=200, right=260) + desc('Colour 4', 420, left=280, right=340)
-            + text('Auto', 500, clickable=True))
-
-
+MENTION_READER = text('Mention 2953', 320) + desc('Session actions', 80)
 def mention_row(name, top):
     return ('<node class="android.view.View" package="' + PKG + '" bounds="[40,' + str(top) + '][1040,' + str(top + 80) + ']" clickable="true" enabled="true">'
             + '<node text="' + name + '" package="' + PKG + '" bounds="[40,' + str(top + 10) + '][700,' + str(top + 70) + ']" class="android.widget.TextView" />'
@@ -621,7 +578,7 @@ def mention(data):
         return ('<node class="android.widget.ScrollView" package="' + PKG + '" scrollable="true" bounds="[0,1500][1080,1690]">'
                 + mention_row('verify-session', 1560) + '</node>')
     return ('<node class="android.widget.ScrollView" package="' + PKG + '" scrollable="true" bounds="[0,1500][1080,1690]">'
-            + mention_row('Mention 2953', 1560) + avatar(1520) + '</node>')
+            + mention_row('Mention 2953', 1560) + '</node>')
 REPLY_BAR = text('Replying', 1500) + desc('Cancel reply', 120, left=700, right=820)
 PICKER = ('<node class="android.widget.ScrollView" package="' + PKG + '" scrollable="true" bounds="[0,600][1080,1200]">'
           + text('/clear', 620, clickable=True) + text('/client', 720, clickable=True) + text('/aaa-paper', 820, clickable=True)
@@ -638,14 +595,10 @@ def xml_for(data):
     screen = data["screen"]
     if screen == "inbox":
         inbox_mention = text('Mention 2953', 300, clickable=True) if mode == "reply" else ''
-        return window(text('Inbox', 80) + desc('Robot verify-session', 200, left=0, right=1080) + desc('Session list actions', 80) + inbox_mention)
+        return window(text('Inbox', 80) + desc('Session verify-session', 200, left=0, right=1080) + desc('Session list actions', 80) + inbox_mention)
     if mode == "reply":
         if screen == "mention-chat":
             return window(MENTION_READER)
-        if screen == "mention-menu":
-            return window(MENTION_READER + text('Bot look', 900, clickable=True))
-        if screen == "bot-look":
-            return window(BOT_LOOK)
         if screen == "menu":
             return window(REPLY_CHAT + text('Reply', 900, clickable=True))
         if screen == "replying":
@@ -663,7 +616,7 @@ def xml_for(data):
             return window(text('Inbox', 80) + desc('Session list actions', 80) + text('AI usage', 300, clickable=True) + text('Refresh', 420, clickable=True))
         if screen == "sheet":
             return window(SHEET)
-        return window(text('Inbox', 80) + desc('Robot verify-session', 200, left=0, right=1080) + text('verify-session', 240))
+        return window(text('Inbox', 80) + desc('Session verify-session', 200, left=0, right=1080) + text('verify-session', 240))
     if screen == "ready":
         return window(CHAT + composer(data))
     if screen == "picker":
@@ -729,17 +682,9 @@ if args[:2] == ["shell", "input"] and len(args) > 2:
                 data["screen"] = "mention-chat"
             else:
                 data["text"] = "@Mention 2953 "
-        elif "Session actions" in descs and data["screen"] == "mention-chat":
-            data["screen"] = "mention-menu"
-        elif "Bot look" in texts:
-            data["screen"] = "bot-look"
-        elif "Face 3" in descs:
-            data["face"] = 2
-        elif "Colour 4" in descs:
-            data["colour"] = 3
         elif "Cancel reply" in descs:
             data["screen"] = "chat"
-        elif "Robot verify-session" in descs:
+        elif "Session verify-session" in descs:
             data["screen"] = "chat" if mode == "reply" else "ready"
         elif "Session list actions" in descs:
             data["screen"] = "menu"
@@ -834,11 +779,7 @@ class MigratedScreenJourneyTest(unittest.TestCase):
         self.assertRegex(self.log.read_text(), r'shell input swipe 540 640 540 640 800')
         mention_list = json.loads((self.evidence / 'mention-list.json').read_text())
         self.assertTrue(mention_list['passed'])
-        self.assertEqual([{'kind': 'present', 'value': 'Mention 2953', 'passed': True}, {'kind': 'absent', 'value': 'live-cl_mention-2953', 'passed': True}, {'kind': 'present', 'value': 'Robot live-cl_mention-2953', 'passed': True}], mention_list['checks'])
-        bot_face = json.loads((self.evidence / 'mention-bot-face.json').read_text())
-        self.assertTrue(bot_face['passed'])
-        self.assertEqual(['same-bot', 'look-changed'], [check['kind'] for check in bot_face['checks']])
-        self.assertEqual([(128, 128)] * 3, [tuple(avatar['crop']) for avatar in bot_face['avatars'].values()])
+        self.assertEqual([{'kind': 'present', 'value': 'Mention 2953', 'passed': True}, {'kind': 'absent', 'value': 'live-cl_mention-2953', 'passed': True}, {'kind': 'absent', 'value': 'Robot live-cl_mention-2953', 'passed': True}], mention_list['checks'])
         self.assertEqual('MENTION_LIST_NAMED_BY_CHAT', (self.evidence / 'mention-proof.txt').read_text().splitlines()[0])
         mention_sent = json.loads((self.evidence / 'mention-sent.json').read_text())
         self.assertTrue(mention_sent['passed'])
@@ -857,9 +798,9 @@ class MigratedScreenJourneyTest(unittest.TestCase):
         self.assertEqual(['present', 'absent'], [check['kind'] for check in self_mention['checks']])
         self.assertEqual(['@verify-session', '{verify-session}'], [check['value'] for check in self_mention['checks']])
         self.assertEqual('MENTION_OF_TYPING_CHAT_ROUTES', (self.evidence / 'self-mention-sent-proof.txt').read_text().splitlines()[0])
-        for name in ('01-mention-bot-before.xml', '02-mention-bot-chosen.xml', '03-reply-menu.xml',
-                     '04-reply-open.xml', '05-reply-cancelled.xml', '06-reply-sent.xml', '07-mention-list.xml',
-                     '08-mention-sent.xml', '09-self-mention-list.xml', '10-self-mention-sent.xml'):
+        for name in ('01-mention-reader.xml', '02-reply-menu.xml',
+                     '03-reply-open.xml', '04-reply-cancelled.xml', '05-reply-sent.xml', '06-mention-list.xml',
+                     '07-mention-sent.xml', '08-self-mention-list.xml', '09-self-mention-sent.xml'):
             self.assertTrue((self.evidence / name).is_file(), name)
 
     def test_the_clear_ranking_journey_runs_end_to_end_through_the_cli(self):

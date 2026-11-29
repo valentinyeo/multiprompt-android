@@ -21,7 +21,7 @@ import fixture
 def row(session, title, top, clickable='true', enabled='true'):
     return (
         f'<node clickable="{clickable}" enabled="{enabled}" bounds="[0,{top}][1080,{top + 179}]">'
-        f'<node content-desc="Robot {session}" bounds="[42,{top + 27}][168,{top + 153}]" />'
+        f'<node content-desc="Session {session}" bounds="[42,{top + 27}][168,{top + 153}]" />'
         f'<node text="{title}" bounds="[200,{top + 34}][485,{top + 87}]" class="android.widget.TextView" />'
         '</node>')
 
@@ -111,7 +111,7 @@ class FreshStartFixtureTest(unittest.TestCase):
         session = 'live-fresh-start-3000'
         xml = self.inbox_xml([row(session, 'verify-session', 400)])
         self.assertEqual(
-            [dict(session=session, description='Robot ' + session, bounds='[0,400][1080,579]', top=400)],
+            [dict(session=session, description='Session ' + session, bounds='[0,400][1080,579]', top=400)],
             inbox_tool.session_rows(xml, session))
         self.assertEqual(0, inbox_tool.main(['inbox.py', str(xml), session]))
 
@@ -146,7 +146,7 @@ class FreshStartFixtureTest(unittest.TestCase):
         drive = (
             ROOT / '.claude/skills/verify-multiprompt-android/scripts/session-fresh-start-drive.sh'
         ).read_text()
-        self.assertIn('tap desc "Robot $fixture_session"', drive)
+        self.assertIn('tap desc "Session $fixture_session"', drive)
         self.assertNotIn('tap text "$fixture_session"', drive)
         self.assertNotIn('read --wait-text "$fixture_session"', drive)
 

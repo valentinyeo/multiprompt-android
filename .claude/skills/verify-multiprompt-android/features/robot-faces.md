@@ -1,7 +1,17 @@
-# Robot inbox and chat
+# Avatar-free inbox and chat
 
-Run `verify.yml` with `feature=robot-faces.md`. For the signed candidate, set `released_robots=true` and `candidate=true`. For the published update, set `released_robots=true` and `expected_commit` to the released SHA.
+Run `verify.yml` with `feature=robot-faces.md`. For the signed candidate, set
+`released_robots=true` and `candidate=true`. For the published update, set
+`released_robots=true` and `expected_commit` to the released SHA.
 
-The isolated emulator imports its ephemeral SSH key and explicitly trusts its fixture host. The driver asserts `Robot verify-session` after real tmux discovery, captures the inbox, opens the session, then asserts the same robot alongside the chat title. Evidence includes screenshots, UI trees, SSH authentication, recording, package identity, signing-certificate comparison, APK digest and exact published commit.
+The isolated emulator imports its ephemeral SSH key and explicitly trusts its
+fixture host. Require the Session verify-session row with no Robot description,
+open it, require the reader title and Session actions without a decorative face,
+then open the menu and require Rename with no Bot look entry.
 
-Pinned favourites, unread badges, avatar sizes, previews and preserved tap/long-press actions are covered by `RobotFacesTest` in `robot-faces.yml`, including rejection of the pre-change inbox.
+`robot-inbox.json`, `robot-chat-title.json`, `robot-menu.json`, screenshots,
+recording, package identity and APK digest retain the signed proof.
+`RobotFacesTest` additionally covers names, previews, unread badges, pinned order,
+tap and long-press actions. `AvatarFreeUiTest` covers both reader header variants,
+mention picking and room opening without faces. `SessionRowsTest` covers row
+heights, stars, splits and synced pictures remaining stored but not rendered.

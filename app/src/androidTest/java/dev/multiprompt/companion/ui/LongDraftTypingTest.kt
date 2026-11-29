@@ -124,7 +124,7 @@ class LongDraftTypingTest {
         if (entry.text?.toString() == "Use without account (debug)") click(entry)
         click(waitNode { it.contentDescription?.toString() == "Search sessions" })
         setText(session)
-        click(waitNode(240_000) { it.contentDescription?.toString() == "Robot $session" })
+        click(waitNode(240_000) { it.contentDescription?.toString() == "Session $session" })
         waitNode(600_000) { it.text?.contains(marker) == true }
         click(waitNode { it.isEditable })
         hideIme()

@@ -79,6 +79,7 @@ room_order_journey() {
     adb shell run-as "$package" cat shared_prefs/encrypted_secrets.xml > "$EVIDENCE/account-store.txt" || true
     room_order_inbox
     python3 "$scripts/mpa" read --select contains --value 'Order room'
+    python3 "$scripts/mpa" proof --name room-no-faces --require-text 'Order room' --forbid-desc 'Robot Alpha' --forbid-desc 'Robot Beta'
     python3 "$scripts/mpa" screenshot room-inbox
     python3 "$scripts/mpa" tap text 'Order room'
     python3 "$scripts/mpa" read --wait-text 'No messages yet'

@@ -42,19 +42,6 @@
       }
     },
     {
-      "id": "robot-faces",
-      "name": "Colourful robot faces",
-      "desktop": {
-        "status": "partial",
-        "source": "https://github.com/valentinyeo/multiprompt/blob/93ff8a0631761eefaf772b58ccb7a6318c7edc02/src/bot_avatar.zig",
-        "ticket": "IGSH-1221"
-      },
-      "android": {
-        "status": "shipped",
-        "source": "https://github.com/valentinyeo/multiprompt-android/blob/9e643f9c1aef04f0170a58d2f4eca3c03c6455ec/app/src/main/java/dev/multiprompt/companion/ui/BotAvatar.kt"
-      }
-    },
-    {
       "id": "workspaces",
       "name": "Shared workspaces",
       "desktop": {

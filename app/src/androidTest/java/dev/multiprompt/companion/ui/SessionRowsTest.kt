@@ -125,7 +125,7 @@ class SessionRowsTest {
         File(output, "favorite-actions.txt").writeText("FAVORITE_ACTIONS_OK: removed immediately, stored false, session retained, added back, never opened")
     }
 
-    @Test fun lateSyncedPictureRedrawsExistingAvatarWithoutRefresh() {
+    @Test fun lateSyncedPictureStaysStoredWithoutRendering() {
         val session = sessions[2]
         val store = SessionReadStore(compose.activity.applicationContext)
         val key = SessionReadStore.key(session.hostId, session.name)
@@ -136,9 +136,9 @@ class SessionRowsTest {
         store.applySyncedBotPhotos(mapOf(key to null))
         try {
             render()
-            val avatar = compose.onNodeWithContentDescription("Robot ${session.name}", useUnmergedTree = true).assertIsDisplayed()
+            val row = compose.onNodeWithContentDescription("Session ${session.name}", useUnmergedTree = true).assertIsDisplayed()
             fun capture(name: String): Int {
-                val bitmap = avatar.captureToImage().asAndroidBitmap()
+                val bitmap = row.captureToImage().asAndroidBitmap()
                 val pixels = IntArray(bitmap.width * bitmap.height)
                 bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
                 File(output, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -161,8 +161,10 @@ class SessionRowsTest {
                 assertEquals(before.accountLayout, after.accountLayout)
                 state.value = after
             }
-            val rendered = runCatching { compose.waitUntil(10_000) { capture("photo-after") > 100 } }.isSuccess
-            assertTrue("LATE_PHOTO_NOT_RENDERED", rendered)
+            compose.waitForIdle()
+            assertEquals(picture.absolutePath, SessionReadStore(compose.activity.applicationContext).botPicture(session))
+            assertEquals(0, capture("photo-after"))
+            compose.onNodeWithContentDescription("Robot ${session.name}", useUnmergedTree = true).assertDoesNotExist()
         } finally {
             store.applySyncedBotPhotos(mapOf(key to null))
             picture.delete()

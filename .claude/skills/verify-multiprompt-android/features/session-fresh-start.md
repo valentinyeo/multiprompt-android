@@ -16,7 +16,7 @@ The hosted fixture enables a supervised Claude chat on `live-fresh-start-3000` w
 2. From **Inbox**, seed an older on-device cache file that still contains `OLD_STALE_3000`, then replay desktop **Fresh start** on the fixture: same tmux session name, new Claude conversation id, archived pre-fresh transcript, handover `HANDOVER_3000`, divider, and live reply `FRESH_REPLY_3000`.
 3. Require exactly one enabled inbox row named `live-fresh-start-3000`; forbid a second row, blank row, or renamed duplicate tied to the new native id alone.
 4. Open the chat. Require `HANDOVER_3000` before `FRESH_REPLY_3000`. Forbid `OLD_STALE_3000`, `HOST_GHOST_STALE_3000`, and any ghost row preview carrying the old reply.
-5. Return to **Inbox**, force-stop and relaunch the app, re-enter **Use without account (debug)** if the sign-in gate shows, wait for the `Robot live-fresh-start-3000` row, reopen **All**, and repeat the single-row and on-screen transcript checks.
+5. Return to **Inbox**, force-stop and relaunch the app, re-enter **Use without account (debug)** if the sign-in gate shows, wait for the `Session live-fresh-start-3000` row, reopen **All**, and repeat the single-row and on-screen transcript checks.
 6. Go back to **Inbox**, open the chat again from the row avatar, and require the same order and absence of stale text.
 
 `session-fresh-start-host.json` and `fresh-start-state.json` retain independent host transcript choice, tmux `@mp_host_sid`, and rendered phone order. `fresh-start-inbox-*.json` records the exact enabled row bounds per phase.

@@ -45,7 +45,7 @@ class RobotFacesTest {
     private var opened: TmuxSession? = null
     private var markedUnread: TmuxSession? = null
 
-    @Test fun robotsMatchAcrossInboxPinsAndChatAndActionsStillWork() {
+    @Test fun avatarFreeInboxAndChatKeepNamesUnreadAndActions() {
         compose.activityRule.scenario.onActivity { activity ->
             activity.setContent {
                 SessionsScreen(
@@ -68,26 +68,14 @@ class RobotFacesTest {
         }
         compose.waitForIdle()
         screenshot("robot-inbox")
-        assertWorkspaceHue("bot-0", 1)
-        assertWorkspaceHue("bot-1", 3)
-        assertWorkspaceHue("bot-2", 4)
-        assertWorkspaceHue("bot-3", 3)
-        assertWorkspaceHue("bot-4", 4)
-        assertWorkspaceHue("bot-5", 1)
-        val pin = compose.onNodeWithContentDescription("Robot bot-0", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val row = compose.onNodeWithContentDescription("Robot bot-2", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val density = compose.activity.resources.displayMetrics.density
-        assertEquals(56f, pin.width / density, .5f)
-        assertEquals(48f, row.width / density, .5f)
-        assertTrue("Pinned bots must precede inbox rows", pin.bottom < row.top)
+        sessions.forEach { session ->
+            compose.onNodeWithContentDescription("Robot ${session.name}", useUnmergedTree = true).assertDoesNotExist()
+        }
+        val pin = compose.onNodeWithText(names[0]).fetchSemanticsNode().boundsInRoot
+        val row = compose.onNodeWithText(names[2]).fetchSemanticsNode().boundsInRoot
+        assertTrue("Pinned sessions must precede inbox rows", pin.bottom < row.top)
         compose.onNodeWithContentDescription("1 unread messages", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("HT Product Lead: latest reply", useUnmergedTree = true).assertIsDisplayed()
-        val avatar = compose.onNodeWithContentDescription("Robot bot-2", useUnmergedTree = true).captureToImage().asAndroidBitmap()
-        val pixels = IntArray(avatar.width * avatar.height)
-        avatar.getPixels(pixels, 0, avatar.width, 0, 0, avatar.width, avatar.height)
-        assertTrue("Robot must contain real bright eyes, not an empty circle", pixels.count { (it and 0xFFFFFF) == 0xF2F2F2 } > 5)
-        avatar.recycle()
-        screenshot("robot-inbox")
         compose.onNodeWithText(names[0]).performClick()
         compose.runOnIdle { assertEquals(sessions[0].copy(workspaceName = workspaceNames[0], workspaceColor = 1), opened) }
         compose.onNodeWithText(names[2]).performTouchInput { longClick() }
@@ -107,31 +95,10 @@ class RobotFacesTest {
             }
         }
         compose.waitForIdle()
-        val titleRobot = compose.onNodeWithContentDescription("Robot bot-2", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertEquals(28f, titleRobot.width / density, .5f)
+        compose.onNodeWithContentDescription("Robot bot-2", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithText(names[2]).assertIsDisplayed()
         compose.onNodeWithContentDescription("Session actions").assertIsDisplayed()
-        assertWorkspaceHue("bot-2", 4)
         screenshot("robot-chat-title")
-    }
-
-    private fun assertWorkspaceHue(session: String, color: Int) {
-        val bitmap = compose.onNodeWithContentDescription("Robot $session", useUnmergedTree = true).captureToImage().asAndroidBitmap()
-        val pixels = IntArray(bitmap.width * bitmap.height)
-        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        val tinted = pixels.count {
-            val r = (it shr 16) and 255
-            val g = (it shr 8) and 255
-            val b = it and 255
-            when (color) {
-                1 -> r > g * 1.1 && g > b * 1.1
-                3 -> b > r * 1.1 && g > r * 1.05
-                4 -> b > g * 1.1 && r > g * 1.05
-                else -> false
-            }
-        }
-        assertTrue("workspace hue $color missing for $session", tinted > pixels.size * .08)
-        bitmap.recycle()
     }
 
     private fun screenshot(name: String) {

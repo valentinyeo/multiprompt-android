@@ -40,7 +40,7 @@ test('recorded description-only inbox row can be selected and opened by its exac
   const directory = mkdtempSync(path.join(tmpdir(), 'seed-desc-only-'));
   try {
     const xml = readFileSync(path.join(root, 'tools/fixtures/verify-seed/row-27-desc-only.xml'), 'utf8');
-    assert.match(xml, /content-desc="Robot row-27"/);
+    assert.match(xml, /content-desc="Session row-27"/);
     assert.doesNotMatch(xml, /text="row-27"/);
     writeFileSync(path.join(directory, 'current.xml'), xml);
     writeFileSync(path.join(directory, 'seed-counts.json'), JSON.stringify({ session_names: ['row-27'] }));
@@ -73,7 +73,7 @@ for (const seededName of ['verify-session', 'live-verify-session', 'verify-keep'
       for (let page = 0; page < 11; page++) {
         const rows = names.slice(page * 4, page * 4 + 4).map((name, index) => {
           const bounds = `[20,${300 + index * 120}][1000,${400 + index * 120}]`;
-          return `<node clickable="true" content-desc="Robot ${name === target ? seededName : name}" bounds="${bounds}"><node text="python3" bounds="${bounds}" /></node>`;
+          return `<node clickable="true" content-desc="Session ${name === target ? seededName : name}" bounds="${bounds}"><node text="python3" bounds="${bounds}" /></node>`;
         }).join('');
         writeFileSync(path.join(directory, `page-${page}.xml`), `<hierarchy><node package="dev.multiprompt.companion.debug" bounds="[0,0][1080,1920]"><node text="Inbox" bounds="[0,0][1000,100]"/><node scrollable="true" bounds="[0,200][1080,1800]">${rows}</node></node></hierarchy>`);
       }
@@ -106,7 +106,7 @@ cp "$EVIDENCE/page-10.xml" "$EVIDENCE/page-10-original.xml"
 cp "$EVIDENCE/page-10-query.xml" "$EVIDENCE/page-10.xml"
 wait_for_text ${target}
 select_node text ${target} >/dev/null
-select_node desc 'Robot ${seededName}' >/dev/null
+select_node desc 'Session ${seededName}' >/dev/null
 tap_text ${target}
 cp "$EVIDENCE/page-10-original.xml" "$EVIDENCE/page-10.xml"
 page=10
@@ -129,14 +129,14 @@ test('chosen-target search rejects the retained stalled 42-result scan and query
   const directory = mkdtempSync(path.join(tmpdir(), 'seed-search-replay-'));
   const assertions = driver.match(/    shot search-match\n([\s\S]*?)    tap_desc 'Close session search'/)[1];
   const stalled = readFileSync(path.join(root, 'tools/fixtures/verify-seed/search-stalled-44166046469.xml'), 'utf8');
-  const result = name => `<hierarchy><node package="dev.multiprompt.companion.debug" bounds="[0,0][1080,1920]"><node text="1 result across all splits" bounds="[20,200][800,250]"/><node class="android.widget.EditText" text="cl-long-chat" bounds="[20,100][800,180]"/><node clickable="true" bounds="[20,300][1000,450]"><node content-desc="Robot ${name}" bounds="[42,320][168,430]"/></node></node></hierarchy>`;
+  const result = name => `<hierarchy><node package="dev.multiprompt.companion.debug" bounds="[0,0][1080,1920]"><node text="1 result across all splits" bounds="[20,200][800,250]"/><node class="android.widget.EditText" text="cl-long-chat" bounds="[20,100][800,180]"/><node clickable="true" bounds="[20,300][1000,450]"><node content-desc="Session ${name}" bounds="[42,320][168,430]"/></node></node></hierarchy>`;
   try {
     for (const [xml, passes] of [[stalled, false], [result('different-session'), false], [result('cl-long-chat'), true]]) {
       writeFileSync(path.join(directory, 'current.xml'), xml);
       const attempt = spawnSync('bash', ['-euc', `
 scripts=${JSON.stringify(scripts)}
 EVIDENCE=${JSON.stringify(directory)}
-deep_description='Robot cl-long-chat'
+deep_description='Session cl-long-chat'
 ${assertions}
 `], { encoding: 'utf8' });
       assert.equal(attempt.status === 0, passes, attempt.stderr);
