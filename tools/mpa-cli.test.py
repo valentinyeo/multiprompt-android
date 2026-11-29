@@ -137,6 +137,36 @@ class MpaCliTest(unittest.TestCase):
         self.assertEqual([540, 300], payload['point'])
         self.assertTrue(payload['dry_run'])
 
+    def test_parent_recording_can_target_the_old_avatar_row_without_relaxing_head(self):
+        old = self.root / 'before-avatars.xml'
+        old.write_text(SCREEN.replace('Session row verify-session', 'Robot verify-session'))
+        (self.evidence / 'seed-counts.json').write_text(json.dumps({'session_names': ['verify-session']}))
+        parent = dict(self.env, VERIFY_SIDE='parent')
+        for mode in ('text', 'desc'):
+            value = 'verify-session' if mode == 'text' else 'Session row verify-session'
+            payload = self.payload('tap', mode, value, '--xml', str(old), '--dry-run', env=parent)
+            self.assertEqual([540, 300], payload['point'])
+        payload = self.payload('read', '--xml', str(old), '--select', 'desc',
+                               '--value', 'Session row verify-session', env=parent)
+        self.assertEqual('Robot verify-session', payload['value'])
+        for mode in ('reach-desc', 'confirm-desc'):
+            result = self.run_cli('legacy', str(old), mode, 'Session row verify-session', env=parent)
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertEqual('tap 540 300', result.stdout.strip())
+        head = dict(self.env, VERIFY_SIDE='head')
+        failed = self.run_cli('read', '--xml', str(old), '--select', 'desc',
+                              '--value', 'Session row verify-session', env=head)
+        self.assertEqual(1, failed.returncode)
+        strict = self.run_cli('proof', '--xml', str(old), '--name', 'avatar-absent',
+                              '--forbid-desc', 'Robot verify-session', env=parent)
+        self.assertEqual(1, strict.returncode)
+
+    def test_parent_recording_uses_new_row_labels_when_the_base_already_has_them(self):
+        parent = dict(self.env, VERIFY_SIDE='parent')
+        payload = self.payload('read', '--xml', str(self.screen), '--select', 'desc',
+                               '--value', 'Session row verify-session', env=parent)
+        self.assertEqual('Session row verify-session', payload['value'])
+
     def test_tap_uses_the_seeded_session_row_on_the_inbox(self):
         (self.evidence / 'seed-counts.json').write_text(json.dumps({'session_names': ['verify-session']}))
         payload = self.payload('tap', 'text', 'verify-session', '--xml', str(self.screen), '--dry-run')

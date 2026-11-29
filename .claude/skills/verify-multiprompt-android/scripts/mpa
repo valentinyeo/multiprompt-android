@@ -115,6 +115,13 @@ def point(bounds_text):
 
 
 def resolve(root, mode, value, extra=(), inside=None):
+    if os.environ.get("VERIFY_SIDE") == "parent" and any(
+        (node.get("content-desc") or "").startswith("Robot ") for node in root.iter("node")
+    ):
+        if mode in ("desc", "reach-desc", "confirm-desc", "visible", "desc-absent") and value.startswith("Session row "):
+            value = "Robot " + value.removeprefix("Session row ")
+        if inside and inside.startswith("Session row "):
+            inside = "Robot " + inside.removeprefix("Session row ")
     if mode == "snapshot":
         texts = [node.get("text") for node in root.iter("node") if node.get("text")]
         descriptions = [node.get("content-desc") for node in root.iter("node") if node.get("content-desc")]
