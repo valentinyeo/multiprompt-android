@@ -41,11 +41,6 @@
       "boundary": "app/src/main/java/dev/multiprompt/companion/ui/TopFade.kt"
     },
     {
-      "script": "tools/check-session-rows.sh",
-      "revision": "5204eda",
-      "boundary": "app/src/main/java/dev/multiprompt/companion/ui/MultipromptApp.kt"
-    },
-    {
       "script": "tools/top-fade-proof.sh",
       "revision": "$TOP_FADE_BASE_REF",
       "boundary": "app/src/main/java/dev/multiprompt/companion/ui/MultipromptApp.kt"

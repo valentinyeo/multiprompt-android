@@ -7,8 +7,8 @@ Dispatch `verify.yml` with `feature=message-reply.md`. The shared fixture seeds 
 Every step drives the phone through `mpa`.
 
 1. Open `Mention 2953` by its exact name. This is the chat the journey will mention; it is in the inbox without scrolling.
-2. Capture its reader top bar, then choose its own bot look through **Session actions → Bot look**, **Face 3** and **Colour 4**, and capture the top bar again. Both captures are the same chat's own bot, at the same 28 dp size as a mention row.
-3. Back to the inbox and open `verify-session` by its exact `Robot verify-session` description.
+2. Capture its reader top bar and require the friendly name without a Robot description.
+3. Back to the inbox and open `verify-session` by its Session row identity.
 4. Long-press `REPLY_BUBBLE_418` with `mpa hold`, tap **Reply**, and require **Replying**, the bubble preview, and the **Cancel reply** description.
 5. Tap **Cancel reply** and require the reply bar to disappear, in text and in descriptions.
 6. Long-press the same bubble, tap **Reply**, type `REPLY_BODY_418` with `mpa fill`, and send it.
@@ -24,13 +24,11 @@ The label on the phone is **Replying**. The older **Reply to …** wording is no
 The fixture adds one live chat whose tmux session is `live-cl_mention-2953` and whose window name, the name the chat list row renders, is `Mention 2953`.
 
 9. `mpa fill` types `@Mention` in the composer. The @ row must show `Mention 2953`, the name the chat list shows, and must not show the raw `live-cl_mention-2953`. `mention-session.txt` records `session_name|window_name` read from tmux, so the friendly name and the raw identity come from the host, not the phone.
-10. The row must carry the `Robot live-cl_mention-2953` description, the identity the chat list uses for that chat, and its avatar must draw that chat's own bot: `tools/message-reply/bot-face.py` crops the avatar node bounds from the row's screenshot and from the two reader top bar captures, and requires the row to match the chosen look and the chosen look to differ from the chat's earlier bot. `mention-bot-face.json` records both crops, the pixel difference and the checks.
+10. The row must have no `Robot live-cl_mention-2953` description. The name and Bot target remain visible and clickable.
 11. Tapping the row inserts `@Mention 2953` in the composer.
 12. Send. The host receipt must contain the exact line `@Mention 2953{live-cl_mention-2953}`: the visible name plus the tmux session the desktop resolves it to. The phone shows `@Mention 2953` and never the braces or the raw name.
 
-`mention-list.json`, `mention-sent.json` and `mention-receipts.txt` retain that action, result and independent receipt. This proves the name, the bot face and the routing; it does not prove the account-layout name. A signed-in account supplies those names and the debug fixture has no account layout. `MentionNamesTest` covers that case on the JVM, where the @ names are compared with the inbox rows the account named.
-
-The bot face has no accessibility identity of its own: the UI tree names the avatar node, and the drawn face is compared as pixels, the way `RobotFacesTest` and `robot-faces.md` compare bots. The same bot rendered twice differs by a mean of 0.1 per channel, one pixel of anti-aliasing by about 3.2, and two different bots by about 59; the 6.0 match threshold and the 15.0 changed threshold sit between those bands. A row showing its own hash-default bot instead of the chosen look fails the match check, so the earlier IGSH-3036 defect cannot pass again.
+`mention-list.json`, `mention-sent.json` and `mention-receipts.txt` retain that action, result and independent receipt. This proves the name, absence of decorative faces and the routing; it does not prove the account-layout name. A signed-in account supplies those names and the debug fixture has no account layout. `MentionNamesTest` covers that case on the JVM, where the @ names are compared with the inbox rows the account named.
 
 ## Mentioning the typing chat
 
@@ -48,4 +46,5 @@ The fixture console answers every prompt it receives, so this journey proves bot
 
 ## Not covered
 
-Swipe-right reply uses the same bar, but this driver long-presses. A second finger is not required. A bot picture or an account-synced look is not chosen here; the face and colour picker covers the appearance the mention row received in IGSH-3036.
+Swipe-right reply uses the same bar, but this driver long-presses. Account face,
+colour and photo fields remain compatible but no longer decorate the UI.

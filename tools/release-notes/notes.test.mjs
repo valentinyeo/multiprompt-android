@@ -21,6 +21,17 @@ function titleDirectory(entries) {
   return directory;
 }
 
+test('MBRU tickets load exact titles and validate notes and PR titles', () => {
+  const title = 'Remove decorative bot face avatars from Android app';
+  const titles = loadCatalog(titleDirectory({ 'MBRU-200.txt': `${title}\n` }));
+  assert.equal(ticketFor(`MBRU-200: ${title}`), 'MBRU-200');
+  assert.deepEqual(noteLines([`MBRU-200: ${title}`], titles), [`- MBRU-200 ${title}`]);
+  assert.doesNotThrow(() => checkNotes(`- MBRU-200 ${title}`, titles));
+  assert.throws(() => ticketFor('MBRU-0: invalid'), /must start with its ticket/);
+  const pr = spawnSync('node', [tool, '--pr-title', `MBRU-200: ${title}`], { encoding: 'utf8' });
+  assert.equal(pr.status, 0, pr.stderr);
+});
+
 test('MUBO ticket prefixes are accepted', () => {
   const titles = { 'MUBO-217': 'Light theme labels are nearly invisible' };
   assert.doesNotThrow(() => noteLines(['MUBO-217: readable labels'], titles));
@@ -98,11 +109,11 @@ test('the shipped titles directory holds one valid file per ticket and no shared
   const shipped = loadCatalog();
   assert.ok(Object.keys(shipped).length > 0);
   for (const id of Object.keys(shipped)) {
-    assert.match(id, /^(?:IGSH|HYCI|MUBO)-[1-9]\d*$/);
+    assert.match(id, /^(?:IGSH|HYCI|MUBO|MBRU)-[1-9]\d*$/);
     assert.deepEqual(noteLines([`${id}: x`], shipped), [`- ${id} ${shipped[id]}`]);
   }
   const directory = fileURLToPath(new URL('./titles/', import.meta.url));
-  for (const name of readdirSync(directory)) assert.match(name, /^(?:IGSH|HYCI|MUBO)-[1-9]\d*\.txt$/);
+  for (const name of readdirSync(directory)) assert.match(name, /^(?:IGSH|HYCI|MUBO|MBRU)-[1-9]\d*\.txt$/);
   assert.throws(() => readdirSync(fileURLToPath(new URL('./ticket-titles.json', import.meta.url))), /ENOENT/);
 });
 

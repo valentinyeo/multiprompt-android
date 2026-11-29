@@ -26,8 +26,9 @@ One line per behaviour Valentin asked for, the check that proves it, and the rel
 
 | Behaviour | Check | Shipped |
 |---|---|---|
-| Every bot draws the approved simple head | robot faces proof, twelve preset pairs | 0.1.340 |
-| A bot's own pick beats the workspace colour | `BotAppearanceTest.aBotsOwnPickWinsOverTheWorkspaceColour` | 0.1.358 |
+| Rows, headers, mentions and rooms have no decorative faces | `AvatarFreeUiTest`, `InboxRowTest`, `RobotFacesTest` | MBRU-200 |
+| The reader menu has no Bot look picker | `ReaderActionsMenuTest`, `bot-look.md` | MBRU-200 |
+| Account face, colour and photo fields still round-trip | `AccountLayoutTest.legacyFaceColorAndPhotoRoundTripTogetherWithoutAnAppearancePicker` | MBRU-200 |
 | Face, colour and picture survive a restart | `BotLookStoreTest` | 0.1.356 |
 | Every face colour stands out on both themes | `BotColourVisibilityTest` | 0.1.355 |
 | A newer colour number never breaks syncing | `AccountLayoutTest.newerColourNumbersAreReadWithoutBreakingThePhone` | 0.1.342 |

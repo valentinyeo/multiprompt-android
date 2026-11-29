@@ -20,8 +20,7 @@ import fixture
 
 def row(session, title, top, clickable='true', enabled='true'):
     return (
-        f'<node clickable="{clickable}" enabled="{enabled}" bounds="[0,{top}][1080,{top + 179}]">'
-        f'<node content-desc="Robot {session}" bounds="[42,{top + 27}][168,{top + 153}]" />'
+        f'<node content-desc="Session row {session}" clickable="{clickable}" enabled="{enabled}" bounds="[0,{top}][1080,{top + 179}]">'
         f'<node text="{title}" bounds="[200,{top + 34}][485,{top + 87}]" class="android.widget.TextView" />'
         '</node>')
 
@@ -107,12 +106,20 @@ class FreshStartFixtureTest(unittest.TestCase):
         xml = self.inbox_xml([row(session, 'verify-session', 400), row(session, 'verify-session', 900)])
         self.assertEqual(2, len(inbox_tool.session_rows(xml, session)))
 
-    def test_inbox_row_is_found_by_avatar_not_window_title(self):
+    def test_inbox_row_is_found_by_session_identity_not_window_title(self):
         session = 'live-fresh-start-3000'
         xml = self.inbox_xml([row(session, 'verify-session', 400)])
         self.assertEqual(
-            [dict(session=session, description='Robot ' + session, bounds='[0,400][1080,579]', top=400)],
+            [dict(session=session, description='Session row ' + session, bounds='[0,400][1080,579]', top=400)],
             inbox_tool.session_rows(xml, session))
+        self.assertEqual(0, inbox_tool.main(['inbox.py', str(xml), session]))
+
+    def test_inbox_counter_ignores_toolbar_and_favorite_controls(self):
+        session = fixture.TMUX
+        toolbar = ''.join(f'<node content-desc="{description}" clickable="true" bounds="[0,0][100,100]"/>'
+                          for description in ['Session list actions', 'Session actions', 'Session favorite dot'])
+        xml = self.inbox_xml([toolbar, row(session, 'verify-session', 400)])
+        self.assertEqual(1, len(inbox_tool.session_rows(xml, session)))
         self.assertEqual(0, inbox_tool.main(['inbox.py', str(xml), session]))
 
     def test_inbox_counter_ignores_disabled_rows(self):
@@ -142,11 +149,11 @@ class FreshStartFixtureTest(unittest.TestCase):
             xml = self.inbox_xml(broken)
             self.assertEqual(1, inbox_tool.main(['inbox.py', str(xml), session, *allowed]))
 
-    def test_drive_script_reaches_the_row_by_avatar(self):
+    def test_drive_script_reaches_the_session_row(self):
         drive = (
             ROOT / '.claude/skills/verify-multiprompt-android/scripts/session-fresh-start-drive.sh'
         ).read_text()
-        self.assertIn('tap desc "Robot $fixture_session"', drive)
+        self.assertIn('tap desc "Session row $fixture_session"', drive)
         self.assertNotIn('tap text "$fixture_session"', drive)
         self.assertNotIn('read --wait-text "$fixture_session"', drive)
 

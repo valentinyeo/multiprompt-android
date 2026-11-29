@@ -78,24 +78,7 @@ def check(xml, screenshot, phase, value=''):
             assert node.get('enabled') == 'false', f'Row is enabled: {label}'
         return dict(phase=phase, expected=expected, xml=Path(xml).name,
                     screenshot=Path(screenshot).name)
-    if phase in ('face', 'colour', 'auto'):
-        assert 'Bot look' in texts
-        label = {'face': f'Face {value}', 'colour': f'Colour {value}', 'auto': 'Auto'}[phase]
-        matches = [n for n in nodes if n.get('content-desc') == label or n.get('text') == label]
-        assert len(matches) == 1 and visible(matches[0]), f'Choice not visible: {label}'
-        assert selected(matches[0]), f'Choice not selected: {label}'
-        prefix = 'Face ' if phase == 'face' else 'Colour '
-        assert not any(n is not matches[0] and selected(n)
-                       and (n.get('content-desc', '').startswith(prefix)
-                            or (phase != 'face' and n.get('text') == 'Auto')) for n in nodes), 'Multiple selections'
-    elif phase == 'scroll-top':
-        assert 'Bot look' in texts and 'Face 1' in descriptions
-        assert not any(n.get('text') == 'Auto' and visible(n) for n in nodes), 'Bottom row already visible'
-    elif phase == 'scroll-bottom':
-        assert 'Bot look' in texts
-        assert any(n.get('text') == 'Auto' and visible(n) for n in nodes), 'Bottom row not revealed'
-        assert not any(n.get('content-desc') == 'Face 1' and visible(n) for n in nodes), 'Menu did not scroll'
-    elif phase == 'rename-draft':
+    if phase == 'rename-draft':
         assert 'Rename session' in texts
         assert any(n.get('class') == 'android.widget.EditText' and n.get('text') == value for n in nodes), 'Wrong rename draft'
         assert 'Cancel' in texts and 'Rename' in texts

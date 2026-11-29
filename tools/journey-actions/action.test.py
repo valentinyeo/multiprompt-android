@@ -90,14 +90,14 @@ adb() {
         fixtures = Path(__file__).parent / 'fixtures'
         clipped = (fixtures / '3e0b2df2-release-robot-clipped.xml').read_text()
         visible = (fixtures / '962eecad-release-robot-visible.xml').read_text()
-        for mode, value in [('text', 'verify-session'), ('desc', 'Robot verify-session')]:
+        for mode, value in [('text', 'verify-session'), ('desc', 'Session row verify-session')]:
             with self.subTest(mode=mode):
                 self.assertEqual(self.plan(clipped, mode, value), 'swipe 540 527 540 1352')
                 self.assertEqual(self.plan(visible, mode, value), 'tap 540 353')
         old = subprocess.check_output(['git', 'show', '3e0b2df2:.claude/skills/verify-multiprompt-android/scripts/journey_action.py'], cwd=ROOT, text=True)
         namespace = {}
         exec(compile(old, 'release-parent-journey-action', 'exec'), namespace)
-        self.assertEqual(namespace['plan'](ET.fromstring(clipped), 'desc', 'Robot verify-session'), 'tap 540 62')
+        self.assertEqual(namespace['plan'](ET.fromstring(clipped), 'desc', 'Session row verify-session'), 'tap 540 62')
         print('RELEASE_ROBOT_REPLAY: 3e0b2df2 taps hidden row at 540 62; head scrolls below the header')
 
     def test_nonclickable_foreground_edge_panels_bound_scroll_and_tap_area(self):

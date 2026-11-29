@@ -115,6 +115,13 @@ def point(bounds_text):
 
 
 def resolve(root, mode, value, extra=(), inside=None):
+    if os.environ.get("VERIFY_SIDE") == "parent" and any(
+        (node.get("content-desc") or "").startswith("Robot ") for node in root.iter("node")
+    ):
+        if mode in ("desc", "reach-desc", "confirm-desc", "visible", "desc-absent") and value.startswith("Session row "):
+            value = "Robot " + value.removeprefix("Session row ")
+        if inside and inside.startswith("Session row "):
+            inside = "Robot " + inside.removeprefix("Session row ")
     if mode == "snapshot":
         texts = [node.get("text") for node in root.iter("node") if node.get("text")]
         descriptions = [node.get("content-desc") for node in root.iter("node") if node.get("content-desc")]
@@ -287,7 +294,7 @@ def session_names():
 
 
 def session_name(value):
-    name = value.removeprefix("Robot ")
+    name = value.removeprefix("Session row ")
     names = session_names()
     if name in names:
         return name
@@ -307,7 +314,7 @@ def tap(mode, value, xml_path=None, reveal=False, dry_run=False, attempts=24):
         session = session_name(value) if mode in ("text", "desc") else None
         target_mode, target_value = mode, value
         if session and any("Inbox" in text for text in screen_texts(root)):
-            target_mode, target_value = "desc", f"Robot {session}"
+            target_mode, target_value = "desc", f"Session row {session}"
         direction = "forward" if attempt <= attempts // 2 else "backward"
         planned = resolve(root, f"reach-{target_mode}", target_value, (direction,))
         action, *coordinates = planned["plan"].split()
@@ -969,7 +976,7 @@ Commands that need a device run only on a GitHub runner, never on the local serv
     seed_parser.add_argument("--session", default="verify-session", help="Existing fixture session that must be present (default: verify-session).")
     seed_parser.add_argument("--dry-run", action="store_true", help="Print the tmux commands without creating sessions.")
 
-    tap_parser = commands.add_parser("tap", formatter_class=argparse.RawDescriptionHelpFormatter, help="Tap a reachable label, resolving scroll and overlap first.", description="Resolve an enabled label in the active window with journey_action, scroll its container until the whole control is visible, then tap its center. Session names typed on the Inbox resolve to their robot row.", epilog="Examples:\n  mpa tap text verify-session\n  mpa tap desc 'Session actions'\n  mpa tap text More --dry-run --xml screen.xml")
+    tap_parser = commands.add_parser("tap", formatter_class=argparse.RawDescriptionHelpFormatter, help="Tap a reachable label, resolving scroll and overlap first.", description="Resolve an enabled label in the active window with journey_action, scroll its container until the whole control is visible, then tap its center. Session names typed on the Inbox resolve to their session row.", epilog="Examples:\n  mpa tap text verify-session\n  mpa tap desc 'Session actions'\n  mpa tap text More --dry-run --xml screen.xml")
     tap_parser.add_argument("mode", choices=["text", "desc", "field", "text-containing"], help="How to find the control.")
     tap_parser.add_argument("value", help="Label, description or field placeholder to tap.")
     tap_parser.add_argument("--xml", help="Read this UI dump instead of dumping the phone (for replay and tests).")

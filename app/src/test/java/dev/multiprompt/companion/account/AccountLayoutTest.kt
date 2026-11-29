@@ -97,6 +97,15 @@ class AccountLayoutTest {
         assertEquals(listOf(2), rebased.removedHosts)
     }
 
+    @Test fun legacyFaceColorAndPhotoRoundTripTogetherWithoutAnAppearancePicker() {
+        val json = JSONObject("""{"schema":1,"revision":5,"workspaces":[{"name":"Other","color":4}],"tabs":[{"kind":"tmux","name":"One","tmux_session":"one","tmux_host":0,"workspace":"Other","face":19,"color":7,"photo":3}]}""")
+        val restored = AccountLayout.parse(JSONObject(AccountLayout.parse(json).json().toString()))
+        assertEquals(19, restored.tabs.single().face)
+        assertEquals(7, restored.tabs.single().color)
+        assertEquals(3L, restored.tabs.single().photo)
+        assertEquals(4, restored.workspaceColor("Other"))
+    }
+
     @Test fun botAppearanceRoundTripsAndReplaysOnlyItsOwnChange() {
         val picked = base.setAppearance(one.identity, 7, 2)
         val parsed = AccountLayout.parse(org.json.JSONObject(picked.json().toString()))

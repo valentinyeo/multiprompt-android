@@ -137,7 +137,8 @@ function includeRequiredJourneys(picked, plan, diff = '', changed, files) {
     ...plan.outcomes.map(id => coverageGate.registry.outcomes[id]?.journey),
   ].filter(name => ALLOWLIST.includes(name)))];
   const { features: requiredFeatures } = validateFeatures(required);
-  const { features, dropped: capDropped } = coverageGate.capPrJourneys(requiredFeatures, { direct, smoke: selection.smoke });
+  const outcomes = plan.outcomes.map(id => coverageGate.registry.outcomes[id]?.journey).filter(Boolean);
+  const { features, dropped: capDropped } = coverageGate.capPrJourneys(requiredFeatures, { outcomes, direct, smoke: selection.smoke });
   const invalidDropped = (picked.dropped ?? []).filter(name => !features.includes(name));
   return {
     ...picked,

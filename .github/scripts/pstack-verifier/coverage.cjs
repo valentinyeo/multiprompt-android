@@ -132,13 +132,15 @@ function selectionForChange(diff, files = []) {
   return { direct, shared, smoke, required };
 }
 
-function prioritizeJourneys(features, { direct = [], smoke = [] } = {}) {
+function prioritizeJourneys(features, { outcomes = [], direct = [], smoke = [] } = {}) {
+  const outcomeSet = new Set(outcomes);
   const directSet = new Set(direct);
   const smokeSet = new Set(smoke);
+  const product = features.filter(name => outcomeSet.has(name));
   const first = features.filter(name => directSet.has(name));
   const last = features.filter(name => smokeSet.has(name) && !directSet.has(name));
   const middle = features.filter(name => !directSet.has(name) && !smokeSet.has(name));
-  return [...new Set([...first, ...middle, ...last])];
+  return [...new Set([...product, ...first, ...middle, ...last])];
 }
 
 function capPrJourneys(features, meta = {}) {

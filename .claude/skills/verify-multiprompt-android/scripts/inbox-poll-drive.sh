@@ -55,7 +55,7 @@ sleep 3
 inbox_poll_log settings-return
 inbox_poll_count settings-after settings-return 1 8
 
-"$mpa" tap desc 'Robot verify-session'
+"$mpa" tap desc 'Session row verify-session'
 "$mpa" read --wait-text 'Message verify-session'
 sleep 2
 inbox_poll_log reader-before

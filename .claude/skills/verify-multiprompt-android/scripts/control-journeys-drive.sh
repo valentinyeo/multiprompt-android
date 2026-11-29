@@ -16,35 +16,13 @@ tap_text verify-session
 wait_for_text 'Message verify-session'
 wait_for_text VERIFY_READY_528
 if [[ "$feature" == bot-look.md ]]; then
-    adb shell wm size 1080x1280
-    open_control_menu 'Bot look'
-    wait_for_text Face
-    control_state bot-look-top scroll-top
-    for face in {1..20}; do
-        tap_desc "Face $face"
-        control_state "bot-look-face-$face" face "$face"
-    done
-    for colour in {1..8}; do
-        tap_desc "Colour $colour"
-        control_state "bot-look-colour-$colour" colour "$colour"
-    done
-    tap_text Auto
-    control_state bot-look-auto auto
-    control_state bot-look-bottom scroll-bottom
+    tap_desc 'Session actions'
+    "$scripts/mpa" proof --name bot-look-absent --require-text Rename --forbid-text 'Bot look'
+    shot bot-look-absent
     adb shell input keyevent KEYCODE_BACK
-    wait_for_absence 'Bot look'
-    control_state bot-look-dismissed reader verify-session
-    adb shell wm size reset
-    relaunch_app
-    tap_text verify-session
     wait_for_text 'Message verify-session'
-    open_control_menu 'Bot look'
-    control_state bot-look-retained-face face 20
-    control_state bot-look-retained-auto auto
-    adb shell input keyevent KEYCODE_BACK
-    wait_for_absence 'Bot look'
-    adb shell wm size reset
-    printf 'BOT_LOOK_CHOICES_SCROLL_DISMISS_OK\n' | tee "$EVIDENCE/bot-look-proof.txt"
+    "$scripts/mpa" proof --name bot-look-reader --require-desc 'Session actions' --forbid-desc 'Robot verify-session'
+    printf 'BOT_LOOK_REMOVED_ACTIONS_RETAINED\n' | tee "$EVIDENCE/bot-look-proof.txt"
     exit 0
 fi
 sudo cat /home/verifyssh/receipts.txt > "$EVIDENCE/reader-controls-before.txt"

@@ -244,7 +244,6 @@ import dev.multiprompt.companion.model.HostDraft
 import dev.multiprompt.companion.model.HostProfile
 import dev.multiprompt.companion.model.TmuxSession
 import dev.multiprompt.companion.model.DissolvedSession
-import dev.multiprompt.companion.data.BotLook
 import dev.multiprompt.companion.data.CrashReport
 import dev.multiprompt.companion.model.Workspace
 import dev.multiprompt.companion.dictation.DeepgramDictation
@@ -493,7 +492,6 @@ private fun AppScreens(viewModel: MainViewModel) {
             onRename = { name -> viewModel.renameSession(readerSession, name) },
             onDissolve = { viewModel.dissolveSession(readerSession) },
             onEnd = { viewModel.endSession(readerSession) },
-            onBotAppearance = viewModel::setAccountBotAppearance,
             onReattach = { viewModel.reattachReader(readerSession) },
             onSwitchAi = { to -> viewModel.switchAi(readerSession, to) },
             onRestartNewest = { viewModel.restartNewest(readerSession) },
@@ -1951,11 +1949,6 @@ internal fun SessionsScreen(
             )
         }
     }
-    val botLooks = remember(state.inboxSessions, visibleSessions, state.readerSession, state.accountLayout, state.botPhotoRevision) {
-        (state.inboxSessions + visibleSessions).associate { session ->
-            SessionReadStore.key(session.hostId, session.name) to drafts.botLook(session)
-        }
-    }
     val roomStrip: @Composable () -> Unit = {
         rooms.forEach { room ->
             RoomRow(room) {
@@ -2307,7 +2300,6 @@ internal fun SessionsScreen(
                             val key = SessionReadStore.key(session.hostId, session.name)
                             if (key in chosenBots) chosenBots.remove(key) else chosenBots.add(key)
                         } else null,
-                        LocalBotLook provides botLooks[key],
                         LocalStartSelection provides { session ->
                             selectingBots = true
                             chosenBots.clear()
@@ -2533,8 +2525,6 @@ private val LocalOpenSession = staticCompositionLocalOf<String?> { null }
 
 private class BotSelection(val keys: Set<String>, val onToggle: (TmuxSession) -> Unit)
 
-private val LocalBotLook = staticCompositionLocalOf<BotLook?> { null }
-
 private val LocalBotSelection = staticCompositionLocalOf<BotSelection?> { null }
 
 private val LocalStartSelection = staticCompositionLocalOf<((TmuxSession) -> Unit)?> { null }
@@ -2630,12 +2620,12 @@ private fun SessionCard(
                         onLongClickLabel = "Session actions",
                         onLongClick = { menuExpanded = true },
                     )
+                    .semantics { contentDescription = "Session row ${session.name}" }
                     .heightIn(min = 68.dp)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                BotAvatar(botAvatarSource(session.name, session.workspaceColor, LocalBotLook.current))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         session.displayName,
@@ -2933,7 +2923,6 @@ internal fun ReaderTopBar(
     onMenuClick: () -> Unit,
     menuContent: @Composable () -> Unit,
     onBack: () -> Unit = {},
-    botLook: BotLook? = null,
 ) {
     var modelMenuExpanded by remember(session.hostId, session.name) { mutableStateOf(false) }
     if (LocalReaderStyle.current) {
@@ -2953,7 +2942,6 @@ internal fun ReaderTopBar(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        BotAvatar(botAvatarSource(session.name, session.workspaceColor, botLook), 28.dp)
                         Text(
                             session.displayName,
                             modifier = Modifier.weight(1f, fill = false),
@@ -2988,7 +2976,6 @@ internal fun ReaderTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                BotAvatar(botAvatarSource(session.name, session.workspaceColor, botLook), 28.dp)
                 Box(Modifier.weight(1f)) {
                     Column(
                         Modifier
@@ -3104,7 +3091,6 @@ internal fun ReaderScreen(
     onRename: (String) -> String?,
     onDissolve: () -> Unit,
     onEnd: () -> Unit,
-    onBotAppearance: (String, Int?, Int?) -> Unit = { _, _, _ -> },
     onReattach: () -> Unit = {},
     onSwitchAi: (String) -> Unit = {},
     onRestartNewest: () -> Unit = {},
@@ -3159,7 +3145,6 @@ internal fun ReaderScreen(
     val draftContext = draftHostContext.applicationContext
     val draftStore = remember(draftContext) { SessionReadStore(draftContext) }
     val draftLifecycle = remember(draftHostContext) { draftHostContext.findLifecycle() }
-    var botLookOpen by remember(session.hostId, session.name) { mutableStateOf(false) }
     var pinnedPage by remember(session.hostId, session.name) { mutableStateOf(draftStore.pinnedPage(session)) }
     var pinPageOpen by remember(session.hostId, session.name) { mutableStateOf(false) }
     var pageOpen by remember(session.hostId, session.name) { mutableStateOf(false) }
@@ -3428,20 +3413,6 @@ internal fun ReaderScreen(
                     pulledPx = 0f
                 }
                 return Offset.Zero
-            }
-        }
-    }
-    val botPicturePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        if (uri != null) {
-            runCatching {
-                val folder = java.io.File(draftContext.filesDir, "bot-pictures").apply { mkdirs() }
-                val target = java.io.File(folder, SessionReadStore.key(session.hostId, session.name).replace(Regex("[^A-Za-z0-9._-]"), "_"))
-                draftContext.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use(input::copyTo) }
-                draftStore.setBotPicture(session, target.absolutePath)
-            }.onFailure {
-                android.widget.Toast.makeText(context, "Could not save that picture", android.widget.Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -3864,32 +3835,6 @@ internal fun ReaderScreen(
             )
         }
     }
-    if (botLookOpen) {
-        BotLookSheet(
-            session = session,
-            face = draftStore.botFace(session),
-            color = draftStore.botColor(session),
-            hasPicture = draftStore.botPicture(session) != null,
-            onPickPicture = {
-                botLookOpen = false
-                botPicturePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            },
-            onClearPicture = {
-                draftStore.botPicture(session)?.let { path -> runCatching { java.io.File(path).delete() } }
-                draftStore.setBotPicture(session, null)
-            },
-            onPickFace = { face ->
-                draftStore.setBotFace(session, face)
-                onBotAppearance(session.hostId + ":" + session.name.lowercase(), face, draftStore.botColor(session))
-            },
-            onPickColor = { color ->
-                draftStore.setBotColor(session, color)
-                onBotAppearance(session.hostId + ":" + session.name.lowercase(), draftStore.botFace(session), color)
-            },
-            onDismiss = { botLookOpen = false },
-        )
-    }
-
     if (historyDialogOpen) {
         SessionHistorySheet(connection.historyPages, connection::loadOlderHistoryPage) {
             historyDialogOpen = false
@@ -3953,7 +3898,6 @@ internal fun ReaderScreen(
                 focusRequester = searchFocus,
             ) else if (!computerOpen) ReaderTopBar(
                 onBack = onBack,
-                botLook = draftStore.botLook(session),
                 session = session,
                 modelLabel = menuRuntimeLabel ?: runtimeDetails.label,
                 statusLabel = statusLabel,
@@ -4190,13 +4134,6 @@ internal fun ReaderScreen(
                                     onClick = { menuPage = ReaderMenuPage.DISPLAY },
                                 )
                                 KitMenuRow(
-                                    label = "Bot look",
-                                    onClick = {
-                                        menuExpanded = false
-                                        botLookOpen = true
-                                    },
-                                )
-                                KitMenuRow(
                                     label = "Computer",
                                     onClick = {
                                         menuExpanded = false
@@ -4396,7 +4333,6 @@ internal fun ReaderScreen(
                 if (mentionQuery != null && mentionOptions.isNotEmpty() && !dictationActive) {
                     ChatMentionPicker(
                         chats = mentionOptions,
-                        lookFor = { chat -> draftStore.botLook(chat.hostId, chat.session) },
                         onSelect = { chat ->
                             val (value, cursor) = ChatMention.pick(prompt, mentionQuery, promptField.value.selection.start, chat)
                             promptField.value = TextFieldValue(value, selection = TextRange(cursor))
@@ -6083,9 +6019,8 @@ private fun NativeSkillPicker(
 }
 
 @Composable
-private fun ChatMentionPicker(
+internal fun ChatMentionPicker(
     chats: List<MentionChat>,
-    lookFor: (MentionChat) -> BotLook?,
     onSelect: (MentionChat) -> Unit,
 ) {
     ComposerList {
@@ -6097,7 +6032,6 @@ private fun ChatMentionPicker(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                BotAvatar(botAvatarSource(chat.session, chat.workspaceColor, lookFor(chat)), diameter = 28.dp)
                 Text(chat.name, style = Kit.Body, color = Kit.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Text("Bot", style = Kit.Hint, color = Kit.TextMuted)
             }

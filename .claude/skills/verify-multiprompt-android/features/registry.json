@@ -56,7 +56,7 @@
     },
     "bot-photo-refresh.md": {
       "name": "Late account bot pictures",
-      "description": "hosted ViewModel and Compose regressions; seeded picture, not live account sync.",
+      "description": "Synced photo metadata remains compatible but never decorates inbox rows.",
       "runner": {
         "kind": "dedicated",
         "workflow": "android-full.yml",
@@ -361,7 +361,7 @@
       }
     },
     "robot-faces.md": {
-      "name": "Robot inbox and chat",
+      "name": "Avatar-free inbox and chat",
       "description": "Run `verify.yml` with `feature=robot-faces.md`. For the signed candidate, set `released_robots=true` and `candidate=true`. For the published update, set `released_robots=true` and `expected_commit` to the released SHA.",
       "runner": {
         "kind": "signed",
@@ -907,8 +907,8 @@
       }
     },
     "bot-look.md": {
-      "name": "Bot look choices",
-      "description": "Choose all faces and colours, scroll, dismiss and retain the local appearance after restart. SOFT-2653.",
+      "name": "Appearance picker removed",
+      "description": "The reader menu has no Bot look entry; session actions and the avatar-free reader remain available.",
       "runner": {
         "kind": "debug",
         "workflow": "verify.yml",
@@ -924,11 +924,9 @@
         "bot.look"
       ],
       "evidence": {
-        "bot-look-top.json": 1000,
-        "bot-look-bottom.json": 1500,
-        "bot-look-retained-face.json": 1500,
-        "bot-look-retained-auto.json": 1500,
-        "bot-look-proof.txt": 200
+        "bot-look-absent.json": 200,
+        "bot-look-reader.json": 200,
+        "bot-look-proof.txt": 30
       }
     },
     "reader-version.md": {
@@ -1029,7 +1027,6 @@
         "reply-sent.json": 200,
         "reply-receipts.txt": 800,
         "mention-list.json": 400,
-        "mention-bot-face.json": 500,
         "mention-sent.json": 400,
         "self-mention-sent.json": 400,
         "mention-receipts.txt": 600
@@ -1417,7 +1414,7 @@
       ]
     },
     "bot-photo-refresh.journey": {
-      "description": "hosted ViewModel and Compose regressions; seeded picture, not live account sync.",
+      "description": "Synced photo metadata remains compatible but never decorates inbox rows.",
       "journey": "bot-photo-refresh.md",
       "sideEffect": false,
       "match": []
@@ -1543,10 +1540,12 @@
       ]
     },
     "robot-faces.journey": {
-      "description": "Run `verify.yml` with `feature=robot-faces.md`. For the signed candidate, set `released_robots=true` and `candidate=true`. For the published update, set `released_robots=true` and `expected_commit` to the released SHA.",
+      "description": "Inbox rows and reader headers have no decorative faces; names, navigation and session menu actions remain available.",
       "journey": "robot-faces.md",
       "sideEffect": false,
-      "match": []
+      "match": [
+        "BotAvatar\\.kt|SessionCard|ReaderTopBar"
+      ]
     },
     "session-favorites.journey": {
       "description": "signed APK, isolated SSH sessions and offline favorite cache; no production sync.",
@@ -2022,7 +2021,7 @@
       }
     },
     "chat.mentions.bot-face": {
-      "description": "Each chat in the @ list draws the bot that chat draws for itself: the face and colour its own avatar shows after Session actions → Bot look, compared pixel for pixel with that chat's reader top bar and against that chat's earlier bot.",
+      "description": "Mention rows show the chat name and Bot target without decorative faces; picking still routes to that session.",
       "journey": "message-reply.md",
       "sideEffect": false,
       "match": [
@@ -2031,10 +2030,10 @@
       "citations": {
         "action": {
           "file": "driver-transcript.txt",
-          "quote": "mpa tap desc 'Face 3'"
+          "quote": "mpa fill 'Message verify-session' '@Mention'"
         },
         "result": {
-          "file": "mention-bot-face.json",
+          "file": "mention-list.json",
           "quote": "\"passed\": true"
         }
       }
@@ -2160,7 +2159,7 @@
       ]
     },
     "bot.look": {
-      "description": "Choose all faces and colours, scroll, dismiss and retain the local appearance after restart. SOFT-2653.",
+      "description": "The reader menu has no Bot look entry; session actions remain available.",
       "journey": "bot-look.md",
       "sideEffect": false,
       "match": [
@@ -2418,7 +2417,10 @@
           "file": "room-submits.txt",
           "quote": "\"sid\":\"beta\",\"text\":\"Room messages since your last turn, oldest first:"
         }
-      }
+      },
+      "paths": [
+        "^app/src/main/java/dev/multiprompt/companion/ui/RoomUi\\.kt$"
+      ]
     },
     "chat.send-blocked": {
       "description": "A prompt a hook blocked shows Not sent within seconds with the blocked reason, not after the ten-minute waiting limit, and adds no delivered bubble of its own.",

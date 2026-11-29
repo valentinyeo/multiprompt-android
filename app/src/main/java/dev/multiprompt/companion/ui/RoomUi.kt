@@ -84,26 +84,6 @@ internal fun RoomRow(room: RoomSummary, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.size(44.dp)) {
-            room.members.getOrNull(1)?.let { member ->
-                BotAvatar(
-                    member.name,
-                    28.dp,
-                    Modifier.align(Alignment.BottomEnd),
-                    workspaceColor = member.color,
-                    color = member.color,
-                )
-            }
-            room.members.firstOrNull()?.let { member ->
-                BotAvatar(
-                    member.name,
-                    32.dp,
-                    Modifier.align(Alignment.TopStart),
-                    workspaceColor = member.color,
-                    color = member.color,
-                )
-            }
-        }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 room.name,
