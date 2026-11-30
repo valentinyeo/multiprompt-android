@@ -1,0 +1,1 @@
+Add daemon project folder picker and full history search on Android

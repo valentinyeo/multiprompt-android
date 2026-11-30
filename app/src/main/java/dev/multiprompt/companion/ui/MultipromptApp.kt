@@ -274,6 +274,7 @@ import dev.multiprompt.companion.data.SessionReadStore
 import dev.multiprompt.companion.data.SnippetStore
 import dev.multiprompt.companion.data.Snippets
 import dev.multiprompt.companion.data.SessionSearch
+import dev.multiprompt.companion.data.SessionHistorySearch
 import dev.multiprompt.companion.ssh.HostKeyWarning
 import dev.multiprompt.companion.ssh.SshProblem
 import dev.multiprompt.companion.ssh.TmuxText
@@ -622,6 +623,8 @@ private fun AppScreens(viewModel: MainViewModel) {
                     onRenameSession = viewModel::renameSession,
                     onSetFavorite = { tab, value -> viewModel.editAccountLayout { it.setFavorite(tab.identity, value) } },
                     onSetPinned = viewModel::setSessionPinned,
+                    onSearchHistory = viewModel::searchDaemonHistory,
+                    onClearHistory = viewModel::clearDaemonHistory,
                     onSetMuted = { tab, value -> viewModel.editAccountLayout { it.setMuted(tab.identity, value) } },
                     onRefresh = viewModel::refresh,
                     onRefreshRooms = { viewModel.refreshRooms() },
@@ -1381,6 +1384,8 @@ internal fun SessionsScreen(
     onDismissAiUsage: () -> Unit = {},
     onRestartIdleChats: () -> Unit = {},
     onSetPinned: (TmuxSession, Boolean) -> Unit = { _, _ -> },
+    onSearchHistory: (String) -> Unit = {},
+    onClearHistory: () -> Unit = {},
     sessionListState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
     onArchiveMultibot: (TmuxSession) -> Unit = {},
 ) = MultipromptTheme(
@@ -1451,7 +1456,13 @@ internal fun SessionsScreen(
     }
     val arrangedWorkspaceSplitIds = displayedWorkspaceSplitIds.filterNot { it == FAVORITES_SPLIT_ID || it == FREQUENT_SPLIT_ID }
     LaunchedEffect(searchVisible) {
+        if (!searchVisible) onClearHistory()
         if (searchVisible) searchFocusRequester.requestFocus()
+    }
+    LaunchedEffect(searchVisible, normalizedQuery) {
+        if (!searchVisible || normalizedQuery.length < SessionHistorySearch.MIN_QUERY_CHARS) return@LaunchedEffect
+        delay(SESSION_HISTORY_QUERY_DEBOUNCE_MS)
+        onSearchHistory(normalizedQuery)
     }
     LaunchedEffect(signedIn) { onRefreshRooms() }
     renamePromptSession?.let { session ->
@@ -2228,6 +2239,23 @@ internal fun SessionsScreen(
                                 "${visibleSessions.size} ${if (visibleSessions.size == 1) "result" else "results"} across all splits",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                if (normalizedQuery.length >= SessionHistorySearch.MIN_QUERY_CHARS && state.daemonHistory.isNotEmpty()) {
+                    val earlierChats = SessionHistorySearch.matchedKeys(state.daemonHistory).size
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            "${SessionHistorySearch.describe(state.daemonHistory.size)} in $earlierChats earlier ${if (earlierChats == 1) "chat" else "chats"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        state.daemonHistory.take(3).forEach { earlier ->
+                            KitListRow(
+                                label = earlier.label,
+                                trailing = { Text(earlier.session.displayName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                                onClick = { onOpen(earlier.session) },
                             )
                         }
                     }
@@ -6092,6 +6120,7 @@ private fun parentRemotePath(path: String): String {
 private const val DOUBLE_TAP_TIMEOUT_MS = 320L
 private const val UPDATE_POLL_INTERVAL_MS = 5 * 60 * 1000L
 private const val DRAFT_SAVE_DEBOUNCE_MS = 600L
+private const val SESSION_HISTORY_QUERY_DEBOUNCE_MS = 400L
 
 private fun statusLabel(status: TerminalStatus): String = when (status) {
     TerminalStatus.Connecting -> "Connecting…"

@@ -23,6 +23,7 @@ import dev.multiprompt.companion.model.createdSession
 import dev.multiprompt.companion.model.DissolvedSession
 import dev.multiprompt.companion.model.RecentFolder
 import dev.multiprompt.companion.model.RecentFolders
+import dev.multiprompt.companion.model.ProjectDirs
 import dev.multiprompt.companion.model.RemoteDirectory
 import dev.multiprompt.companion.model.RefreshMerge
 import dev.multiprompt.companion.data.UnreadCount
@@ -36,6 +37,8 @@ import dev.multiprompt.companion.data.InboxOrder
 import dev.multiprompt.companion.data.SessionReadStore
 import dev.multiprompt.companion.data.RetiredHosts
 import dev.multiprompt.companion.data.SessionSearch
+import dev.multiprompt.companion.data.SessionHistoryHit
+import dev.multiprompt.companion.data.SessionHistorySearch
 import dev.multiprompt.companion.data.WorkspaceStore
 import dev.multiprompt.companion.data.CrashReport
 import dev.multiprompt.companion.model.Workspace
@@ -47,6 +50,7 @@ import dev.multiprompt.companion.reader.MentionChat
 import dev.multiprompt.companion.reader.MultibotHandoverContext
 import dev.multiprompt.companion.reader.MultibotHarnessChoice
 import dev.multiprompt.companion.reader.MultibotMentions
+import dev.multiprompt.companion.reader.MultibotSearchHit
 import dev.multiprompt.companion.reader.ReaderStatus
 import dev.multiprompt.companion.reader.RestartNewest
 import dev.multiprompt.companion.reader.SessionReaderConnection
@@ -181,6 +185,7 @@ data class AppUiState(
     val readerSwipeOrder: List<String> = emptyList(),
     val terminalFromReader: Boolean = false,
     val newSession: NewSessionPicker? = null,
+    val daemonHistory: List<SessionHistoryHit> = emptyList(),
 ) {
     val inboxSessions: List<TmuxSession> get() = AccountHostMap.withAccountSessions(sessions, accountLayout, accountHosts)
 
@@ -269,6 +274,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     internal var notificationHistoryReader: suspend (HostProfile, TmuxSession) -> dev.multiprompt.companion.reader.ChatHistory? = { host, session ->
         ssh.readChatHistory(host, session, app.chatHistoryScript)
+    }
+    internal var daemonHistorySearcher: suspend (TmuxSession, String) -> List<MultibotSearchHit> = search@{ session, query ->
+        val host = _state.value.hosts.firstOrNull { it.id == session.hostId } ?: return@search emptyList()
+        multibotConnection(host).searchHistory(session, query).hits
     }
     internal var historyPrefetcher: suspend (HostProfile, List<TmuxSession>) -> Unit = { host, sessions ->
         ssh.prefetchChatHistories(host, sessions, app.chatHistoryScript, app.chatHistoryCache)
@@ -2202,7 +2211,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun browseNewSessionDirectory(path: String) {
-        val hostId = _state.value.newSession?.hostId ?: return
+        val picker = _state.value.newSession ?: return
+        val hostId = picker.hostId ?: return
         loadNewSessionDirectory(hostId, path)
     }
 
@@ -2373,31 +2383,74 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val host = _state.value.hosts.firstOrNull { it.id == hostId } ?: return
         viewModelScope.launch {
             _state.update { it.copy(newSession = it.newSession?.copy(loading = true, error = null)) }
-            runCatching { ssh.listDirectories(host, path) }
-                .onSuccess { listing ->
-                    _state.update {
-                        it.copy(
-                            newSession = it.newSession?.copy(
-                                path = listing.root,
-                                directories = listing.directories,
-                                usage = workspaceStore.pathUsage(hostId),
-                                loading = false,
-                                error = null,
-                            ),
-                        )
-                    }
-                }
-                .onFailure { throwable ->
-                    _state.update {
-                        it.copy(
-                            newSession = it.newSession?.copy(
-                                loading = false,
-                                error = throwable.message ?: "Could not list the folders",
-                            ),
-                        )
-                    }
-                }
+            if (host.backend == HostBackend.MULTIBOT) loadDaemonDirectory(host, path) else loadSshDirectory(host, path)
         }
+    }
+
+    private suspend fun loadSshDirectory(host: HostProfile, path: String?) {
+        runCatching { ssh.listDirectories(host, path) }
+            .onSuccess { listing ->
+                _state.update {
+                    it.copy(
+                        newSession = it.newSession?.copy(
+                            path = listing.root,
+                            directories = listing.directories,
+                            usage = workspaceStore.pathUsage(host.id),
+                            loading = false,
+                            error = null,
+                        ),
+                    )
+                }
+            }
+            .onFailure { throwable ->
+                _state.update {
+                    it.copy(
+                        newSession = it.newSession?.copy(
+                            loading = false,
+                            error = throwable.message ?: "Could not list the folders",
+                        ),
+                    )
+                }
+            }
+    }
+
+    private suspend fun loadDaemonDirectory(host: HostProfile, path: String?) {
+        val paths = runCatching { multibotConnection(host).listProjectDirs() }.getOrDefault(emptyList())
+        if (paths.isEmpty()) {
+            loadSshDirectory(host, path)
+            return
+        }
+        val listing = if (path.isNullOrBlank()) ProjectDirs.listing(paths) else ProjectDirs.browse(paths, path)
+        _state.update {
+            it.copy(
+                newSession = it.newSession?.copy(
+                    path = listing.root,
+                    directories = listing.directories,
+                    usage = workspaceStore.pathUsage(host.id),
+                    loading = false,
+                    error = null,
+                ),
+            )
+        }
+    }
+
+    fun searchDaemonHistory(query: String) {
+        val trimmed = query.trim()
+        val targets = SessionHistorySearch.targets(_state.value.inboxSessions, _state.value.hosts)
+        _state.update { it.copy(daemonHistory = emptyList()) }
+        if (trimmed.length < SessionHistorySearch.MIN_QUERY_CHARS || targets.isEmpty()) return
+        viewModelScope.launch {
+            val hits = withContext(Dispatchers.IO) {
+                SessionHistorySearch.results(targets, trimmed) { session ->
+                    runCatching { daemonHistorySearcher(session, trimmed) }.getOrDefault(emptyList())
+                }
+            }
+            _state.update { it.copy(daemonHistory = hits) }
+        }
+    }
+
+    fun clearDaemonHistory() {
+        _state.update { it.copy(daemonHistory = emptyList()) }
     }
 
     fun archiveReaderAndOpenNext() {

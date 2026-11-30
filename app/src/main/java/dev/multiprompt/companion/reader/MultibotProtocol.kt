@@ -17,6 +17,9 @@ object MultibotProtocol {
         data class Ping(val nonce: Long) : Request
         data class ListSessions(val limit: Int = 50, val includeArchived: Boolean = false) : Request
         data class ListLifecycleSessions(val limit: Int = 50) : Request
+        data object ListProjectDirs : Request
+        data class SearchHistory(val requestId: String, val sessionId: String, val sourcePath: String, val agent: String,
+            val query: String) : Request
         data class RenameSession(val sessionId: String, val agent: String, val sourcePath: String, val title: String) : Request
         data class ArchiveSession(val sessionId: String, val agent: String, val sourcePath: String, val killProcess: Boolean = false) : Request
         data class UnarchiveSession(val sessionId: String) : Request
@@ -45,6 +48,9 @@ object MultibotProtocol {
         data class HelloAck(val protocolVersion: Int, val daemonVersion: String, val hostname: String, val pid: Long, val binaryHash: String) : Event
         data class Pong(val nonce: Long, val serverTimeMs: Long) : Event
         data class Sessions(val sessions: List<MultibotSessionSummary>) : Event
+        data class ProjectDirs(val directories: List<String>) : Event
+        data class SearchResults(val requestId: String, val sessionId: String, val hits: List<MultibotSearchHit>,
+            val truncated: Boolean = false) : Event
         data class History(val sessionId: String, val messages: List<MultibotMessage>, val oldestOffset: Long? = null,
             val latestOffset: Long? = null, val hasMore: Boolean = false, val fileSize: Long? = null,
             val fileMtimeMs: Long? = null, val probeSha256: String? = null, val todos: List<MultibotTodoItem> = emptyList()) : Event
@@ -83,6 +89,11 @@ object MultibotProtocol {
             is Request.Ping -> { op("ping"); json.put("nonce", request.nonce) }
             is Request.ListSessions -> { op("list_sessions"); json.put("limit", request.limit).put("include_archived", request.includeArchived) }
             is Request.ListLifecycleSessions -> { op("list_lifecycle_sessions"); json.put("limit", request.limit) }
+            Request.ListProjectDirs -> op("list_project_dirs")
+            is Request.SearchHistory -> {
+                op("search_history"); session(request.sessionId, request.sourcePath, request.agent)
+                json.put("request_id", request.requestId).put("query", request.query)
+            }
             is Request.RenameSession -> { op("rename_session"); session(request.sessionId, request.sourcePath, request.agent); json.put("title", request.title) }
             is Request.ArchiveSession -> { op("archive_session"); session(request.sessionId, request.sourcePath, request.agent); json.put("kill_process", request.killProcess) }
             is Request.UnarchiveSession -> { op("unarchive_session"); json.put("session_id", request.sessionId) }
@@ -135,6 +146,9 @@ object MultibotProtocol {
             "hello_ack" -> Event.HelloAck(json.getInt("protocol_version"), json.getString("daemon_version"), json.getString("hostname"), json.getLong("pid"), json.optString("binary_hash"))
             "pong" -> Event.Pong(json.getLong("nonce"), json.getLong("server_time_ms"))
             "sessions" -> Event.Sessions(json.objects("sessions", ::summary))
+            "project_dirs" -> Event.ProjectDirs(json.strings("directories"))
+            "search_results" -> Event.SearchResults(json.getString("request_id"), json.getString("session_id"),
+                json.objects("hits", ::searchHit), json.optBoolean("truncated"))
             "history" -> Event.History(json.getString("session_id"), json.objects("messages", ::message), json.long("oldest_offset"),
                 json.long("latest_offset"), json.optBoolean("has_more"), json.long("file_size"), json.long("file_mtime_ms"), json.string("probe_sha256"), json.objects("todos", ::todo))
             "history_append" -> Event.HistoryAppend(json.getString("session_id"), json.objects("messages", ::message), json.long("latest_offset"),
@@ -152,6 +166,11 @@ object MultibotProtocol {
             else -> Event.Unknown(event)
         }
     }
+
+    private fun searchHit(j: JSONObject) = MultibotSearchHit(
+        messageId = j.getString("message_id"), byteOffset = j.getLong("byte_offset"),
+        snippet = j.optString("snippet"), role = j.optString("role"),
+    )
 
     private fun slashCommand(j: JSONObject) = MultibotSlashCommand(
         name = j.getString("name"), description = j.optString("description"), trigger = j.optString("trigger", "/"),
@@ -224,6 +243,8 @@ object MultibotProtocol {
     }
 
     private fun JSONObject.string(key: String): String? = if (isNull(key)) null else getString(key)
+    private fun JSONObject.strings(key: String): List<String> =
+        optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
     private fun JSONObject.long(key: String): Long? = if (isNull(key)) null else getLong(key)
     private fun <T> JSONObject.objects(key: String, convert: (JSONObject) -> T): List<T> =
         optJSONArray(key)?.let { a -> (0 until a.length()).map { convert(a.getJSONObject(it)) } }.orEmpty()
@@ -252,6 +273,13 @@ data class MultibotSessionSummary(
 data class MultibotSessionOptions(val model: String? = null, val effort: String? = null, val permission: String? = null) {
     val isEmpty: Boolean get() = model == null && effort == null && permission == null
 }
+
+data class MultibotSearchHit(
+    val messageId: String,
+    val byteOffset: Long,
+    val snippet: String = "",
+    val role: String = "",
+)
 
 data class MultibotSlashCommand(
     val name: String,

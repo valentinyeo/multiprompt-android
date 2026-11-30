@@ -161,6 +161,21 @@ class MultibotConnection internal constructor(
     suspend fun listLifecycleSessions(limit: Int = 100): List<MultibotSessionSummary> =
         (request(MultibotProtocol.Request.ListLifecycleSessions(limit)) { it is MultibotProtocol.Event.Sessions } as MultibotProtocol.Event.Sessions).sessions
 
+    suspend fun listProjectDirs(): List<String> =
+        (request(MultibotProtocol.Request.ListProjectDirs) { it is MultibotProtocol.Event.ProjectDirs } as MultibotProtocol.Event.ProjectDirs).directories
+
+    suspend fun searchHistory(
+        session: TmuxSession,
+        query: String,
+        requestId: String = UUID.randomUUID().toString(),
+    ): MultibotProtocol.Event.SearchResults {
+        require(session.hostId == hostId && session.isMultibot)
+        require(query.isNotBlank()) { "Search needs at least one character" }
+        return request(MultibotProtocol.Request.SearchHistory(requestId, session.multibotSessionId, session.multibotSourcePath, session.multibotAgent, query)) {
+            it is MultibotProtocol.Event.SearchResults && it.requestId == requestId
+        } as MultibotProtocol.Event.SearchResults
+    }
+
     suspend fun renameSession(session: TmuxSession, title: String): MultibotProtocol.Event.SessionUpdated {
         require(session.hostId == hostId && session.isMultibot)
         require(title.isNotBlank())
