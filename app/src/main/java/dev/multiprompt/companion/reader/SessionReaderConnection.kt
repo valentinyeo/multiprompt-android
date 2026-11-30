@@ -415,15 +415,15 @@ class SessionReaderConnection(
             if (accepted.queueId == null) _state.update { it.copy(working = true) }
             PromptAdmission.Recorded(clientRequestId)
         } catch (rejected: MultibotProtocol.DaemonError) {
-            _state.update { it.copy(failedActions = it.failedActions + 1) }
+            _state.update { it.copy(failedActions = it.failedActions + 1, actionError = rejected.message) }
             PromptAdmission.Rejected(rejected.message)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (timeout: TimeoutCancellationException) {
-            _state.update { it.copy(failedActions = it.failedActions + 1) }
+            _state.update { it.copy(failedActions = it.failedActions + 1, actionError = MultibotProtocol.UNKNOWN_DELIVERY) }
             PromptAdmission.Rejected(MultibotProtocol.UNKNOWN_DELIVERY)
         } catch (failure: Exception) {
-            _state.update { it.copy(failedActions = it.failedActions + 1) }
+            _state.update { it.copy(failedActions = it.failedActions + 1, actionError = MultibotProtocol.UNKNOWN_DELIVERY) }
             PromptAdmission.Rejected(MultibotProtocol.UNKNOWN_DELIVERY)
         } finally {
             _state.update { it.copy(sending = false) }

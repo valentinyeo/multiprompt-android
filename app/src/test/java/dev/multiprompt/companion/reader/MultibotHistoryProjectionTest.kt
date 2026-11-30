@@ -130,6 +130,7 @@ class MultibotHistoryProjectionTest {
             assertEquals("claude", request.getString("agent"))
             transport.emit("""{"event":"error","code":"send_failed","message":"Session is archived; unarchive it before sending"}""")
             assertEquals(PromptAdmission.Rejected("Session is archived; unarchive it before sending"), sending.await())
+            assertEquals("Session is archived; unarchive it before sending", reader.state.value.actionError)
             assertFalse(transport.closed)
             val again = async { reader.sendPrompt("Second try") }
             val secondReq = transport.next("send_prompt")
@@ -156,6 +157,7 @@ class MultibotHistoryProjectionTest {
             transport.next("send_prompt")
             transport.stdout.close()
             assertEquals(PromptAdmission.Rejected(MultibotProtocol.UNKNOWN_DELIVERY), sending.await())
+            assertEquals(MultibotProtocol.UNKNOWN_DELIVERY, reader.state.value.actionError)
             assertEquals(0L, reader.state.value.completedActions)
             assertEquals(1L, reader.state.value.failedActions)
             assertEquals(1, transport.sent.count { it == "send_prompt" })

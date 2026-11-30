@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -5,14 +6,15 @@ import time
 
 HOME = Path('/home/verifyssh')
 ROOT = HOME / '.multibot'
+AGY_FILE = hashlib.sha256(b'antigravity:android-antigravity').hexdigest()[:32] + '.history.jsonl'
 AGENTS = ['claude', 'antigravity', 'codex', 'pi', 'cursor']
 ARCHIVED = 'android-archived'
 
 
 def path(agent):
     return {
-        'antigravity': ROOT / 'history/android-antigravity.history.jsonl',
-        'claude': HOME / '.claude/projects/android/android-claude.jsonl',
+        'antigravity': ROOT / 'history' / AGY_FILE,
+        'claude': HOME / '.claude/projects/-home-verifyssh/android-claude.jsonl',
         'codex': HOME / '.codex/sessions/2026/11/29/rollout-android-codex.jsonl',
         'pi': HOME / '.pi/agent/sessions/android/android-pi.jsonl',
         'cursor': HOME / '.cursor/projects/android/agent-transcripts/android-cursor/android-cursor.jsonl',
