@@ -407,7 +407,10 @@ class SessionReaderConnection(
         _state.update { it.copy(sending = true, actionError = null) }
         return try {
             val accepted = connection.sendPrompt(session, text, clientRequestId)
-            accepted.queueId?.let { queueId -> multibotHistory?.recordQueued(queueId, text) }
+            accepted.queueId?.let { queueId ->
+                val reader = multibotHistory ?: (chatHistory(agent, session.workingDirectory) as MultibotHistoryReader)
+                reader.recordQueued(queueId, text)
+            }
             _state.update { it.copy(completedActions = it.completedActions + 1) }
             if (accepted.queueId == null) _state.update { it.copy(working = true) }
             PromptAdmission.Recorded(clientRequestId)
@@ -559,7 +562,8 @@ class SessionReaderConnection(
                 _state.update {
                     it.copy(
                         working = false,
-                        completedActions = it.completedActions + 1,
+                        completedActions = if (result.ok) it.completedActions + 1 else it.completedActions,
+                        failedActions = if (result.ok) it.failedActions else it.failedActions + 1,
                         actionError = if (result.ok) null else result.detail.ifBlank { "No active turn to stop" },
                     )
                 }

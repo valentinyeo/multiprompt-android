@@ -17,7 +17,7 @@ shot multibot-directory
 tap_text 'Android antigravity'
 wait_for_text NEWEST_ANDROID_215_antigravity
 shot multibot-newest
-python3 "$scripts/mpa" proof --name multibot-newest --require-text NEWEST_ANDROID_215_antigravity --forbidden-text 'Read-only Multibot chat'
+python3 "$scripts/mpa" proof --name multibot-newest --require-text NEWEST_ANDROID_215_antigravity --forbid-text 'Read-only Multibot chat'
 sudo -u verifyssh python3 /home/verifyssh/.multibot/fixture.py append antigravity live LIVE_ANDROID_215
 wait_for_text LIVE_ANDROID_215
 shot multibot-live
@@ -53,7 +53,7 @@ tap_desc 'Send prompt'
 wait_for_text 'Session is archived; unarchive it before sending'
 shot multibot-archived
 python3 "$scripts/mpa" proof --name multibot-archived --require-text 'Session is archived; unarchive it before sending' --require-text ARCHIVE_ANDROID_216
-clear_field 'Message Android antigravity'
+clear_field ARCHIVE_ANDROID_216
 tap_desc Back
 wait_for_text Inbox
 tap_text 'Android claude'
@@ -81,7 +81,7 @@ wait_for_text 'Use this folder'
 tap_text 'Use this folder'
 wait_for_text Antigravity
 shot multibot-harness
-python3 "$scripts/mpa" proof --name multibot-harness --require-text Antigravity --forbidden-text Hax --forbidden-text Kimi
+python3 "$scripts/mpa" proof --name multibot-harness --require-text Antigravity --forbid-text Hax --forbid-text Kimi
 tap_text Antigravity
 wait_for_text 'multibot fixture 216'
 shot multibot-spawned

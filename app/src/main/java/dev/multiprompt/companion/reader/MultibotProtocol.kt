@@ -53,7 +53,9 @@ object MultibotProtocol {
 
     class IncompatibleProtocol(val actual: Int) : Exception("Multibot daemon is incompatible on this host (protocol $actual; Android requires $PROTOCOL_VERSION). Update the host daemon.")
 
-    class DaemonError(val code: String, override val message: String) : Exception("Multibot daemon: $message ($code)")
+    class DaemonError(val code: String, override val message: String) : Exception("Multibot daemon: $message ($code)") {
+        override fun toString(): String = "Multibot daemon: $message ($code)"
+    }
 
     fun validateHelloAck(ack: Event.HelloAck): Result<Unit> =
         if (ack.protocolVersion == PROTOCOL_VERSION) Result.success(Unit) else Result.failure(IncompatibleProtocol(ack.protocolVersion))

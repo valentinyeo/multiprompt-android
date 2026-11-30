@@ -169,8 +169,7 @@ class MultibotHistoryProjectionTest {
         val reader = multibotReader(connection, session)
         try {
             reader.start()
-            val gate = ChatPollGate()
-            gate.acquire()
+            val lease = reader.observe()
             val chat = reader.chatHistory(AgentKind.CLAUDE, "/repo")
             transport.next("watch_session")
             transport.emit("""{"event":"history","session_id":"s","messages":[]}""")
@@ -183,7 +182,7 @@ class MultibotHistoryProjectionTest {
             assertTrue(reader.cancelQueued("q-9"))
             transport.next("cancel_queued_prompt")
             Unit
-        } finally { reader.close(); connection.close() }
+        } finally { lease.close(); reader.close(); connection.close() }
     }
 
     @Test fun interruptReportsTheDaemonsOwnTruth(): Unit = runBlocking {
