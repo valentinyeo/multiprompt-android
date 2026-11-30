@@ -68,7 +68,7 @@ class MultibotHistoryProjectionTest {
     }
 
     @Test fun hostBackendDefaultsAndRoundTripsWithoutLosingPins() {
-        val context = RuntimeEnvironment.getApplication<Application>()
+        val context = RuntimeEnvironment.getApplication()
         val prefs = context.getSharedPreferences("hosts", 0)
         prefs.edit().clear().commit()
         val store = HostStore(context)

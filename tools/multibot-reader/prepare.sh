@@ -16,6 +16,7 @@ cargo build --release --manifest-path "$source_dir/Cargo.toml" -p multibotd
 sudo install -d -o verifyssh -g verifyssh /home/verifyssh/.multibot
 sudo install -o verifyssh -g verifyssh "$source_dir/target/release/multibotd" /home/verifyssh/.multibot/multibotd.real
 sudo install -o verifyssh -g verifyssh tools/multibot-reader/observe.py /home/verifyssh/.multibot/multibotd
-sudo -u verifyssh python3 tools/multibot-reader/fixture.py seed
+sudo install -m 644 -o verifyssh -g verifyssh tools/multibot-reader/fixture.py /home/verifyssh/.multibot/fixture.py
+sudo -u verifyssh python3 /home/verifyssh/.multibot/fixture.py seed
 printf '%s\n' "$revision" > "$EVIDENCE/multibot-source-sha.txt"
 sha256sum /home/verifyssh/.multibot/multibotd.real > "$EVIDENCE/multibot-binary-sha256.txt"

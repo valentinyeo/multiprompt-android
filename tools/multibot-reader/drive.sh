@@ -18,7 +18,7 @@ tap_text 'Android antigravity'
 wait_for_text NEWEST_ANDROID_215_antigravity
 shot multibot-newest
 python3 "$scripts/mpa" proof --name multibot-newest --require-text NEWEST_ANDROID_215_antigravity --require-text 'Read-only Multibot chat'
-sudo -u verifyssh python3 tools/multibot-reader/fixture.py append antigravity live LIVE_ANDROID_215
+sudo -u verifyssh python3 /home/verifyssh/.multibot/fixture.py append antigravity live LIVE_ANDROID_215
 wait_for_text LIVE_ANDROID_215
 shot multibot-live
 python3 "$scripts/mpa" proof --name multibot-live --require-text LIVE_ANDROID_215
@@ -27,7 +27,7 @@ tap_desc 'Send prompt'
 wait_for_text 'Sending on Multibot hosts is coming next; read-only in this release'
 shot multibot-read-only
 adb shell input keyevent KEYCODE_HOME
-sudo -u verifyssh python3 tools/multibot-reader/fixture.py append antigravity background BACKGROUND_ANDROID_215
+sudo -u verifyssh python3 /home/verifyssh/.multibot/fixture.py append antigravity background BACKGROUND_ANDROID_215
 adb shell am start -W -n "$package/dev.multiprompt.companion.MainActivity"
 wait_for_text BACKGROUND_ANDROID_215
 shot multibot-resumed
@@ -49,5 +49,5 @@ shot multibot-claude
 tap_desc Back
 wait_for_text Inbox
 sudo cat /home/verifyssh/.multibot/android-requests.jsonl > "$EVIDENCE/multibot-requests.jsonl"
-sudo -u verifyssh python3 tools/multibot-reader/fixture.py proof > "$EVIDENCE/multibot-host-proof.json"
+sudo -u verifyssh python3 /home/verifyssh/.multibot/fixture.py proof > "$EVIDENCE/multibot-host-proof.json"
 printf 'MULTIBOT_READER_PROVEN\n' | tee "$EVIDENCE/multibot-result.txt"
