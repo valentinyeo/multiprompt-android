@@ -3,9 +3,11 @@ package dev.multiprompt.companion.ssh
 object FileUpload {
     const val MAX_BYTES = 200L * 1024 * 1024
     const val CHUNK_BYTES = 32 * 1024
+    const val LEGACY_ROOT = ".multiprompt"
+    const val MULTIBOT_ROOT = ".multibot"
     private const val MAX_NAME = 80
 
-    private val SCRIPT = ("sh -c 'set -ef; IFS=; umask 077; d=@HOME/.multiprompt/uploads/<dir>; mkdir -p @d; " +
+    private val SCRIPT = ("sh -c 'set -ef; IFS=; umask 077; d=@HOME/<root>/uploads/<dir>; mkdir -p @d; " +
         "find @d -maxdepth 1 -type d -name .staging.* -mmin +1440 -exec rm -rf -- {} +; " +
         "t=@(mktemp -d @d/.staging.XXXXXXXXXX); p=; " +
         """trap '\''[ -z @p ] || kill @p 2>/dev/null || :; rm -rf -- @t'\'' 0; trap '\''exit 1'\'' HUP INT TERM; """ +
@@ -47,9 +49,10 @@ object FileUpload {
         return if (out.isEmpty()) "session" else out.toString()
     }
 
-    fun command(sessionName: String, remoteName: String, size: Long): String {
+    fun command(sessionName: String, remoteName: String, size: Long, root: String = LEGACY_ROOT): String {
         require(size in 0..MAX_BYTES) { "File size is out of range" }
         return SCRIPT
+            .replace("<root>", root)
             .replace("<dir>", remoteSessionDir(sessionName))
             .replace("<size>", size.toString())
             .replace("<file>", remoteSessionDir(remoteName))

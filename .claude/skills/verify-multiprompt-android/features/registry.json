@@ -2542,18 +2542,19 @@
       ]
     },
     "reader.multibot": {
-      "description": "Choose a per-host Multibot daemon backend, read and watch native chats, load older pages, release watches in background, send through the daemon, cancel queued prompts, interrupt with the daemon's own truth, keep drafts on archived rejection and spawn chats in folders with spaces.",
+      "description": "Choose a per-host Multibot daemon backend, read and watch native chats, load older pages, release watches in background, send through the daemon, cancel queued prompts, interrupt with the daemon's own truth, keep drafts on archived rejection, spawn chats in folders with spaces, pick daemon slash and dollar commands in the composer, gate terminal-only commands, select effort and permission for capable agents, switch AI mid-chat with handover history and migrated phone state, relay cross-session mentions and store uploads under .multibot.",
       "journey": "multibot-reader.md",
       "sideEffect": true,
       "paths": [
-        "^app/src/main/java/dev/multiprompt/companion/reader/(?:MultibotProtocol|MultibotConnection|MultibotHistoryReader|ChatHistorySource)\\.kt$",
+        "^app/src/main/java/dev/multiprompt/companion/reader/(?:MultibotProtocol|MultibotConnection|MultibotHistoryReader|MultibotOptions|MultibotMentions|ChatHistorySource)\\.kt$",
         "^app/src/main/java/dev/multiprompt/companion/model/HostProfile\\.kt$",
         "^app/src/main/java/dev/multiprompt/companion/data/HostStore\\.kt$",
+    "^app/src/main/java/dev/multiprompt/companion/data/WorkspaceStore\\.kt$",
         "^app/src/main/java/dev/multiprompt/companion/model/MultibotHarness\\.kt$",
         "^app/src/main/java/dev/multiprompt/companion/model/AgentHarness\\.kt$"
       ],
       "match": [
-        "Multibot|multibot|HostBackend"
+        "Multibot|multibot|HostBackend|send_cross_session"
       ],
       "citations": {
         "action": {

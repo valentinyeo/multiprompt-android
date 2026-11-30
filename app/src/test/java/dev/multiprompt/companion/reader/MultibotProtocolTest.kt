@@ -169,6 +169,133 @@ class MultibotProtocolTest {
         assertTrue(spawned.session.toTmuxSession("h").multibotWorking)
     }
 
+    @Test fun waveThreeCommandAndHarnessEventsRoundTrip(): Unit {
+        val commands = event("""{"event":"commands","agent":"claude","cwd":"/repo","items":[{"name":"compact","description":"Compact context","trigger":"/","source":"builtin","opens_in_terminal":false},{"name":"review","description":"Review the diff","trigger":"${'$'}","source":"skill"},{"name":"plan","trigger":"/"},{"name":"setup","opens_in_terminal":true}]}""") as MultibotProtocol.Event.Commands
+        assertEquals("claude", commands.agent)
+        assertEquals("/repo", commands.cwd)
+        assertEquals(
+            listOf(
+                MultibotSlashCommand("compact", "Compact context", "/", "builtin", false),
+                MultibotSlashCommand("review", "Review the diff", "${'$'}", "skill", false),
+                MultibotSlashCommand("plan", "", "/", "", false),
+                MultibotSlashCommand("setup", "", "/", "", true),
+            ),
+            commands.items,
+        )
+        val noCwd = event("""{"event":"commands","agent":"pi","items":[]}""") as MultibotProtocol.Event.Commands
+        assertNull(noCwd.cwd)
+        assertTrue(noCwd.items.isEmpty())
+
+        val harnesses = event("""{"event":"harnesses","choices":[{"agent":"claude","label":"Claude"},{"agent":"pi","model":"pi-35","label":"Pi 3.5"},{"agent":"codex","model":null,"label":"Codex"}]}""") as MultibotProtocol.Event.Harnesses
+        assertEquals(
+            listOf(
+                MultibotHarnessChoice("claude", null, "Claude"),
+                MultibotHarnessChoice("pi", "pi-35", "Pi 3.5"),
+                MultibotHarnessChoice("codex", null, "Codex"),
+            ),
+            harnesses.choices,
+        )
+    }
+
+    @Test fun waveThreeSwitchAndCrossSessionRequestsMatchTheRustWire(): Unit {
+        val summary = MultibotSessionSummary(
+            id = "s1", agent = "antigravity", title = "My chat", cwd = "/repo", sourcePath = "/p.jsonl",
+            updatedAtMs = 1000, working = false, workspace = "Work", model = "gemini-4-neon", effort = "high",
+            needsAttention = true, todosDone = 1, todosTotal = 3,
+            subworkers = listOf(MultibotSubworker(42, "worker", "MBRU-1", "/repo", "codex", "gpt", 5L)),
+        )
+        val request = MultibotProtocol.Request.SwitchHarness(
+            summary,
+            MultibotHarnessChoice("claude", null, "Claude"),
+            MultibotHandoverContext(listOf(MultibotHandoverTurn("user", "hello"), MultibotHandoverTurn("assistant", "hi"))),
+        )
+        val json = JSONObject(MultibotProtocol.encodeRequest(request))
+        assertEquals("switch_harness", json.getString("op"))
+        val session = json.getJSONObject("session")
+        assertEquals("s1", session.getString("id"))
+        assertEquals("antigravity", session.getString("agent"))
+        assertEquals("My chat", session.getString("title"))
+        assertEquals("/repo", session.getString("cwd"))
+        assertEquals("/p.jsonl", session.getString("source_path"))
+        assertEquals(1000L, session.getLong("updated_at_ms"))
+        assertFalse(session.getBoolean("working"))
+        assertTrue(session.getBoolean("needs_attention"))
+        assertEquals("Work", session.getString("workspace"))
+        assertEquals("gemini-4-neon", session.getString("model"))
+        assertEquals("high", session.getString("effort"))
+        assertEquals(1, session.getInt("todos_done"))
+        assertEquals(3, session.getInt("todos_total"))
+        val worker = session.getJSONArray("subworkers").getJSONObject(0)
+        assertEquals(42, worker.getInt("pid"))
+        assertEquals("worker", worker.getString("label"))
+        assertEquals("MBRU-1", worker.getString("ticket"))
+        val target = json.getJSONObject("target")
+        assertEquals("claude", target.getString("agent"))
+        assertTrue(target.isNull("model"))
+        assertEquals("Claude", target.getString("label"))
+        val turns = json.getJSONObject("context").getJSONArray("turns")
+        assertEquals(2, turns.length())
+        assertEquals("user", turns.getJSONObject(0).getString("role"))
+        assertEquals("hi", turns.getJSONObject(1).getString("text"))
+
+        val cross = JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.SendCrossSession("from-1", "to-9", "Look @Chat")))
+        assertEquals("send_cross_session", cross.getString("op"))
+        assertEquals("from-1", cross.getString("from_session_id"))
+        assertEquals("to-9", cross.getString("target_session_id"))
+        assertEquals("Look @Chat", cross.getString("text"))
+
+        val listCommands = JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.ListCommands("codex", "/repo x")))
+        assertEquals("list_commands", listCommands.getString("op"))
+        assertEquals("codex", listCommands.getString("agent"))
+        assertEquals("/repo x", listCommands.getString("cwd"))
+        val noCwd = JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.ListCommands("pi", null)))
+        assertTrue(noCwd.isNull("cwd"))
+        assertEquals("list_harnesses", JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.ListHarnesses)).getString("op"))
+    }
+
+    @Test fun handoverContextKeepsTheLastTurnsWithinTheRustCaps(): Unit {
+        val messages = (0 until 100).map { index -> MultibotMessage("m$index", "user", "$index ${"é".repeat(5000)}") }
+        val context = MultibotHandoverContext.fromMessages(messages)
+        assertTrue(context.turns.size <= 24)
+        assertTrue(context.turns.sumOf { it.text.length } <= 16_000)
+        assertEquals("99 ", context.turns.last().text.take(3))
+        val ordered = MultibotHandoverContext.fromMessages(
+            listOf(
+                MultibotMessage("1", "user", "first"),
+                MultibotMessage("2", "tool", "skip"),
+                MultibotMessage("3", "system", "skip"),
+                MultibotMessage("4", "assistant", "second"),
+                MultibotMessage("5", "user", "third"),
+            ),
+        )
+        assertEquals(listOf("first", "second", "third"), ordered.turns.map { it.text })
+        assertEquals(listOf("user", "assistant", "user"), ordered.turns.map { it.role })
+        val big = listOf(MultibotMessage("1", "assistant", "x".repeat(5000)))
+        assertEquals(4000, MultibotHandoverContext.fromMessages(big).turns.single().text.length)
+        val blocks = listOf(
+            MultibotMessage("1", "assistant", "", blocks = listOf(MultibotMessageBlock.Text("a"), MultibotMessageBlock.Text("b"))),
+        )
+        assertEquals("a\nb", MultibotHandoverContext.fromMessages(blocks).turns.single().text)
+        assertTrue(MultibotHandoverContext.fromMessages(listOf(MultibotMessage("1", "user", ""))).turns.isEmpty())
+        assertEquals(24, MultibotHandoverContext.MAX_TURNS)
+        assertEquals(4_000, MultibotHandoverContext.MAX_TURN_CHARS)
+        assertEquals(16_000, MultibotHandoverContext.MAX_TOTAL_CHARS)
+    }
+
+    @Test fun phoneSessionsRoundTripIntoSwitchHarnessSummaries(): Unit {
+        val summary = MultibotSessionSummary("s1", "claude", "My chat", "/repo", "/p.jsonl", 1000, false).toTmuxSession("h")
+        val back = summary.toMultibotSummary()
+        assertEquals("s1", back.id)
+        assertEquals("claude", back.agent)
+        assertEquals("My chat", back.title)
+        assertEquals("/repo", back.cwd)
+        assertEquals("/p.jsonl", back.sourcePath)
+        assertEquals(1000L, back.updatedAtMs)
+        assertFalse(back.working)
+        assertTrue(summary.copy(multibotWorking = true).toMultibotSummary().working)
+        assertTrue(summary.copy(multibotWorking = true).toMultibotSummary().toTmuxSession("h").multibotWorking)
+    }
+
     @Test fun daemonErrorsStayDistinctFromTransportFailures() {
         val rejection = MultibotProtocol.DaemonError("send_failed", "Session is archived; unarchive it before sending")
         assertTrue(rejection is Exception)

@@ -44,10 +44,14 @@ import dev.multiprompt.companion.reader.ChatHistoryPrefetch
 import dev.multiprompt.companion.reader.ChatHistoryProtocol
 import dev.multiprompt.companion.reader.ChatMention
 import dev.multiprompt.companion.reader.MentionChat
+import dev.multiprompt.companion.reader.MultibotHandoverContext
+import dev.multiprompt.companion.reader.MultibotHarnessChoice
+import dev.multiprompt.companion.reader.MultibotMentions
 import dev.multiprompt.companion.reader.ReaderStatus
 import dev.multiprompt.companion.reader.RestartNewest
 import dev.multiprompt.companion.reader.SessionReaderConnection
 import dev.multiprompt.companion.reader.SwitchAi
+import dev.multiprompt.companion.reader.toMultibotSummary
 import dev.multiprompt.companion.auth.SyncAuthManager
 import android.content.Intent
 import android.widget.Toast
@@ -124,6 +128,7 @@ data class AppUiState(
     val readerSession: TmuxSession? = null,
     val readerUnreadMessageKey: String? = null,
     val readerUnreadSince: Long? = null,
+    val readerNotice: String? = null,
     val unreadSessionKeys: Set<String> = emptySet(),
     val unreadCounts: Map<String, Int> = emptyMap(),
     val repliedSessionKeys: Set<String> = emptySet(),
@@ -179,7 +184,8 @@ data class AppUiState(
 ) {
     val inboxSessions: List<TmuxSession> get() = AccountHostMap.withAccountSessions(sessions, accountLayout, accountHosts)
 
-    fun mentionChats(current: TmuxSession): List<MentionChat> = ChatMention.chats(inboxSessions, current)
+    fun mentionChats(current: TmuxSession): List<MentionChat> =
+        if (current.isMultibot) MultibotMentions.chats(inboxSessions, hosts, current) else ChatMention.chats(inboxSessions, current)
     val showFrequentSplit: Boolean get() = accountLayout?.settings?.get("frequent") ?: true
     val showFavoritesSplit: Boolean get() = accountLayout?.settings?.get("favorites") ?: true
     val showAllSplit: Boolean get() = accountLayout?.settings?.get("all") ?: true
@@ -364,6 +370,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                             val sessions = when (event) {
                                                 is MultibotProtocol.Event.Sessions -> event.sessions.map { it.toTmuxSession(host.id) }
                                                 is MultibotProtocol.Event.SessionUpdated -> previous.filterNot { it.name == event.session.id } + event.session.toTmuxSession(host.id)
+                                                is MultibotProtocol.Event.HarnessSwitched -> previous.filterNot { it.name == event.previous.id } + event.session.toTmuxSession(host.id)
                                                 is MultibotProtocol.Event.SessionArchived -> previous.map { if (it.name == event.sessionId) it.copy(multibotArchived = event.archived) else it }
                                                 else -> previous
                                             }.filterNot { it.multibotArchived }
@@ -1381,6 +1388,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 readerSession = session,
                 readerUnreadMessageKey = unreadMessageKey,
                 readerUnreadSince = unreadSince,
+                readerNotice = null,
                 userSelectedSessionKey = key.takeIf { userInitiated },
                 readerSwipeOrder = swipeOrder,
                 unreadSessionKeys = it.unreadSessionKeys - key,
@@ -1838,6 +1846,118 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun switchMultibotHarness(session: TmuxSession, target: MultibotHarnessChoice) {
+        if (!session.isMultibot || session.multibotAgent == "shell") {
+            _state.update { it.copy(sessionActionError = SWITCH_UNAVAILABLE) }
+            return
+        }
+        val host = _state.value.hosts.firstOrNull { it.id == session.hostId }
+        if (host == null || host.backend != HostBackend.MULTIBOT) {
+            _state.update { it.copy(sessionActionError = SWITCH_UNAVAILABLE) }
+            return
+        }
+        val key = SessionReadStore.key(session.hostId, session.name)
+        val reader = warmReaders[key] ?: _state.value.reader?.takeIf {
+            _state.value.readerSession?.let { open -> open.hostId == session.hostId && open.name == session.name } == true
+        } ?: return
+        if (reader.state.value.working) {
+            _state.update { it.copy(sessionActionError = SWITCH_BUSY) }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(sessionActionError = null) }
+            try {
+                val history = reader.chatHistory(session.agent, session.workingDirectory).state.value.history
+                val context = MultibotHandoverContext.fromMessages(history.multibotMessages)
+                val switched = multibotConnection(host).switchHarness(session.toMultibotSummary(), target, context)
+                val updated = switched.session.toTmuxSession(host.id)
+                reader.carryMultibotOptions(switched.session.agent)
+                reader.resubscribeMultibot(updated)
+                moveWarmReader(key, SessionReadStore.key(updated.hostId, updated.name))
+                migrateSessionState(session, updated)
+                _state.update { it.copy(readerNotice = "Switched to ${target.label}") }
+                Toast.makeText(getApplication(), "Switched to ${target.label}", Toast.LENGTH_SHORT).show()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                _state.update { it.copy(sessionActionError = failure.message ?: "Could not switch AI") }
+            }
+        }
+    }
+
+    fun sendCrossSession(fromSession: TmuxSession, targets: List<MultibotMentions.Target>, text: String) {
+        if (!fromSession.isMultibot || targets.isEmpty() || text.isBlank()) return
+        viewModelScope.launch {
+            var deliverError: String? = null
+            for (target in targets) {
+                val host = _state.value.hosts.firstOrNull { it.id == target.hostId }
+                if (host == null || host.backend != HostBackend.MULTIBOT) {
+                    deliverError = deliverError ?: "Could not deliver to ${target.label}: the host is offline"
+                    continue
+                }
+                try {
+                    multibotConnection(host).sendCrossSession(
+                        fromSessionId = if (target.hostId == fromSession.hostId) {
+                            fromSession.multibotSessionId
+                        } else {
+                            "${fromSession.hostId}:${fromSession.multibotSessionId}"
+                        },
+                        targetSessionId = target.sessionId,
+                        text = text,
+                    )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (problem: Exception) {
+                    deliverError = deliverError ?: "Could not deliver to ${target.label}: ${problem.message ?: "connection closed"}"
+                }
+            }
+            deliverError?.let { Toast.makeText(getApplication(), it, Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    private fun moveWarmReader(from: String, to: String) {
+        val reader = warmReaders.remove(from) ?: return
+        warmReaderTouchedAt.remove(from)
+        warmReaders[to] = reader
+        warmReaderTouchedAt[to] = System.currentTimeMillis()
+    }
+
+    private fun migrateSessionState(previous: TmuxSession, updated: TmuxSession) {
+        if (previous.hostId != updated.hostId) return
+        sessionReads.migrateSession(previous, updated)
+        pinnedChats.migrateSession(previous, updated)
+        workspaceStore.migrateSession(previous, updated)
+        val from = SessionReadStore.key(previous.hostId, previous.name)
+        val to = SessionReadStore.key(updated.hostId, updated.name)
+        if (from == to) return
+        _state.update { state ->
+            state.copy(
+                sessions = state.sessions.map { item ->
+                    if (item.hostId == previous.hostId && item.name == previous.name) updated else item
+                },
+                readerSession = state.readerSession?.takeIf {
+                    it.hostId == previous.hostId && it.name == previous.name
+                }?.let { updated } ?: state.readerSession,
+                userSelectedSessionKey = renameSessionKey(state.userSelectedSessionKey, from, to),
+                unreadSessionKeys = state.unreadSessionKeys.map { if (it == from) to else it }.toSet(),
+                unreadCounts = renameSessionKeys(state.unreadCounts, from, to),
+                repliedSessionKeys = state.repliedSessionKeys.map { if (it == from) to else it }.toSet(),
+                archivedSessionKeys = state.archivedSessionKeys.map { if (it == from) to else it }.toSet(),
+                pinnedSessionKeys = state.pinnedSessionKeys.map { if (it == from) to else it },
+                sessionWorkspaceIds = renameSessionKeys(state.sessionWorkspaceIds, from, to),
+                sessionInteractionEpochSeconds = renameSessionKeys(state.sessionInteractionEpochSeconds, from, to),
+                waitingIdleObservations = renameSessionKeys(state.waitingIdleObservations, from, to),
+                readerSwipeOrder = state.readerSwipeOrder.map { if (it == from) to else it },
+            )
+        }
+    }
+
+    private fun renameSessionKey(key: String?, from: String, to: String): String? =
+        key?.takeIf { it.isNotEmpty() }?.let { if (it == from) to else it }
+
+    private fun <T> renameSessionKeys(map: Map<String, T>, from: String, to: String): Map<String, T> =
+        map.entries.associate { (key, value) -> if (key == from) to to value else key to value }
+
     fun restartNewest(session: TmuxSession) {
         if (session.isMultibot || rejectMultibot(session.hostId)) {
             _state.update { it.copy(sessionActionError = MultibotProtocol.READ_ONLY) }; return
@@ -1958,8 +2078,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun closeReader() {
-        _state.update { it.copy(reader = null, readerSession = null, readerSwipeOrder = emptyList()) }
+        _state.update { it.copy(reader = null, readerSession = null, readerSwipeOrder = emptyList(), readerNotice = null) }
         sweepWarmReaders()
+    }
+
+    fun clearReaderNotice() {
+        _state.update { it.copy(readerNotice = null) }
     }
 
     fun startNewSession() {
@@ -2663,5 +2787,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         const val MAX_SESSION_REFRESH_INTERVAL_MS = 8_000L
         const val PREFETCH_SESSIONS = 4
         const val PREFETCH_HOST_GAP_MS = 45_000L
+        const val SWITCH_UNAVAILABLE = "Switch AI is not available for this chat"
+        const val SWITCH_BUSY = "Wait for the current reply to finish before switching AI"
     }
 }

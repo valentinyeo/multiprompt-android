@@ -137,6 +137,14 @@ class WorkspaceStore(context: Context) {
         preferences.edit().putString("$ASSIGNMENT_PREFIX$key", workspaceId).apply()
     }
 
+    fun migrateSession(previous: TmuxSession, updated: TmuxSession) {
+        val from = SessionReadStore.key(previous.hostId, previous.name)
+        val to = SessionReadStore.key(updated.hostId, updated.name)
+        if (from == to) return
+        val assigned = preferences.getString("$ASSIGNMENT_PREFIX$from", null) ?: return
+        preferences.edit().putString("$ASSIGNMENT_PREFIX$to", assigned).remove("$ASSIGNMENT_PREFIX$from").apply()
+    }
+
     fun pathUsage(hostId: String): Map<String, Int> {
         val raw = preferences.getString(KEY_PATH_USAGE, null) ?: return emptyMap()
         return runCatching {

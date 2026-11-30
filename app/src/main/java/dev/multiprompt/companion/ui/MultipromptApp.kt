@@ -16,6 +16,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import dev.multiprompt.companion.reader.AiStopped
 import dev.multiprompt.companion.reader.ChatHistoryProtocol
 import dev.multiprompt.companion.reader.MessageIdentity
+import dev.multiprompt.companion.reader.MultibotHarnessChoice
+import dev.multiprompt.companion.reader.MultibotMentions
+import dev.multiprompt.companion.reader.MultibotOptions
+import dev.multiprompt.companion.reader.MultibotSessionOptions
 import dev.multiprompt.companion.reader.TranscriptMessage
 import dev.multiprompt.companion.reader.ChatMention
 import dev.multiprompt.companion.reader.MentionChat
@@ -497,6 +501,8 @@ private fun AppScreens(viewModel: MainViewModel) {
             onEnd = { viewModel.endSession(readerSession) },
             onReattach = { viewModel.reattachReader(readerSession) },
             onSwitchAi = { to -> viewModel.switchAi(readerSession, to) },
+            onSwitchMultibotHarness = { target -> viewModel.switchMultibotHarness(readerSession, target) },
+            onSendCrossSession = { targets, text -> viewModel.sendCrossSession(readerSession, targets, text) },
             onRestartNewest = { viewModel.restartNewest(readerSession) },
             onSessionInteraction = { viewModel.noteSessionInteraction(readerSession) },
             onSessionInput = { viewModel.stampSessionInput(readerSession) },
@@ -507,6 +513,8 @@ private fun AppScreens(viewModel: MainViewModel) {
             onResetFontScale = { viewModel.resetReaderFontScale(readerSession) },
             sessionActionError = state.sessionActionError,
             onClearSessionActionError = viewModel::clearSessionActionError,
+            readerNotice = state.readerNotice,
+            onClearReaderNotice = viewModel::clearReaderNotice,
             onForget = { viewModel.forgetSession(readerSession) },
             onShowEtaAccuracy = { viewModel.showEtaAccuracy(readerSession) },
             material3 = BuildConfig.MATERIAL3,
@@ -2948,6 +2956,8 @@ internal enum class ReaderMenuPage(val title: String) {
     SWITCH_AI("Switch AI"),
 }
 
+private const val TERMINAL_COMMAND_NOTICE = "This command opens in a terminal — open the terminal to run it"
+
 @Composable
 private fun ReaderSearchBar(
     query: String,
@@ -3174,6 +3184,8 @@ internal fun ReaderScreen(
     onEnd: () -> Unit,
     onReattach: () -> Unit = {},
     onSwitchAi: (String) -> Unit = {},
+    onSwitchMultibotHarness: (MultibotHarnessChoice) -> Unit = {},
+    onSendCrossSession: (List<MultibotMentions.Target>, String) -> Unit = { _, _ -> },
     onRestartNewest: () -> Unit = {},
     onSessionInteraction: () -> Unit,
     onSessionInput: () -> Unit,
@@ -3184,6 +3196,8 @@ internal fun ReaderScreen(
     onResetFontScale: () -> Float,
     sessionActionError: String?,
     onClearSessionActionError: () -> Unit,
+    readerNotice: String? = null,
+    onClearReaderNotice: () -> Unit = {},
     onForget: () -> Unit,
     onShowEtaAccuracy: () -> Unit,
     onReleaseNotes: () -> Unit,
@@ -3214,6 +3228,7 @@ internal fun ReaderScreen(
         }
     }
     val aiStopped = AiStopped.stopped(connection.agent, session.paneCommand, reader.aiRestartRequestedAtMillis, aiClockMillis)
+    var terminalCommandNotice by remember(session.hostId, session.name) { mutableStateOf<String?>(null) }
     val transcript = reader.transcript.takeUnless { technicalMode }
     val historyAgent = session.isMultibot || ChatHistoryProtocol.supports(session.agent, session.hostSessionId)
     val historyChat = historyAgent && (session.isMultibot || !technicalMode)
@@ -3259,8 +3274,8 @@ internal fun ReaderScreen(
         replyTo = text
         promptFocusRequester.requestFocus()
     }
-    val pillSkills = remember(reader.nativeSkills, session.agent) {
-        if (session.agent == AgentKind.CLAUDE) NativeSkills.catalogue(reader.nativeSkills) else reader.nativeSkills
+    val pillSkills = remember(reader.nativeSkills, session.agent, session.isMultibot) {
+        if (session.agent == AgentKind.CLAUDE && !session.isMultibot) NativeSkills.catalogue(reader.nativeSkills) else reader.nativeSkills
     }
     val setPrompt: (String) -> Unit = { value ->
         promptField.value = TextFieldValue(value, selection = TextRange(value.length))
@@ -3289,6 +3304,8 @@ internal fun ReaderScreen(
         if (searchOpen) runCatching { searchFocus.requestFocus() }
     }
     var menuPage by remember(connection) { mutableStateOf(ReaderMenuPage.MAIN) }
+    val multibotHarnesses by connection.harnesses.collectAsState()
+    var multibotOptionsOpen by remember(connection) { mutableStateOf(false) }
     var apiKeyDialogVisible by remember(connection) { mutableStateOf(false) }
     var microphoneError by remember(connection) { mutableStateOf<String?>(null) }
     var sendAfterDictation by remember(connection) { mutableStateOf(false) }
@@ -3631,8 +3648,14 @@ internal fun ReaderScreen(
         }
     }
     val loadSkills = { connection.loadSkills(context.assets.open("native_skills.py").use { it.readBytes() }, session.workingDirectory) }
+    val loadCommands = { connection.loadMultibotCommands() }
+    val reloadSkills = if (session.isMultibot) loadCommands else loadSkills
     LaunchedEffect(connection) {
-        if (session.agent == AgentKind.CLAUDE) loadSkills()
+        if (session.isMultibot) {
+            if (session.agent != AgentKind.OTHER) loadCommands()
+        } else if (session.agent == AgentKind.CLAUDE) {
+            loadSkills()
+        }
     }
     val routeSlashCommand: (String) -> Boolean = { draftText ->
         val route = if (replyTo != null || imageAttachments.isNotEmpty()) {
@@ -3665,18 +3688,26 @@ internal fun ReaderScreen(
         route != dev.multiprompt.companion.model.SlashCommand.Route.SEND
     }
     val sendDraft: (String) -> Unit = { draftText ->
-        val composedPrompt = PromptComposer.composeMessage(ChatMention.annotate(draftText, mentionPicks, mentionChats), imageAttachments, replyTo, reader.nativeSkills)
-        if (composedPrompt.isNotBlank() &&
+        val annotatedPrompt = ChatMention.annotate(draftText, mentionPicks, mentionChats)
+        val composedPrompt = PromptComposer.composeMessage(annotatedPrompt, imageAttachments, replyTo, reader.nativeSkills)
+        val wirePrompt = if (session.isMultibot) ChatMention.visible(composedPrompt) else composedPrompt
+        val terminalCommand = if (session.isMultibot) NativeSkills.terminalCommand(draftText, reader.nativeSkills) else null
+        if (terminalCommand != null) {
+            terminalCommandNotice = TERMINAL_COMMAND_NOTICE
+            android.widget.Toast.makeText(context, TERMINAL_COMMAND_NOTICE, android.widget.Toast.LENGTH_LONG).show()
+        } else if (composedPrompt.isNotBlank() &&
             !reader.sending &&
             pendingPromptAction == null && !recordingPrompt &&
             !routeSlashCommand(draftText)
         ) {
+            terminalCommandNotice = null
+            onClearReaderNotice()
             val actionCount = reader.completedActions
             val draft = SentDraft(draftText, imageAttachments, replyTo)
             recordingPrompt = true
             val editing = editingMessageId
             readerScope.launch {
-                val sent = if (editing == null) connection.sendPrompt(composedPrompt) else when (val edit = connection.editWaiting(editing, composedPrompt)) {
+                val sent = if (editing == null) connection.sendPrompt(wirePrompt) else when (val edit = connection.editWaiting(editing, composedPrompt)) {
                     is QueuedEdit.Outcome.Sent -> edit.admission
                     is QueuedEdit.Outcome.TooLate -> dev.multiprompt.companion.reader.PromptAdmission.Rejected(QueuedEdit.TOO_LATE_NOTICE)
                     is QueuedEdit.Outcome.Lost -> dev.multiprompt.companion.reader.PromptAdmission.Rejected(edit.reason)
@@ -3692,6 +3723,10 @@ internal fun ReaderScreen(
                     }
                     else -> {
                         SendTiming.mark("message_added")
+                        if (session.isMultibot) {
+                            val targets = MultibotMentions.targets(annotatedPrompt, mentionPicks, mentionChats, session.hostId, session.multibotSessionId)
+                            if (targets.isNotEmpty()) onSendCrossSession(targets, wirePrompt)
+                        }
                         if (admission is dev.multiprompt.companion.reader.PromptAdmission.LegacyEnqueued) {
                             sentDraft = draft
                             pendingPromptAction = actionCount
@@ -3916,6 +3951,15 @@ internal fun ReaderScreen(
             )
         }
     }
+    if (multibotOptionsOpen) {
+        MultibotOptionsSheet(
+            agent = session.multibotAgent,
+            options = reader.multibotOptions,
+            harnesses = multibotHarnesses,
+            onSelect = { connection.setMultibotOptions(it) },
+            onDismiss = { multibotOptionsOpen = false },
+        )
+    }
     if (historyDialogOpen) {
         SessionHistorySheet(connection.historyPages, connection::loadOlderHistoryPage) {
             historyDialogOpen = false
@@ -4025,9 +4069,17 @@ internal fun ReaderScreen(
                                     },
                                 )
                                 KitMenuRow(
-                                    label = listOfNotNull(runtimeDetails.label, statusLabel).joinToString(" · ").ifEmpty { "Model / effort" },
+                                    label = if (session.isMultibot) "Model & options" else listOfNotNull(runtimeDetails.label, statusLabel).joinToString(" · ").ifEmpty { "Model / effort" },
                                     trailingText = "Change ›",
-                                    onClick = { menuPage = ReaderMenuPage.MODEL },
+                                    onClick = {
+                                        if (session.isMultibot) {
+                                            menuExpanded = false
+                                            connection.loadHarnesses()
+                                            multibotOptionsOpen = true
+                                        } else {
+                                            menuPage = ReaderMenuPage.MODEL
+                                        }
+                                    },
                                 )
                                 KitMenuRow(
                                     label = "Enter / approve",
@@ -4129,11 +4181,16 @@ internal fun ReaderScreen(
                                         }
                                     },
                                 )
-                                if (dev.multiprompt.companion.reader.SwitchAi.supported(ChatHistoryProtocol.hostedProvider(session.agent, session.hostSessionId), session.hostSessionId)) {
+                                if (dev.multiprompt.companion.reader.SwitchAi.supported(ChatHistoryProtocol.hostedProvider(session.agent, session.hostSessionId), session.hostSessionId) ||
+                                    (session.isMultibot && session.multibotAgent != "shell")
+                                ) {
                                     KitMenuRow(
                                         label = dev.multiprompt.companion.reader.SwitchAi.LABEL,
                                         trailingText = "›",
-                                        onClick = { menuPage = ReaderMenuPage.SWITCH_AI },
+                                        onClick = {
+                                            menuPage = ReaderMenuPage.SWITCH_AI
+                                            connection.loadHarnesses()
+                                        },
                                     )
                                 }
                                 if (dev.multiprompt.companion.reader.FreshStart.supported(ChatHistoryProtocol.hostedProvider(session.agent, session.hostSessionId), session.hostSessionId)) {
@@ -4286,16 +4343,31 @@ internal fun ReaderScreen(
                                 }
                             }
                             ReaderMenuPage.SWITCH_AI -> {
-                                dev.multiprompt.companion.reader.SwitchAi.targets(
-                                    ChatHistoryProtocol.hostedProvider(session.agent, session.hostSessionId),
-                                ).forEach { target ->
-                                    KitMenuRow(
-                                        label = target.label,
-                                        onClick = {
-                                            menuExpanded = false
-                                            onSwitchAi(target.provider)
-                                        },
-                                    )
+                                if (session.isMultibot && session.multibotAgent != "shell") {
+                                    val choices = multibotHarnesses.ifEmpty { MultibotOptions.defaultHarnesses }
+                                    choices
+                                        .filterNot { it.agent == session.multibotAgent && it.model == null }
+                                        .forEach { choice ->
+                                            KitMenuRow(
+                                                label = choice.label,
+                                                onClick = {
+                                                    menuExpanded = false
+                                                    onSwitchMultibotHarness(choice)
+                                                },
+                                            )
+                                        }
+                                } else {
+                                    dev.multiprompt.companion.reader.SwitchAi.targets(
+                                        ChatHistoryProtocol.hostedProvider(session.agent, session.hostSessionId),
+                                    ).forEach { target ->
+                                        KitMenuRow(
+                                            label = target.label,
+                                            onClick = {
+                                                menuExpanded = false
+                                                onSwitchAi(target.provider)
+                                            },
+                                        )
+                                    }
                                 }
                             }
                             ReaderMenuPage.DISPLAY -> {
@@ -4377,15 +4449,19 @@ internal fun ReaderScreen(
         },
         bottomBar = {
             val prompt = promptField.value.text
-            val skillQuery = if (session.agent == AgentKind.CLAUDE && promptField.value.selection.collapsed) {
-                NativeSkills.query(prompt, promptField.value.selection.start)
+            val skillToken = if ((session.agent == AgentKind.CLAUDE || (session.isMultibot && session.agent != AgentKind.OTHER)) &&
+                promptField.value.selection.collapsed
+            ) {
+                NativeSkills.token(prompt, promptField.value.selection.start)
             } else null
+            val skillQuery = skillToken?.text
+            val skillTrigger = skillToken?.trigger ?: '/'
             val mentionQuery = if (mentionChats.isNotEmpty() && skillQuery == null && promptField.value.selection.collapsed) {
                 ChatMention.query(prompt, promptField.value.selection.start)
             } else null
             val mentionOptions = mentionQuery?.let { ChatMention.options(mentionChats, it.text) }.orEmpty()
             LaunchedEffect(connection, skillQuery != null) {
-                if (skillQuery != null) loadSkills()
+                if (skillQuery != null) reloadSkills()
             }
             FloatingBottomBar(
                 Modifier.imePadding()
@@ -4400,12 +4476,12 @@ internal fun ReaderScreen(
                 }
                 if (skillQuery != null && !dictationActive) {
                     NativeSkillPicker(
-                        skills = NativeSkills.menu(reader.nativeSkills, skillQuery),
+                        skills = NativeSkills.menu(reader.nativeSkills, skillQuery, skillTrigger, includeBuiltin = !session.isMultibot),
                         loading = reader.skillsLoading,
                         error = reader.skillsError,
-                        onRetry = loadSkills,
+                        onRetry = reloadSkills,
                         onSelect = { skill ->
-                            val inserted = NativeSkills.insert(prompt, skill.name, promptField.value.selection.start)
+                            val inserted = NativeSkills.insert(prompt, skill, promptField.value.selection.start)
                             promptField.value = TextFieldValue(inserted.text, selection = TextRange(inserted.cursor.coerceIn(0, inserted.text.length)))
                             promptFocusRequester.requestFocus()
                         },
@@ -4470,6 +4546,15 @@ internal fun ReaderScreen(
                             }
                         }
                     }
+                }
+                val inlineNotice = terminalCommandNotice ?: readerNotice
+                if (inlineNotice != null) {
+                    Text(
+                        inlineNotice,
+                        style = Kit.Hint,
+                        color = if (terminalCommandNotice != null) Kit.Danger else Kit.TextMuted,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Kit.SideChange, vertical = 2.dp),
+                    )
                 }
                 pinnedPage?.let { page ->
                     Row(
@@ -4762,6 +4847,7 @@ internal fun ReaderScreen(
                             value = promptField.value,
                             onValueChange = {
                                 if (TypingProbe.enabled && it.text != promptField.value.text) TypingProbe.edited()
+                                if (it.text != promptField.value.text) terminalCommandNotice = null
                                 promptField.value = it
                             },
                             modifier = Modifier.weight(1f).heightIn(min = Kit.ControlInnerSize).focusRequester(promptFocusRequester)
@@ -6089,13 +6175,66 @@ private fun NativeSkillPicker(
                         .padding(horizontal = Kit.SideChange, vertical = 8.dp),
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Text("/${skill.name}", style = Kit.Body, color = Kit.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${skill.trigger}${skill.name}", style = Kit.Body, color = Kit.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (skill.description.isNotBlank()) {
                         Text(skill.description, style = Kit.Hint, color = Kit.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MultibotOptionsSheet(
+    agent: String,
+    options: MultibotSessionOptions,
+    harnesses: List<MultibotHarnessChoice>,
+    onSelect: (MultibotSessionOptions) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val caps = MultibotOptions.capabilities(agent)
+    val models = remember(agent, harnesses) { MultibotOptions.modelChoices(agent, harnesses) }
+    KitSheet(onDismiss = onDismiss) {
+        Text("Model & options", style = Kit.Heading, color = Kit.Text)
+        KitSheetScrollColumn {
+            if (caps.model) {
+                KitSectionLabel("Model")
+                KitMenuRow(
+                    label = "System default",
+                    trailingText = if (options.model == null) "✓" else null,
+                    onClick = { onSelect(options.copy(model = null)) },
+                )
+                models.forEach { model ->
+                    KitMenuRow(
+                        label = model.label,
+                        trailingText = if (options.model == model.id) "✓" else null,
+                        onClick = { onSelect(options.copy(model = model.id)) },
+                    )
+                }
+            }
+            if (caps.effort) {
+                KitSectionLabel("Effort")
+                MultibotOptions.effortChoices.forEach { choice ->
+                    KitMenuRow(
+                        label = choice.label,
+                        trailingText = if (options.effort == choice.value) "✓" else null,
+                        onClick = { onSelect(options.copy(effort = choice.value)) },
+                    )
+                }
+            }
+            if (caps.permission) {
+                KitSectionLabel("Permission")
+                MultibotOptions.permissionChoices.forEach { choice ->
+                    KitMenuRow(
+                        label = choice.label,
+                        trailingText = if (options.permission == choice.value) "✓" else null,
+                        onClick = { onSelect(options.copy(permission = choice.value)) },
+                    )
+                }
+            }
+        }
+        KitSecondaryButton("Done", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -6114,7 +6253,7 @@ internal fun ChatMentionPicker(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(chat.name, style = Kit.Body, color = Kit.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Text("Bot", style = Kit.Hint, color = Kit.TextMuted)
+                Text(chat.hostLabel.ifEmpty { "Bot" }, style = Kit.Hint, color = Kit.TextMuted)
             }
         }
     }

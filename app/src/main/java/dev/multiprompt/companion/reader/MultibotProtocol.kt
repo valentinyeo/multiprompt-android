@@ -30,6 +30,11 @@ object MultibotProtocol {
         data class InterruptSession(val sessionId: String, val agent: String) : Request
         data class SpawnSession(val agent: String, val cwd: String, val title: String? = null, val initialPrompt: String? = null,
             val options: MultibotSessionOptions? = null) : Request
+        data class ListCommands(val agent: String, val cwd: String? = null) : Request
+        data object ListHarnesses : Request
+        data class SwitchHarness(val session: MultibotSessionSummary, val target: MultibotHarnessChoice,
+            val context: MultibotHandoverContext) : Request
+        data class SendCrossSession(val fromSessionId: String, val targetSessionId: String, val text: String) : Request
     }
 
     sealed interface Event {
@@ -47,6 +52,9 @@ object MultibotProtocol {
         data class PromptStatus(val sessionId: String, val messageId: String, val status: String, val detail: String) : Event
         data class SessionInterrupted(val sessionId: String, val ok: Boolean, val detail: String) : Event
         data class SessionSpawned(val session: MultibotSessionSummary) : Event
+        data class Commands(val agent: String, val cwd: String?, val items: List<MultibotSlashCommand>) : Event
+        data class Harnesses(val choices: List<MultibotHarnessChoice>) : Event
+        data class HarnessSwitched(val previous: MultibotSessionSummary, val session: MultibotSessionSummary) : Event
         data class Error(val code: String, val message: String) : Event
         data class Unknown(val event: String) : Event
     }
@@ -98,6 +106,18 @@ object MultibotProtocol {
                 json.put("agent", request.agent).put("cwd", request.cwd).put("title", request.title).put("initial_prompt", request.initialPrompt)
                 json.attachOptions("options", request.options)
             }
+            is Request.ListCommands -> { op("list_commands"); json.put("agent", request.agent).put("cwd", request.cwd) }
+            Request.ListHarnesses -> op("list_harnesses")
+            is Request.SwitchHarness -> {
+                op("switch_harness")
+                json.put("session", request.session.wire())
+                    .put("target", request.target.wire())
+                    .put("context", request.context.wire())
+            }
+            is Request.SendCrossSession -> {
+                op("send_cross_session")
+                json.put("from_session_id", request.fromSessionId).put("target_session_id", request.targetSessionId).put("text", request.text)
+            }
         }
         return json.toString() + "\n"
     }
@@ -118,10 +138,22 @@ object MultibotProtocol {
             "prompt_status" -> Event.PromptStatus(json.getString("session_id"), json.optString("message_id"), json.getString("status"), json.optString("detail"))
             "session_interrupted" -> Event.SessionInterrupted(json.getString("session_id"), json.optBoolean("ok"), json.optString("detail"))
             "session_spawned" -> Event.SessionSpawned(summary(json.getJSONObject("session")))
+            "commands" -> Event.Commands(json.getString("agent"), json.string("cwd"), json.objects("items", ::slashCommand))
+            "harnesses" -> Event.Harnesses(json.objects("choices", ::harnessChoice))
+            "harness_switched" -> Event.HarnessSwitched(summary(json.getJSONObject("previous")), summary(json.getJSONObject("session")))
             "error" -> Event.Error(json.getString("code"), json.getString("message"))
             else -> Event.Unknown(event)
         }
     }
+
+    private fun slashCommand(j: JSONObject) = MultibotSlashCommand(
+        name = j.getString("name"), description = j.optString("description"), trigger = j.optString("trigger", "/"),
+        source = j.optString("source"), opensInTerminal = j.optBoolean("opens_in_terminal"),
+    )
+
+    private fun harnessChoice(j: JSONObject) = MultibotHarnessChoice(
+        agent = j.getString("agent"), model = j.string("model"), label = j.getString("label"),
+    )
 
     private fun summary(j: JSONObject) = MultibotSessionSummary(
         id = j.getString("id"), agent = j.getString("agent"), title = j.getString("title"), cwd = j.string("cwd"),
@@ -153,6 +185,28 @@ object MultibotProtocol {
     }
 
     private fun todo(j: JSONObject) = MultibotTodoItem(j.getString("content"), j.optString("status", "pending"))
+
+    private fun MultibotSessionSummary.wire(): JSONObject = JSONObject()
+        .put("id", id).put("agent", agent).put("title", title).put("cwd", cwd ?: JSONObject.NULL)
+        .put("source_path", sourcePath).put("updated_at_ms", updatedAtMs).put("working", working)
+        .put("todos_done", todosDone).put("todos_total", todosTotal)
+        .put("needs_attention", needsAttention).put("archived", archived).put("archive_kill_process", archiveKillProcess)
+        .putOpt("cwd_exists", cwdExists).putOpt("shell_attached", shellAttached)
+        .putOpt("last_assistant_id", lastAssistantId).putOpt("last_assistant_preview", lastAssistantPreview)
+        .putOpt("last_assistant_ms", lastAssistantMs).putOpt("model", model).putOpt("effort", effort)
+        .putOpt("context_tokens", contextTokens).putOpt("context_limit", contextLimit).putOpt("workspace", workspace)
+        .put("subworkers", JSONArray().apply { subworkers.forEach { put(it.wire()) } })
+
+    private fun MultibotSubworker.wire(): JSONObject = JSONObject()
+        .put("pid", pid).put("label", label)
+        .putOpt("ticket", ticket).putOpt("cwd", cwd).putOpt("runtime", runtime).putOpt("model", model).putOpt("started_at_ms", startedAtMs)
+
+    private fun MultibotHarnessChoice.wire(): JSONObject = JSONObject()
+        .put("agent", agent).put("model", model ?: JSONObject.NULL).put("label", label)
+
+    private fun MultibotHandoverContext.wire(): JSONObject = JSONObject().put("turns", JSONArray().apply {
+        turns.forEach { turn -> put(JSONObject().put("role", turn.role).put("text", turn.text)) }
+    })
     private fun JSONObject.attachOptions(key: String, options: MultibotSessionOptions?) {
         val serialized = options?.takeUnless { it.isEmpty } ?: return
         val payload = JSONObject()
@@ -191,6 +245,44 @@ data class MultibotSessionOptions(val model: String? = null, val effort: String?
     val isEmpty: Boolean get() = model == null && effort == null && permission == null
 }
 
+data class MultibotSlashCommand(
+    val name: String,
+    val description: String = "",
+    val trigger: String = "/",
+    val source: String = "",
+    val opensInTerminal: Boolean = false,
+)
+
+data class MultibotHarnessChoice(val agent: String, val model: String? = null, val label: String)
+
+data class MultibotHandoverTurn(val role: String, val text: String)
+
+data class MultibotHandoverContext(val turns: List<MultibotHandoverTurn>) {
+    companion object {
+        const val MAX_TURNS = 24
+        const val MAX_TURN_CHARS = 4_000
+        const val MAX_TOTAL_CHARS = 16_000
+
+        fun fromMessages(messages: List<MultibotMessage>): MultibotHandoverContext {
+            var remaining = MAX_TOTAL_CHARS
+            var seen = 0
+            val turns = ArrayDeque<MultibotHandoverTurn>()
+            for (message in messages.asReversed()) {
+                if (seen >= MAX_TURNS || remaining == 0) break
+                if (message.role != "user" && message.role != "assistant") continue
+                seen++
+                val full = message.text.ifBlank {
+                    message.blocks.filterIsInstance<MultibotMessageBlock.Text>().joinToString("\n") { it.text }
+                }
+                val text = full.take(remaining.coerceAtMost(MAX_TURN_CHARS))
+                remaining -= text.length
+                if (text.isNotEmpty()) turns.addFirst(MultibotHandoverTurn(message.role, text))
+            }
+            return MultibotHandoverContext(turns.toList())
+        }
+    }
+}
+
 data class MultibotSubworker(val pid: Long, val label: String, val ticket: String?, val cwd: String?, val runtime: String?, val model: String?, val startedAtMs: Long?)
 data class MultibotMessage(val id: String, val role: String, val text: String, val timestampMs: Long? = null,
     val blocks: List<MultibotMessageBlock> = emptyList(), val todos: List<MultibotTodoItem> = emptyList(),
@@ -208,6 +300,18 @@ data class MultibotPromptOption(val label: String, val description: String)
 data class MultibotQueuedPrompt(val queueId: String, val text: String)
 data class MultibotDiffBlock(val path: String?, val added: Int, val removed: Int, val lines: List<String>, val truncatedLines: Int)
 data class MultibotTodoItem(val content: String, val status: String)
+
+fun TmuxSession.toMultibotSummary(): MultibotSessionSummary = MultibotSessionSummary(
+    id = multibotSessionId,
+    agent = multibotAgent,
+    title = title,
+    cwd = workingDirectory.takeIf { it.isNotBlank() },
+    sourcePath = multibotSourcePath,
+    updatedAtMs = lastActivityEpochSeconds * 1000,
+    working = multibotWorking,
+    needsAttention = multibotNeedsAttention,
+    archived = multibotArchived,
+)
 
 class LineAccumulator(private val maxLineBytes: Int = 8 * 1024 * 1024) {
     private val pending = ByteArrayOutputStream()

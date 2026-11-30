@@ -123,7 +123,7 @@ class MultibotConnection internal constructor(
             is MultibotProtocol.Event.HistoryAppend -> deliver(event.sessionId, event)
             is MultibotProtocol.Event.PromptStatus -> deliver(event.sessionId, event)
             is MultibotProtocol.Event.SessionUpdated, is MultibotProtocol.Event.SessionArchived, is MultibotProtocol.Event.Sessions,
-            is MultibotProtocol.Event.SessionSpawned -> _directory.emit(event)
+            is MultibotProtocol.Event.SessionSpawned, is MultibotProtocol.Event.HarnessSwitched -> _directory.emit(event)
             else -> Unit
         }
     }
@@ -232,6 +232,27 @@ class MultibotConnection internal constructor(
             beforeOffset = beforeOffset, maxBytes = maxBytes, knownProbe = knownProbe)) {
             it is MultibotProtocol.Event.History && it.sessionId == session.multibotSessionId
         } as MultibotProtocol.Event.History
+    }
+
+    suspend fun listCommands(agent: String, cwd: String?): List<MultibotSlashCommand> =
+        (request(MultibotProtocol.Request.ListCommands(agent, cwd)) { it is MultibotProtocol.Event.Commands } as MultibotProtocol.Event.Commands).items
+
+    suspend fun listHarnesses(): List<MultibotHarnessChoice> =
+        (request(MultibotProtocol.Request.ListHarnesses) { it is MultibotProtocol.Event.Harnesses } as MultibotProtocol.Event.Harnesses).choices
+
+    suspend fun switchHarness(
+        session: MultibotSessionSummary,
+        target: MultibotHarnessChoice,
+        context: MultibotHandoverContext,
+    ): MultibotProtocol.Event.HarnessSwitched = request(MultibotProtocol.Request.SwitchHarness(session, target, context)) {
+        it is MultibotProtocol.Event.HarnessSwitched && it.previous.id == session.id
+    } as MultibotProtocol.Event.HarnessSwitched
+
+    suspend fun sendCrossSession(fromSessionId: String, targetSessionId: String, text: String): MultibotProtocol.Event.SendAccepted {
+        require(text.isNotBlank()) { "Message is empty or invalid" }
+        return request(MultibotProtocol.Request.SendCrossSession(fromSessionId, targetSessionId, text)) {
+            it is MultibotProtocol.Event.SendAccepted && it.sessionId == targetSessionId
+        } as MultibotProtocol.Event.SendAccepted
     }
 
     suspend fun disconnect() {

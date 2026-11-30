@@ -44,6 +44,19 @@ def requests():
     return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
 
 
+def seed_commands():
+    commands = HOME / '.claude/commands'
+    commands.mkdir(parents=True, exist_ok=True)
+    (commands / 'android-wave.md').write_text(
+        '---\ndescription: Wave three android command\n---\nSay the Wave three greeting.\n'
+    )
+    skill = HOME / '.codex/skills/android-wave'
+    skill.mkdir(parents=True, exist_ok=True)
+    (skill / 'SKILL.md').write_text(
+        '---\nname: android-wave\ndescription: Wave three android skill\n---\nCodex skill body.\n'
+    )
+
+
 def seed():
     (ROOT / 'history').mkdir(parents=True, exist_ok=True)
     (ROOT / 'bin').mkdir(parents=True, exist_ok=True)
@@ -84,7 +97,8 @@ def write_archive(session_id, source_path):
 def proof():
     log = requests()
     forbidden = set(request['op'] for request in log) - {'hello', 'list_sessions', 'watch_directory', 'unwatch_directory', 'watch_session', 'unwatch_session', 'read_history',
-                                                         'send_prompt', 'cancel_queued_prompt', 'interrupt_session', 'spawn_session'}
+                                                         'send_prompt', 'cancel_queued_prompt', 'interrupt_session', 'spawn_session',
+                                                         'list_commands', 'list_harnesses', 'switch_harness', 'send_cross_session'}
     assert not forbidden, forbidden
     assert any(r['op'] == 'read_history' and r.get('before_offset', 0) > 0 for r in log), log
     for agent in ['antigravity', 'claude']:
@@ -107,18 +121,46 @@ def proof():
     assert spawn, log
     assert any('multibot fixture 216' in r['cwd'] for r in spawn), spawn
     assert any(r['agent'] == 'antigravity' for r in spawn), spawn
+
+    list_commands = [r for r in log if r['op'] == 'list_commands']
+    assert any(r.get('agent') == 'claude' for r in list_commands), list_commands
+    assert any(r.get('agent') == 'codex' for r in list_commands), list_commands
+    assert any(r['op'] == 'list_harnesses' for r in log), log
+    optioned = [r for r in log if r['op'] == 'send_prompt' and r.get('text') == 'OPTIONS_ANDROID_217']
+    assert optioned, log
+    assert all(r.get('options', {}).get('effort') == 'high' for r in optioned), optioned
+    assert all(r.get('options', {}).get('permission') == 'ask' for r in optioned), optioned
+    assert not any(r['op'] == 'send_prompt' and r['text'].strip() == '/memory' for r in log), log
+    quoted = [r for r in log if r['op'] == 'send_prompt' and r['text'].lstrip().startswith('> @multibot fixture')]
+    assert quoted, log
+    crosses = [r for r in log if r['op'] == 'send_cross_session']
+    assert len(crosses) == 1, crosses
+    assert 'MENTION_ANDROID_217' in crosses[0]['text'], crosses
+    assert not crosses[0]['text'].lstrip().startswith('>'), crosses
+    assert crosses[0]['from_session_id'] == 'android-claude', crosses
+    assert crosses[0]['target_session_id'] not in ('android-claude', ''), crosses
+    switches = [r for r in log if r['op'] == 'switch_harness']
+    assert len(switches) == 1, switches
+    assert switches[0]['session']['id'] == 'android-codex', switches
+    assert switches[0]['target']['agent'] == 'antigravity', switches
+    assert len(switches[0]['context']['turns']) <= 24, switches
+    assert switches[0]['target']['label'], switches
     print(json.dumps({
         'result': 'MULTIBOT_READER_PROVEN',
         'operations': sorted(set(r['op'] for r in log)),
         'older_offsets': [r['before_offset'] for r in log if r['op'] == 'read_history'],
         'send_texts': [r['text'] for r in accepted],
         'spawn_cwd': [r['cwd'] for r in spawn],
+        'cross_session_texts': [r['text'] for r in crosses],
+        'switch_target': [r['target']['agent'] for r in switches],
+        'optioned_sends': len(optioned),
         'agents': AGENTS,
     }, indent=2))
 
 
 if sys.argv[1] == 'seed':
     seed()
+    seed_commands()
 elif sys.argv[1] == 'append':
     append(sys.argv[2], sys.argv[3], sys.argv[4])
 elif sys.argv[1] == 'archive':

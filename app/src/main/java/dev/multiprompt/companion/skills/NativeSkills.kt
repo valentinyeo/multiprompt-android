@@ -2,9 +2,9 @@ package dev.multiprompt.companion.skills
 
 import org.json.JSONArray
 
-data class NativeSkill(val name: String, val description: String)
+data class NativeSkill(val name: String, val description: String, val trigger: String = "/", val source: String = "", val opensInTerminal: Boolean = false)
 
-data class SlashToken(val start: Int, val end: Int, val text: String)
+data class SlashToken(val start: Int, val end: Int, val text: String, val trigger: Char = '/')
 
 data class SkillSpan(val start: Int, val end: Int, val name: String)
 
@@ -12,6 +12,8 @@ data class SkillInsertion(val text: String, val cursor: Int)
 
 object NativeSkills {
     private val NAME = Regex("[A-Za-z0-9][A-Za-z0-9_./:-]*")
+
+    private fun triggerChar(raw: String): Char = raw.firstOrNull() ?: '/'
 
     fun parse(json: String): List<NativeSkill> {
         val rows = JSONArray(json)
@@ -29,27 +31,33 @@ object NativeSkills {
         if (cursor !in 1..text.length) return null
         var start = cursor
         while (start > 0 && !wordBreak(text[start - 1])) start--
-        if (start == cursor || text[start] != '/') return null
+        if (start == cursor) return null
+        val trigger = text[start]
+        if (trigger != '/' && trigger != '$') return null
         var end = start + 1
         while (end < text.length && !wordBreak(text[end])) end++
         if (pathWord(text.substring(start + 1, end))) return null
-        return SlashToken(start, cursor, text.substring(start + 1, cursor))
+        return SlashToken(start, cursor, text.substring(start + 1, cursor), trigger)
     }
 
     fun query(text: String, cursor: Int): String? = token(text, cursor)?.text
 
     fun spans(text: String, skills: List<NativeSkill>): List<SkillSpan> {
-        if (text.isEmpty() || skills.isEmpty() || '/' !in text) return emptyList()
-        val names = skills.map { it.name }.filter { it.isNotEmpty() && !pathWord(it) }.distinct().sortedByDescending { it.length }
+        if (text.isEmpty() || skills.isEmpty() || ('/' !in text && '$' !in text)) return emptyList()
+        val names = skills.map { triggerChar(it.trigger) to it.name }
+            .filter { (_, name) -> name.isNotEmpty() && !pathWord(name) }
+            .distinct().sortedByDescending { it.second.length }
         if (names.isEmpty()) return emptyList()
         val found = ArrayList<SkillSpan>()
         var index = 0
         while (index < text.length) {
-            if (text[index] == '/' && (index == 0 || wordBreak(text[index - 1]))) {
-                val name = names.firstOrNull { candidate ->
-                    val end = index + 1 + candidate.length
-                    end <= text.length && text.startsWith(candidate, index + 1) && (end == text.length || wordBreak(text[end]))
-                }
+            val trigger = text[index]
+            if ((trigger == '/' || trigger == '$') && (index == 0 || wordBreak(text[index - 1]))) {
+                val name = names.firstOrNull { (skillTrigger, candidate) ->
+                    skillTrigger == trigger &&
+                        index + 1 + candidate.length <= text.length && text.startsWith(candidate, index + 1) &&
+                        (index + 1 + candidate.length == text.length || wordBreak(text[index + 1 + candidate.length]))
+                }?.second
                 if (name != null) {
                     val end = index + 1 + name.length
                     found.add(SkillSpan(index, end, name))
@@ -62,8 +70,9 @@ object NativeSkills {
         return found
     }
 
-    fun matches(skills: List<NativeSkill>, query: String): List<NativeSkill> = skills.filter {
-        it.name.contains(query, ignoreCase = true) || it.description.contains(query, ignoreCase = true)
+    fun matches(skills: List<NativeSkill>, query: String, trigger: Char = '/'): List<NativeSkill> = skills.filter {
+        triggerChar(it.trigger) == trigger &&
+            (it.name.contains(query, ignoreCase = true) || it.description.contains(query, ignoreCase = true))
     }
 
     fun catalogue(skills: List<NativeSkill>): List<NativeSkill> =
@@ -173,13 +182,16 @@ object NativeSkills {
         NativeSkill("workflows", "Browse running and completed workflows"),
     )
 
-    fun menu(skills: List<NativeSkill>, query: String): List<NativeSkill> {
+    fun menu(skills: List<NativeSkill>, query: String, trigger: Char = '/', includeBuiltin: Boolean = true): List<NativeSkill> {
         val seen = mutableSetOf<String>()
         val rows = ArrayList<Pair<NativeSkill, Boolean>>(claudeCommands.size + skills.size)
-        for (command in claudeCommands) {
-            if (seen.add(command.name.lowercase())) rows.add(command to true)
+        if (trigger == '/' && includeBuiltin) {
+            for (command in claudeCommands) {
+                if (seen.add(command.name.lowercase())) rows.add(command to true)
+            }
         }
         for (skill in skills) {
+            if (triggerChar(skill.trigger) != trigger) continue
             if (pathWord(skill.name)) continue
             if (seen.add(skill.name.lowercase())) rows.add(skill to false)
         }
@@ -229,21 +241,38 @@ object NativeSkills {
 
     fun open(text: String): String = if (text.startsWith('/')) text else "/ $text"
 
-    fun insert(text: String, name: String): String {
+    fun insert(text: String, skill: NativeSkill): String {
         val end = text.indexOfFirst(Char::isWhitespace).takeIf { it >= 0 } ?: text.length
         val rest = text.substring(end).trimStart()
-        return "/$name $rest"
+        return "${skill.trigger}${skill.name} $rest"
     }
 
-    fun insert(text: String, name: String, cursor: Int): SkillInsertion {
+    fun insert(text: String, name: String): String = insert(text, NativeSkill(name, ""))
+
+    fun insert(text: String, skill: NativeSkill, cursor: Int): SkillInsertion =
+        insert(text, skill.name, triggerChar(skill.trigger), cursor)
+
+    fun insert(text: String, name: String, cursor: Int): SkillInsertion = insert(text, name, '/', cursor)
+
+    fun insert(text: String, name: String, trigger: Char, cursor: Int): SkillInsertion {
         val slash = token(text, cursor) ?: return SkillInsertion(text, cursor.coerceIn(0, text.length))
         var wordEnd = slash.start
         while (wordEnd < text.length && !wordBreak(text[wordEnd])) wordEnd++
         val rest = text.substring(wordEnd).trimStart()
         val prefix = text.substring(0, slash.start)
-        val head = "/$name"
+        val head = "$trigger$name"
         val value = if (rest.isEmpty()) "$prefix$head " else "$prefix$head $rest"
         return SkillInsertion(value, prefix.length + head.length + 1)
+    }
+
+    fun terminalCommand(text: String, skills: List<NativeSkill>): NativeSkill? {
+        val trimmed = text.trimStart()
+        if (trimmed.isEmpty()) return null
+        val trigger = trimmed[0]
+        if (trigger != '/' && trigger != '$') return null
+        val end = trimmed.indexOfFirst(Char::isWhitespace).takeIf { it >= 0 } ?: trimmed.length
+        val name = trimmed.substring(1, end)
+        return skills.firstOrNull { triggerChar(it.trigger) == trigger && it.name == name && it.opensInTerminal }
     }
 
     private fun pathWord(word: String) = word.any { it == '/' || it == '\\' }

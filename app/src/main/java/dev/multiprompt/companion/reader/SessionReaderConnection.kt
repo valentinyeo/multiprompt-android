@@ -6,6 +6,7 @@ import dev.multiprompt.companion.model.HostProfile
 import dev.multiprompt.companion.model.AgentKind
 import dev.multiprompt.companion.skills.NativeSkill
 import dev.multiprompt.companion.skills.SkillsLoader
+import dev.multiprompt.companion.ssh.FileUpload
 import dev.multiprompt.companion.ssh.SshRepository
 import dev.multiprompt.companion.ssh.TmuxAction
 import dev.multiprompt.companion.ssh.TmuxText
@@ -69,6 +70,7 @@ data class ReaderState(
     val aiRestartRequestedAtMillis: Long = 0,
     val pendingModelFamily: String? = null,
     val modelSwitchFailure: String? = null,
+    val multibotOptions: MultibotSessionOptions = MultibotSessionOptions(),
 )
 
 internal fun transcriptAfterUpdate(
@@ -149,7 +151,7 @@ class SessionReaderConnection(
     private val messageGate: MessageGate? = null,
     private val hostSessionId: String = "",
     private val multibotConnection: MultibotConnection? = null,
-    private val multibotSession: dev.multiprompt.companion.model.TmuxSession? = null,
+    multibotSession: dev.multiprompt.companion.model.TmuxSession? = null,
 ) : AutoCloseable {
     private sealed interface Request {
         data class Prompt(val record: QueuedMessages.SentPrompt) : Request
@@ -176,8 +178,13 @@ class SessionReaderConnection(
     private val piModelsRunning = AtomicBoolean(false)
     private val _piModels = MutableStateFlow(PiModelList())
     val piModels: StateFlow<PiModelList> = _piModels.asStateFlow()
+    private val harnessesRunning = AtomicBoolean(false)
+    private val _harnesses = MutableStateFlow<List<MultibotHarnessChoice>>(emptyList())
+    val harnesses: StateFlow<List<MultibotHarnessChoice>> = _harnesses.asStateFlow()
 
     val multibot: Boolean get() = host.backend == dev.multiprompt.companion.model.HostBackend.MULTIBOT
+    var multibotSession: dev.multiprompt.companion.model.TmuxSession? = multibotSession
+        private set
     private var multibotHistory: MultibotHistoryReader? = null
 
     private fun rejectMutation(): Boolean {
@@ -340,6 +347,53 @@ class SessionReaderConnection(
         loadPiModels { repository.piModels(host) }
     }
 
+    fun loadHarnesses() {
+        val connection = multibotConnection ?: return
+        if (!multibot || agent == AgentKind.OTHER || !harnessesRunning.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                _harnesses.value = connection.listHarnesses()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+            } finally {
+                harnessesRunning.set(false)
+            }
+        }
+    }
+
+    fun loadMultibotCommands() {
+        loadMultibotCommands { connection ->
+            connection.listCommands(
+                requireNotNull(multibotSession?.multibotAgent) { "Chat has no Multibot agent" },
+                multibotSession?.workingDirectory?.takeIf(String::isNotBlank),
+            )
+        }
+    }
+
+    internal fun loadMultibotCommands(retryDelayMillis: Long = SkillsLoader.RETRY_DELAY_MILLIS, fetch: suspend (MultibotConnection) -> List<MultibotSlashCommand>) {
+        val connection = multibotConnection ?: return
+        if (!multibot || agent == AgentKind.OTHER || !skillsRunning.compareAndSet(false, true)) return
+        _state.update { it.copy(skillsLoading = true, skillsError = null) }
+        scope.launch {
+            val outcome = try {
+                SkillsLoader.load(retryDelayMillis) {
+                    fetch(connection).map { item ->
+                        NativeSkill(item.name, item.description, item.trigger, item.source, item.opensInTerminal)
+                    }
+                }
+            } finally {
+                skillsRunning.set(false)
+            }
+            when (outcome) {
+                is SkillsLoader.Outcome.Loaded ->
+                    _state.update { it.copy(nativeSkills = outcome.skills, skillsLoading = false) }
+                is SkillsLoader.Outcome.Failed ->
+                    _state.update { it.copy(skillsLoading = false, skillsError = outcome.message) }
+            }
+        }
+    }
+
     internal fun loadPiModels(fetch: suspend () -> List<PiModel>) {
         if (multibot || agent != AgentKind.PI || !piModelsRunning.compareAndSet(false, true)) return
         _piModels.update { it.copy(loading = true, error = null) }
@@ -404,9 +458,10 @@ class SessionReaderConnection(
         val session = multibotSession ?: return PromptAdmission.Rejected(MultibotProtocol.READ_ONLY)
         if (text.isBlank() || '\u0000' in text) return PromptAdmission.Rejected("Message is empty or invalid")
         val clientRequestId = java.util.UUID.randomUUID().toString()
+        val options = _state.value.multibotOptions.takeUnless { it.isEmpty }
         _state.update { it.copy(sending = true, actionError = null) }
         return try {
-            val accepted = connection.sendPrompt(session, text, clientRequestId)
+            val accepted = connection.sendPrompt(session, text, clientRequestId, options)
             accepted.queueId?.let { queueId ->
                 val reader = multibotHistory ?: (chatHistory(agent, session.workingDirectory) as MultibotHistoryReader)
                 reader.recordQueued(queueId, text)
@@ -550,6 +605,24 @@ class SessionReaderConnection(
         }
         if (rejectMutation()) return
         requests.trySend(Request.Action(TmuxAction.INTERRUPT))
+    }
+
+    fun setMultibotOptions(options: MultibotSessionOptions) {
+        if (!multibotWritable) return
+        _state.update { it.copy(multibotOptions = options) }
+    }
+
+    fun carryMultibotOptions(targetAgent: String) {
+        val (carried, dropped) = MultibotOptions.carryOptionsTo(targetAgent, _state.value.multibotOptions)
+        _state.update { it.copy(multibotOptions = carried) }
+    }
+
+    fun resubscribeMultibot(session: dev.multiprompt.companion.model.TmuxSession) {
+        require(session.isMultibot)
+        multibotSession = session
+        multibotHistory?.close()
+        multibotHistory = null
+        chatHistory(agent, session.workingDirectory)
     }
 
     private fun interruptMultibot() {
@@ -905,8 +978,14 @@ class SessionReaderConnection(
     private suspend fun <T> withServerLink(block: suspend (SshClient) -> T): T =
         repository.withServerLink(host, block = block)
 
-    suspend fun sendFile(file: DeviceFile): String = withFreshClient { client ->
-        repository.uploadFile(client, tmuxSessionName, file)
+    suspend fun sendFile(file: DeviceFile): String {
+        val uploadsRoot = if (multibot) FileUpload.MULTIBOT_ROOT else FileUpload.LEGACY_ROOT
+        val client = withTimeout(CONNECT_TIMEOUT_MS) { repository.connect(host) }
+        return try {
+            repository.uploadFile(client, tmuxSessionName, file, uploadsRoot)
+        } finally {
+            runCatching { client.disconnect() }
+        }
     }
 
     private suspend fun <T> withFreshClient(block: suspend (SshClient) -> T): T {

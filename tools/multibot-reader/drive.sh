@@ -1,6 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+fill_special() {
+    local label="$1" value="$2" index character
+    tap_node field "$label" || return
+    select_node focused-field "$label" >/dev/null || return
+    clear_field "$label" focus-proven || return
+    for ((index=0; index<${#value}; index++)); do
+        character=${value:index:1}
+        if [[ "$character" == ' ' ]]; then
+            adb shell input text '%s'
+        elif [[ "$character" == '>' || "$character" == '$' ]]; then
+            adb shell input text "\\${character}"
+        else
+            adb shell input text "$character"
+        fi
+    done
+    dump_ui
+    python3 "$scripts/ui.py" "$EVIDENCE/current.xml" field-value "$label" "$value"
+    adb shell input keyevent KEYCODE_BACK
+}
+
 tap_desc 'Session list actions'
 tap_text Settings
 tap_text Hosts
@@ -92,6 +112,68 @@ tap_text Antigravity
 wait_for_text 'multibot fixture 216'
 shot multibot-spawned
 python3 "$scripts/mpa" proof --name multibot-spawned --require-text 'multibot fixture 216'
+tap_desc Back
+wait_for_text Inbox
+tap_text 'Android claude'
+wait_for_text NEWEST_ANDROID_215_claude
+fill 'Message Android claude' '/'
+wait_for_text 'android-wave'
+tap_text '/android-wave'
+dump_ui
+python3 "$scripts/ui.py" "$EVIDENCE/current.xml" field-value 'Message Android claude' '/android-wave '
+shot multibot-command
+clear_field 'Message Android claude'
+fill 'Message Android claude' '/memory'
+tap_desc 'Send prompt'
+wait_for_text 'open the terminal to run it'
+shot multibot-terminal-command
+clear_field 'Message Android claude'
+tap_desc 'Session actions'
+tap_text 'Model & options'
+wait_for_text 'Model & options'
+tap_text 'High'
+if ! select_node text Ask >/dev/null 2>&1; then
+    adb shell input swipe 540 1400 540 400 300
+    wait_for_text 'Ask'
+fi
+tap_text 'Ask'
+tap_text 'Done'
+fill 'Message Android claude' 'OPTIONS_ANDROID_217'
+tap_desc 'Send prompt'
+wait_for_text CLAUDE_STUB_OPTIONS_217
+shot multibot-options
+python3 "$scripts/mpa" proof --name multibot-options --require-text OPTIONS_ANDROID_217 --require-text CLAUDE_STUB_OPTIONS_217
+fill_special 'Message Android claude' '> @multibot fixture 216 ignore this'
+tap_desc 'Send prompt'
+wait_for_text CLAUDE_STUB_QUOTED_217
+shot multibot-mention-quoted
+fill_special 'Message Android claude' 'Please update MENTION_ANDROID_217 @multibot fixture 216'
+tap_desc 'Send prompt'
+wait_for_text CLAUDE_STUB_MENTION_217
+shot multibot-mention
+tap_desc Back
+wait_for_text Inbox
+tap_text 'Android codex'
+wait_for_text NEWEST_ANDROID_215_codex
+fill_special 'Message Android codex' '$'
+wait_for_text 'android-wave'
+tap_text '$android-wave'
+dump_ui
+python3 "$scripts/ui.py" "$EVIDENCE/current.xml" field-value 'Message Android codex' '$android-wave '
+shot multibot-skill
+clear_field 'Message Android codex'
+tap_desc 'Session actions'
+if ! select_node text 'Switch AI' >/dev/null 2>&1; then
+    adb shell input swipe 540 1400 540 400 300
+    wait_for_text 'Switch AI'
+fi
+tap_text 'Switch AI'
+wait_for_text Antigravity
+tap_text Antigravity
+wait_for_text 'Switched to Antigravity'
+wait_for_text NEWEST_ANDROID_215_codex
+shot multibot-switch
+
 sudo cat /home/verifyssh/.multibot/android-requests.jsonl > "$EVIDENCE/multibot-requests.jsonl"
 sudo -u verifyssh python3 /home/verifyssh/.multibot/fixture.py proof > "$EVIDENCE/multibot-host-proof.json"
 printf 'MULTIBOT_READER_PROVEN\n' | tee "$EVIDENCE/multibot-result.txt"

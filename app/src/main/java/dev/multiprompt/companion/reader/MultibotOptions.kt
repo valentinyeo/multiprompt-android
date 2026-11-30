@@ -1,0 +1,100 @@
+package dev.multiprompt.companion.reader
+
+object MultibotOptions {
+    const val DEFAULT_PERMISSION_LABEL = "Default"
+
+    data class Capabilities(val model: Boolean, val effort: Boolean, val maxEffort: Boolean, val permission: Boolean)
+
+    data class ModelChoice(val label: String, val id: String)
+
+    data class Choice<T>(val label: String, val value: T?)
+    private val FULL = Capabilities(model = true, effort = true, maxEffort = true, permission = true)
+
+    fun capabilities(agent: String): Capabilities = when (agent) {
+        "claude", "codex", "antigravity", "pi" -> FULL
+        "cursor" -> Capabilities(model = false, effort = false, maxEffort = false, permission = true)
+        "shell" -> Capabilities(model = false, effort = false, maxEffort = false, permission = false)
+        else -> Capabilities(model = false, effort = false, maxEffort = false, permission = false)
+    }
+
+    fun carryOptionsTo(targetAgent: String, current: MultibotSessionOptions): Pair<MultibotSessionOptions, List<String>> {
+        val caps = capabilities(targetAgent)
+        var carried = current
+        val dropped = mutableListOf<String>()
+        if (!caps.model) carried = carried.copy(model = null)
+        if (!caps.effort || (!caps.maxEffort && carried.effort == "max")) {
+            if (carried.effort != null) dropped.add("Effort")
+            carried = carried.copy(effort = null)
+        }
+        if (!caps.permission) {
+            if (carried.permission != null && carried.permission != "full_access") dropped.add("Permission")
+            carried = carried.copy(permission = null)
+        }
+        return carried to dropped
+    }
+
+    fun modelChoices(agent: String, harnesses: List<MultibotHarnessChoice> = emptyList()): List<ModelChoice> = when (agent) {
+        "claude" -> listOf(
+            ModelChoice("Opus", "opus"),
+            ModelChoice("Sonnet", "sonnet"),
+        )
+        "codex" -> listOf(
+            ModelChoice("GPT-6.1 Sol", "gpt-6.1-sol"),
+            ModelChoice("GPT-5.4", "gpt-5.4"),
+            ModelChoice("Codex", "gpt-5.3-codex"),
+        )
+        "antigravity" -> listOf(
+            ModelChoice("Gemini 4 Neon", "gemini-4-neon"),
+            ModelChoice("Gemini 4 Carbon", "gemini-4-carbon"),
+            ModelChoice("Gemini 4 Argon", "gemini-4-argon"),
+            ModelChoice("Gemini 4 Hydrogen", "gemini-4-hydrogen"),
+            ModelChoice("Gemini 3.8 Flash", "gemini-3.8-flash"),
+            ModelChoice("Opus 5.5", "claude-opus-5-5"),
+            ModelChoice("Sonnet 5.5", "claude-sonnet-5-5"),
+            ModelChoice("Orchestrator", "gemini-pro-orchestrator-neon"),
+            ModelChoice("GPT-OSS 120B", "gpt-oss-120b-medium"),
+        )
+        "pi" -> harnesses
+            .filter { it.agent == "pi" && it.model != null }
+            .map { ModelChoice(it.label, requireNotNull(it.model)) }
+            .distinctBy { it.id }
+        else -> emptyList()
+    }
+
+    val effortChoices: List<Choice<String>> = listOf(
+        Choice("Low", "low"),
+        Choice("Medium", "medium"),
+        Choice("High", "high"),
+        Choice("Max", "max"),
+    )
+
+    val permissionChoices: List<Choice<String>> = listOf(
+        Choice(DEFAULT_PERMISSION_LABEL, null),
+        Choice("Ask", "ask"),
+        Choice("Auto", "auto"),
+        Choice("Full access", "full_access"),
+    )
+
+    val defaultHarnesses = listOf(
+        MultibotHarnessChoice("claude", null, "Claude"),
+        MultibotHarnessChoice("codex", null, "Codex"),
+        MultibotHarnessChoice("antigravity", null, "Antigravity"),
+        MultibotHarnessChoice("pi", null, "Pi"),
+        MultibotHarnessChoice("cursor", null, "Cursor"),
+    )
+
+    fun effortLabel(options: MultibotSessionOptions, session: MultibotSessionSummary? = null): String =
+        options.effort ?: session?.effort ?: "Medium"
+
+    fun modelLabel(agent: String, options: MultibotSessionOptions, session: MultibotSessionSummary? = null, harnesses: List<MultibotHarnessChoice> = emptyList()): String {
+        options.model?.let { return modelLabel(agent, it, harnesses) }
+        session?.model?.let { return it }
+        return "System default"
+    }
+
+    private fun modelLabel(agent: String, id: String, harnesses: List<MultibotHarnessChoice>): String =
+        modelChoices(agent, harnesses).firstOrNull { it.id == id }?.label ?: id
+
+    fun permissionLabel(options: MultibotSessionOptions): String =
+        permissionChoices.firstOrNull { it.value == options.permission }?.label ?: DEFAULT_PERMISSION_LABEL
+}

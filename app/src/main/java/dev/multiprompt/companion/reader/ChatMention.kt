@@ -7,6 +7,7 @@ data class MentionChat(
     val session: String,
     val hostId: String = "",
     val workspaceColor: Int = 0,
+    val hostLabel: String = "",
 )
 
 data class MentionQuery(val start: Int, val text: String)

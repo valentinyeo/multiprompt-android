@@ -600,13 +600,13 @@ class SshRepository(private val secrets: SecretStorage) {
             .requireSuccess("send the prompt")
     }
 
-    suspend fun uploadFile(client: SshClient, sessionName: String, file: DeviceFile): String = withContext(Dispatchers.IO) {
+    suspend fun uploadFile(client: SshClient, sessionName: String, file: DeviceFile, uploadsRoot: String = FileUpload.LEGACY_ROOT): String = withContext(Dispatchers.IO) {
         val failure = "Could not send ${file.name} to the server"
         if (file.size !in 0..FileUpload.MAX_BYTES) throw SshProblem.Connection("$failure: file is bigger than 200 MB")
         val remoteName = FileUpload.remoteName(file.name)
         val result = try {
             file.open().use { input ->
-                execute(client, FileUpload.command(sessionName, remoteName, file.size), stdinStream = input)
+                execute(client, FileUpload.command(sessionName, remoteName, file.size, uploadsRoot), stdinStream = input)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
