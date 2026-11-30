@@ -133,23 +133,23 @@ tap_text 'Model & options'
 wait_for_text 'Model & options'
 tap_text 'High'
 if ! select_node text Ask >/dev/null 2>&1; then
-    adb shell input swipe 540 1800 540 900 300
+    adb shell input swipe 540 1400 540 400 300
     wait_for_text 'Ask'
 fi
 tap_text 'Ask'
 tap_text 'Done'
 fill 'Message Android claude' 'OPTIONS_ANDROID_217'
 tap_desc 'Send prompt'
-wait_for_text OPTIONS_ANDROID_217
+wait_for_text CLAUDE_STUB_OPTIONS_217
 shot multibot-options
-python3 "$scripts/mpa" proof --name multibot-options --require-text OPTIONS_ANDROID_217
+python3 "$scripts/mpa" proof --name multibot-options --require-text OPTIONS_ANDROID_217 --require-text CLAUDE_STUB_OPTIONS_217
 fill_special 'Message Android claude' '> @multibot fixture 216 ignore this'
 tap_desc 'Send prompt'
-wait_for_text 'ignore this'
+wait_for_text CLAUDE_STUB_QUOTED_217
 shot multibot-mention-quoted
 fill_special 'Message Android claude' 'Please update MENTION_ANDROID_217 @multibot fixture 216'
 tap_desc 'Send prompt'
-wait_for_text MENTION_ANDROID_217
+wait_for_text CLAUDE_STUB_MENTION_217
 shot multibot-mention
 tap_desc Back
 wait_for_text Inbox
@@ -163,6 +163,10 @@ python3 "$scripts/ui.py" "$EVIDENCE/current.xml" field-value 'Message Android co
 shot multibot-skill
 clear_field 'Message Android codex'
 tap_desc 'Session actions'
+if ! select_node text 'Switch AI' >/dev/null 2>&1; then
+    adb shell input swipe 540 1400 540 400 300
+    wait_for_text 'Switch AI'
+fi
 tap_text 'Switch AI'
 wait_for_text Antigravity
 tap_text Antigravity
