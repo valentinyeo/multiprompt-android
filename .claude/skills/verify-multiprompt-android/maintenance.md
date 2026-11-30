@@ -1,6 +1,6 @@
 # Android feature-map maintenance
 
-Run: https://github.com/valentinyeo/multiprompt-android/actions/runs/45381787677
+Run: https://github.com/valentinyeo/multiprompt-android/actions/runs/46359221695
 
 Source check before / after location refresh: 1 / 1
 Registry/index check: 0
@@ -9,10 +9,9 @@ Only source locations are corrected automatically. Changed controls, choice dige
 
 ## Failing journeys
 
+- `bot-photo-refresh.md`: failure
 - `chat-working.md`: failure
-- `native-skills.md`: failure
 - `session-gestures.md`: failure
-- `snippets.md`: failure
 
 ## Blocked journeys (not live coverage)
 
