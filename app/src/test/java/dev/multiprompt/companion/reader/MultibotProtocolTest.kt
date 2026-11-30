@@ -181,12 +181,11 @@ class MultibotProtocolTest {
     @Test fun everyMultibotHarnessMapsToARustAgent() {
         assertEquals(listOf(AgentHarness.CLAUDE, AgentHarness.ANTIGRAVITY, AgentHarness.CODEX, AgentHarness.PI, AgentHarness.CURSOR, AgentHarness.SHELL),
             MultibotHarness.choices(multibot = true))
-        assertEquals(AgentHarness.entries, MultibotHarness.choices(multibot = false))
+        assertEquals(AgentHarness.entries.filter { it != AgentHarness.ANTIGRAVITY }, MultibotHarness.choices(multibot = false))
         assertEquals("antigravity", MultibotHarness.wire(AgentHarness.ANTIGRAVITY))
         assertEquals("shell", MultibotHarness.wire(AgentHarness.SHELL))
         assertEquals("claude", MultibotHarness.wire(AgentHarness.CLAUDE))
         assertNull(MultibotHarness.wire(AgentHarness.HAX))
-        assertNull(MultibotHarness.wire(AgentHarness.KIMI))
         assertFalse(MultibotHarness.offered(AgentHarness.HAX, multibot = true))
         assertTrue(MultibotHarness.offered(AgentHarness.CLAUDE, multibot = true))
         assertTrue(MultibotHarness.offered(AgentHarness.HAX, multibot = false))

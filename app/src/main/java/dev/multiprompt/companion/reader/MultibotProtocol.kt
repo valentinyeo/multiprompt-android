@@ -153,11 +153,11 @@ object MultibotProtocol {
     private fun todo(j: JSONObject) = MultibotTodoItem(j.getString("content"), j.optString("status", "pending"))
     private fun JSONObject.attachOptions(key: String, options: MultibotSessionOptions?) {
         val serialized = options?.takeUnless { it.isEmpty } ?: return
-        val object = JSONObject()
-        serialized.model?.let { object.put("model", it) }
-        serialized.effort?.let { object.put("effort", it) }
-        serialized.permission?.let { object.put("permission", it) }
-        put(key, object)
+        val payload = JSONObject()
+        serialized.model?.let { payload.put("model", it) }
+        serialized.effort?.let { payload.put("effort", it) }
+        serialized.permission?.let { payload.put("permission", it) }
+        put(key, payload)
     }
 
     private fun JSONObject.string(key: String): String? = if (isNull(key)) null else getString(key)

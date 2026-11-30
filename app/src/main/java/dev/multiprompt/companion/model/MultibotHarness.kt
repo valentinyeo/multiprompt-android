@@ -21,7 +21,7 @@ object MultibotHarness {
 
     fun wire(harness: AgentHarness): String? = WIRE[harness]
 
-    fun choices(multibot: Boolean): List<AgentHarness> = if (multibot) OFFERED else AgentHarness.entries
+    fun choices(multibot: Boolean): List<AgentHarness> = if (multibot) OFFERED else AgentHarness.entries.filter { it != AgentHarness.ANTIGRAVITY }
 
     fun offered(harness: AgentHarness, multibot: Boolean): Boolean = choices(multibot).contains(harness)
 

@@ -132,8 +132,9 @@ class MultibotHistoryProjectionTest {
             assertEquals(PromptAdmission.Rejected("Session is archived; unarchive it before sending"), sending.await())
             assertFalse(transport.closed)
             val again = async { reader.sendPrompt("Second try") }
-            transport.next("send_prompt")
-            transport.emit("""{"event":"send_accepted","queue_id":"q-1","client_request_id":"c-1","session_id":"s","detail":"queued behind active turn"}""")
+            val secondReq = transport.next("send_prompt")
+            val reqId = secondReq.getString("client_request_id")
+            transport.emit("""{"event":"send_accepted","queue_id":"q-1","client_request_id":"$reqId","session_id":"s","detail":"queued behind active turn"}""")
             assertTrue(again.await() is PromptAdmission.Recorded)
             assertEquals(MultibotQueuedPrompt("q-1", "Second try"), reader.chatHistory(AgentKind.CLAUDE, "/repo").state.value.history.multibotQueued.single())
             assertEquals(1L, reader.state.value.completedActions)
