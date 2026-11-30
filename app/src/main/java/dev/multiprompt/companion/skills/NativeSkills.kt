@@ -13,6 +13,8 @@ data class SkillInsertion(val text: String, val cursor: Int)
 object NativeSkills {
     private val NAME = Regex("[A-Za-z0-9][A-Za-z0-9_./:-]*")
 
+    private fun triggerChar(raw: String): Char = raw.firstOrNull() ?: '/'
+
     fun parse(json: String): List<NativeSkill> {
         val rows = JSONArray(json)
         return buildList {
@@ -42,7 +44,7 @@ object NativeSkills {
 
     fun spans(text: String, skills: List<NativeSkill>): List<SkillSpan> {
         if (text.isEmpty() || skills.isEmpty() || ('/' !in text && '$' !in text)) return emptyList()
-        val names = skills.map { (it.trigger.firstOrNull('/') ?: it.trigger) to it.name }
+        val names = skills.map { triggerChar(it.trigger) to it.name }
             .filter { (_, name) -> name.isNotEmpty() && !pathWord(name) }
             .distinct().sortedByDescending { it.second.length }
         if (names.isEmpty()) return emptyList()
@@ -69,7 +71,7 @@ object NativeSkills {
     }
 
     fun matches(skills: List<NativeSkill>, query: String, trigger: Char = '/'): List<NativeSkill> = skills.filter {
-        it.trigger.firstOrNull('/') == trigger &&
+        triggerChar(it.trigger) == trigger &&
             (it.name.contains(query, ignoreCase = true) || it.description.contains(query, ignoreCase = true))
     }
 
@@ -189,7 +191,7 @@ object NativeSkills {
             }
         }
         for (skill in skills) {
-            if (skill.trigger.firstOrNull('/') != trigger) continue
+            if (triggerChar(skill.trigger) != trigger) continue
             if (pathWord(skill.name)) continue
             if (seen.add(skill.name.lowercase())) rows.add(skill to false)
         }
@@ -248,7 +250,7 @@ object NativeSkills {
     fun insert(text: String, name: String): String = insert(text, NativeSkill(name, ""))
 
     fun insert(text: String, skill: NativeSkill, cursor: Int): SkillInsertion =
-        insert(text, skill.name, skill.trigger.firstOrNull('/') ?: '/', cursor)
+        insert(text, skill.name, triggerChar(skill.trigger), cursor)
 
     fun insert(text: String, name: String, cursor: Int): SkillInsertion = insert(text, name, '/', cursor)
 
@@ -270,7 +272,7 @@ object NativeSkills {
         if (trigger != '/' && trigger != '$') return null
         val end = trimmed.indexOfFirst(Char::isWhitespace).takeIf { it >= 0 } ?: trimmed.length
         val name = trimmed.substring(1, end)
-        return skills.firstOrNull { it.trigger.firstOrNull('/') == trigger && it.name == name && it.opensInTerminal }
+        return skills.firstOrNull { triggerChar(it.trigger) == trigger && it.name == name && it.opensInTerminal }
     }
 
     private fun pathWord(word: String) = word.any { it == '/' || it == '\\' }

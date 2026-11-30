@@ -3183,7 +3183,7 @@ internal fun ReaderScreen(
     onReattach: () -> Unit = {},
     onSwitchAi: (String) -> Unit = {},
     onSwitchMultibotHarness: (MultibotHarnessChoice) -> Unit = {},
-    onSendCrossSession: (List<MultibotMentions.Target>, String) -> Unit = {},
+    onSendCrossSession: (List<MultibotMentions.Target>, String) -> Unit = { _, _ -> },
     onRestartNewest: () -> Unit = {},
     onSessionInteraction: () -> Unit,
     onSessionInput: () -> Unit,

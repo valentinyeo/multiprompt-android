@@ -321,7 +321,7 @@ class SessionReadStore(context: Context) {
                 is Int -> editor.putInt(renamed, value)
                 is Float -> editor.putFloat(renamed, value)
                 is Boolean -> editor.putBoolean(renamed, value)
-                is Set<*> -> editor.putStringSet(renamed, value)
+                is Set<*> -> editor.putStringSet(renamed, value.filterIsInstance<String>().toSet())
                 else -> continue
             }
             editor.remove(prefKey)
@@ -393,7 +393,8 @@ class SessionReadStore(context: Context) {
         private const val ARCHIVE_PREFIX = "archive::"
         private const val ARCHIVE_UNTIL_PREFIX = "archive_until::"
         private const val FONT_SCALE_PREFIX = "font_scale::"
-        private const val MANUAL_FONT_SCALE_PREFIX = "manual_font_scale::"        private const val READER_DEFAULT_FONT_SCALE = "reader_default_font_scale"
+        private const val MANUAL_FONT_SCALE_PREFIX = "manual_font_scale::"
+        private const val READER_DEFAULT_FONT_SCALE = "reader_default_font_scale"
         private const val READER_TECHNICAL_MODE = "reader_technical_mode"
         private const val SHELL_FONT_SIZE = "shell_font_size"
         private const val APP_THEME = "app_theme"

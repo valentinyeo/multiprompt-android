@@ -1953,7 +1953,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         key?.takeIf { it.isNotEmpty() }?.let { if (it == from) to else it }
 
     private fun <T> renameSessionKeys(map: Map<String, T>, from: String, to: String): Map<String, T> =
-        map.entries.associate { (key, value) -> if (key == from) to to key else key to value }
+        map.entries.associate { (key, value) -> if (key == from) to to value else key to value }
 
     fun restartNewest(session: TmuxSession) {
         if (session.isMultibot || rejectMultibot(session.hostId)) {
