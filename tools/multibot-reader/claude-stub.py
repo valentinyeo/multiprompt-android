@@ -6,7 +6,7 @@ import time
 
 HOME = Path('/home/verifyssh')
 TRANSCRIPT = HOME / '.claude/projects/android/android-claude.jsonl'
-BUSY_SECONDS = 8
+BUSY_SECONDS = 15
 REPLY = 'CLAUDE_STUB_REPLY'
 
 arguments = sys.argv[1:]

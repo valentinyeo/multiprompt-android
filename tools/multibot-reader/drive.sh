@@ -37,6 +37,7 @@ wait_for_text OLDER_ANDROID_215
 shot multibot-older
 python3 "$scripts/mpa" proof --name multibot-older --require-text OLDER_ANDROID_215
 tap_desc 'Close search'
+tap_desc 'Jump to newest'
 fill 'Message Android antigravity' DAEMON_ANDROID_216
 tap_desc 'Send prompt'
 wait_for_text AGY_STUB_REPLY_1
