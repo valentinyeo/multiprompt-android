@@ -31,5 +31,6 @@ for line in sys.stdin:
     if steps == 1 and SLOW_SECONDS > 0:
         time.sleep(SLOW_SECONDS)
     emit({'event': 'init', 'conversation_id': f'stub-conversation-{steps}'})
-    emit({'event': 'result', 'result': {'status': 'SUCCESS', 'finished_reason': 'stop', 'response': f'AGY_STUB_REPLY_{steps}'}})
+    emit({'event': 'step_update', 'step_type': 'agent_response', 'step_index': steps, 'state': 'DONE', 'text_delta': f'AGY_STUB_REPLY_{steps}'})
+    emit({'event': 'result', 'result': {'status': 'SUCCESS', 'finished_reason': 'stop'}})
     break

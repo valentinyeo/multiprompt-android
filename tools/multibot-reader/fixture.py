@@ -11,7 +11,7 @@ ARCHIVED = 'android-archived'
 
 def path(agent):
     return {
-        'antigravity': ROOT / 'history/0123456789abcdef0123456789abcdef.history.jsonl',
+        'antigravity': ROOT / 'history/android-antigravity.history.jsonl',
         'claude': HOME / '.claude/projects/android/android-claude.jsonl',
         'codex': HOME / '.codex/sessions/2026/11/29/rollout-android-codex.jsonl',
         'pi': HOME / '.pi/agent/sessions/android/android-pi.jsonl',

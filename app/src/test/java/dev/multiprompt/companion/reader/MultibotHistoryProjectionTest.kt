@@ -167,9 +167,9 @@ class MultibotHistoryProjectionTest {
         val connection = MultibotConnection("h", { transport }, 5_000)
         val session = MultibotSessionSummary("s", "claude", "Demo", "/repo", "/p.jsonl", 1000, false).toTmuxSession("h")
         val reader = multibotReader(connection, session)
+        reader.start()
+        val lease = reader.observe()
         try {
-            reader.start()
-            val lease = reader.observe()
             val chat = reader.chatHistory(AgentKind.CLAUDE, "/repo")
             transport.next("watch_session")
             transport.emit("""{"event":"history","session_id":"s","messages":[]}""")

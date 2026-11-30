@@ -11,7 +11,7 @@ REPLY = 'CLAUDE_STUB_REPLY'
 
 arguments = sys.argv[1:]
 prompt = arguments[-1] if arguments else ''
-if 'FIRST_ANDROID_216' in arguments:
+if any('FIRST_ANDROID_216' in a for a in arguments):
     time.sleep(BUSY_SECONDS)
 
 timestamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
