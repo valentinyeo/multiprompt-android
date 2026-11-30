@@ -59,6 +59,7 @@ tap_desc Back
 wait_for_text Inbox
 tap_text 'Android claude'
 wait_for_text NEWEST_ANDROID_215_claude
+sudo rm -f /home/verifyssh/.multibot/claude-release
 fill 'Message Android claude' FIRST_ANDROID_216
 tap_desc 'Send prompt'
 fill 'Message Android claude' QUEUED_ANDROID_216
@@ -66,9 +67,12 @@ tap_desc 'Send prompt'
 wait_for_text QUEUED_ANDROID_216
 shot multibot-queued
 python3 "$scripts/mpa" proof --name multibot-queued --require-text QUEUED_ANDROID_216
-hold_text QUEUED_ANDROID_216
+read -r cancel_x cancel_y <<< "$(select_node text QUEUED_ANDROID_216)"
+adb shell input swipe "$cancel_x" "$cancel_y" "$cancel_x" "$cancel_y" 900
 wait_for_text 'Cancel message'
 tap_text 'Cancel message'
+wait_for_absence QUEUED_ANDROID_216
+sudo -u verifyssh touch /home/verifyssh/.multibot/claude-release
 wait_for_text CLAUDE_STUB_REPLY
 shot multibot-cancelled
 python3 "$scripts/mpa" proof --name multibot-cancelled --require-text CLAUDE_STUB_REPLY

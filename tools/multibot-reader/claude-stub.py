@@ -6,13 +6,15 @@ import time
 
 HOME = Path('/home/verifyssh')
 TRANSCRIPT = HOME / '.claude/projects/-home-verifyssh/android-claude.jsonl'
-BUSY_SECONDS = 15
+GATE = HOME / '.multibot/claude-release'
 REPLY = 'CLAUDE_STUB_REPLY'
 
 arguments = sys.argv[1:]
 prompt = arguments[-1] if arguments else ''
 if any('FIRST_ANDROID_216' in a for a in arguments):
-    time.sleep(BUSY_SECONDS)
+    deadline = time.time() + 60
+    while not GATE.exists() and time.time() < deadline:
+        time.sleep(0.2)
 
 timestamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
 seq = int(time.time() * 1000)
