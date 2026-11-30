@@ -8,6 +8,8 @@ internal object MessageIdentity {
 
     fun key(sid: String, inode: Long, role: String, identity: String): String = "$sid:$inode:$role:$identity"
 
+    fun multibot(hostId: String, sessionId: String, messageId: String): String = "@multibot:$hostId:$sessionId:$messageId"
+
     fun shared(id: String): String = "@shared:$id"
 
     fun held(id: String): String = "@held:$id"

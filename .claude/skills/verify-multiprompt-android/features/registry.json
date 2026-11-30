@@ -1394,6 +1394,32 @@
         "update-card-notes-lines.txt": 1200,
         "update-card-result.json": 800
       }
+    },
+    "multibot-reader.md": {
+      "name": "Read Multibot daemon chats",
+      "description": "Pinned SSH daemon listing, Antigravity and Claude history, live append, older pages, background leases and read-only rejection.",
+      "runner": {
+        "kind": "debug",
+        "workflow": "verify.yml",
+        "inputs": {},
+        "prerequisites": [],
+        "driver": true,
+        "scripts": [
+          "tools/multibot-reader/drive.sh",
+          "tools/multibot-reader/prepare.sh",
+          "tools/multibot-reader/fixture.py",
+          "tools/multibot-reader/observe.py"
+        ]
+      },
+      "outcomes": [
+        "reader.multibot"
+      ],
+      "evidence": {
+        "multibot-newest.json": 2000,
+        "multibot-live.json": 2000,
+        "multibot-older.json": 2000,
+        "multibot-host-proof.json": 6000
+      }
     }
   },
   "outcomes": {
@@ -1916,7 +1942,7 @@
       "match": []
     },
     "legacy.igsh-422": {
-      "description": "first-screen entry is automated. Sync needs OTP, account servers and host-sync capability. Complete **Sign in**, inspect **Session list actions → Hosts** and compare another device; offline hosts do not prove sync.",
+      "description": "first-screen entry is automated. Sync needs OTP, account servers and host-sync capability. Complete **Sign in**, inspect **Session list actions \u2192 Hosts** and compare another device; offline hosts do not prove sync.",
       "journey": null,
       "sideEffect": true,
       "match": []
@@ -1928,7 +1954,7 @@
       "match": []
     },
     "legacy.igsh-434": {
-      "description": "Deepgram credential, microphone permission, controlled speech/silence and network/audio evidence. Reader **Session actions → More → Dictation API key**, **API key → Save and dictate**, then **Start dictation / Stop dictation**. Verify transcript and silence gating; short pre-roll/hangover is intentional. IGSH-2286: on a phone with no key, sign in and the Dictation API key field reads Replacement API key with nothing typed; signed out, a hand-typed key still dictates. MUBO-142: **Cancel dictation** drops the recording and puts the message box back to what it held before. No CI journey reaches the dictation bar: it needs a stored Deepgram key and controlled microphone audio, so the cancel behaviour is proven by `DictationDraftTest` on the JVM, not by a phone journey.",
+      "description": "Deepgram credential, microphone permission, controlled speech/silence and network/audio evidence. Reader **Session actions \u2192 More \u2192 Dictation API key**, **API key \u2192 Save and dictate**, then **Start dictation / Stop dictation**. Verify transcript and silence gating; short pre-roll/hangover is intentional. IGSH-2286: on a phone with no key, sign in and the Dictation API key field reads Replacement API key with nothing typed; signed out, a hand-typed key still dictates. MUBO-142: **Cancel dictation** drops the recording and puts the message box back to what it held before. No CI journey reaches the dictation bar: it needs a stored Deepgram key and controlled microphone audio, so the cancel behaviour is proven by `DictationDraftTest` on the JVM, not by a phone journey.",
       "journey": null,
       "sideEffect": true,
       "match": [
@@ -1938,13 +1964,13 @@
       ]
     },
     "legacy.igsh-423": {
-      "description": "saving needs OTP and a pulled account layout. **Session list actions → Settings → Show Frequent split**, Back, check **Frequent**; repeat off and compare another device. Not dispatchable in CI.",
+      "description": "saving needs OTP and a pulled account layout. **Session list actions \u2192 Settings \u2192 Show Frequent split**, Back, check **Frequent**; repeat off and compare another device. Not dispatchable in CI.",
       "journey": null,
       "sideEffect": true,
       "match": []
     },
     "legacy.igsh-415": {
-      "description": "account-mapped sessions with input in 24 h, or three watch visits of at least 10 s in 6 h. Send input, return to **Frequent**, compare ordering; check watch-only fallback and **Settings → Newest sessions at bottom** separately.",
+      "description": "account-mapped sessions with input in 24 h, or three watch visits of at least 10 s in 6 h. Send input, return to **Frequent**, compare ordering; check watch-only fallback and **Settings \u2192 Newest sessions at bottom** separately.",
       "journey": null,
       "sideEffect": true,
       "match": []
@@ -1968,7 +1994,7 @@
       }
     },
     "legacy.igsh-424": {
-      "description": "a supported agent (Claude) transcript on the SSH host, including tables/nested lists and model/effort state. Open from Inbox, scroll the complete transcript, inspect tables horizontally and top-bar subtitle; no **Conversation** header/status row. **Session actions → Session history** opens alternate-screen history. Console output proves none of this.",
+      "description": "a supported agent (Claude) transcript on the SSH host, including tables/nested lists and model/effort state. Open from Inbox, scroll the complete transcript, inspect tables horizontally and top-bar subtitle; no **Conversation** header/status row. **Session actions \u2192 Session history** opens alternate-screen history. Console output proves none of this.",
       "journey": null,
       "sideEffect": true,
       "match": []
@@ -2061,7 +2087,7 @@
       }
     },
     "legacy.igsh-425": {
-      "description": "multi-touch and long/wide tmux output, no extra credential. **Open live terminal**, pinch (8–28 sp, retained on reopen), pan, swipe down or **Open shell history**, then **Jump to live** / **Back to the live view**. Terminal.md proves attachment only.",
+      "description": "multi-touch and long/wide tmux output, no extra credential. **Open live terminal**, pinch (8\u201328 sp, retained on reopen), pan, swipe down or **Open shell history**, then **Jump to live** / **Back to the live view**. Terminal.md proves attachment only.",
       "journey": null,
       "sideEffect": true,
       "match": []
@@ -2508,6 +2534,33 @@
       "match": [
         "isWorking\\(\\)|paneWorking\\(|WORKING_TAIL_LINES"
       ]
+    },
+    "reader.multibot": {
+      "description": "Choose a per-host Multibot daemon backend, read and watch native chats, load older pages, release watches in background and reject AI writes without legacy transport.",
+      "journey": "multibot-reader.md",
+      "sideEffect": true,
+      "paths": [
+        "^app/src/main/java/dev/multiprompt/companion/reader/(?:MultibotProtocol|MultibotConnection|MultibotHistoryReader|ChatHistorySource)\\.kt$",
+        "^app/src/main/java/dev/multiprompt/companion/model/HostProfile\\.kt$",
+        "^app/src/main/java/dev/multiprompt/companion/data/HostStore\\.kt$"
+      ],
+      "match": [
+        "Multibot|multibot|HostBackend"
+      ],
+      "citations": {
+        "action": {
+          "file": "driver-transcript.txt",
+          "quote": "NEWEST_ANDROID_215_antigravity"
+        },
+        "result": {
+          "file": "multibot-result.txt",
+          "quote": "MULTIBOT_READER_PROVEN"
+        },
+        "sideEffect": {
+          "file": "multibot-host-proof.json",
+          "quote": "MULTIBOT_READER_PROVEN"
+        }
+      }
     }
   }
 }

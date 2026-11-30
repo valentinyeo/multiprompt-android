@@ -178,6 +178,7 @@ on:
           - room-order.md
           - workspace-group-controls.md
           - update-card.md
+          - multibot-reader.md
       expect_settings_missing:
         description: Require signed Android 301 to reject the settings navigation journey
         type: boolean
@@ -525,6 +526,11 @@ jobs:
         id: ssh-fixture
         continue-on-error: ${{ inputs.side == 'parent' }}
         run: .claude/skills/verify-multiprompt-android/scripts/fixture.sh
+      - name: Provision the pinned real Multibot daemon for reader proof
+        id: multibot-daemon
+        if: env.VERIFY_JOURNEY == 'multibot-reader.md' && steps.parent-cache.outputs.hit != 'true'
+        continue-on-error: ${{ inputs.side == 'parent' }}
+        run: bash tools/multibot-reader/prepare.sh
       - name: Install, doctor and drive the real app
         if: steps.parent-cache.outputs.hit != 'true'
         id: native-ui

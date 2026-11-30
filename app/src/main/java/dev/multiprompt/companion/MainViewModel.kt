@@ -8,6 +8,9 @@ import dev.multiprompt.companion.account.DWELL
 import dev.multiprompt.companion.account.VisitDwell
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.multiprompt.companion.model.HostBackend
+import dev.multiprompt.companion.reader.MultibotConnection
+import dev.multiprompt.companion.reader.MultibotProtocol
 import dev.multiprompt.companion.model.HostDraft
 import dev.multiprompt.companion.model.PlanUsage
 import dev.multiprompt.companion.network.NetworkReturnWatcher
@@ -253,7 +256,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var sessionRefreshIntervalMs = SESSION_REFRESH_INTERVAL_MS
     private var sessionRefreshJob: kotlinx.coroutines.Job? = null
     private var lastSessionResults: Map<String, HostRefresh> = emptyMap()
-    internal var sessionLister: suspend (HostProfile) -> SshRepository.HostSessions = { ssh.listSessions(it) }
+    internal var sessionLister: suspend (HostProfile) -> SshRepository.HostSessions = { host ->
+        if (host.backend == HostBackend.MULTIBOT) SshRepository.HostSessions(multibotConnection(host).listSessions().map { it.toTmuxSession(host.id) })
+        else ssh.listSessions(host)
+    }
     internal var notificationHistoryReader: suspend (HostProfile, TmuxSession) -> dev.multiprompt.companion.reader.ChatHistory? = { host, session ->
         ssh.readChatHistory(host, session, app.chatHistoryScript)
     }
@@ -315,6 +321,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
     val state: StateFlow<AppUiState> = _state.asStateFlow()
 
+    private val multibotConnections = mutableMapOf<String, Pair<HostProfile, MultibotConnection>>()
+
+    private fun multibotConnection(host: HostProfile): MultibotConnection {
+        val existing = multibotConnections[host.id]
+        if (existing?.first == host) return existing.second
+        existing?.second?.close()
+        return app.multibotConnection(host).also { multibotConnections[host.id] = host to it }
+    }
+
+    private fun rejectMultibot(hostId: String): Boolean {
+        if (_state.value.hosts.none { it.id == hostId && it.backend == HostBackend.MULTIBOT }) return false
+        _state.update { it.copy(sessionActionError = MultibotProtocol.READ_ONLY) }
+        return true
+    }
+
     private val warmReaders = LinkedHashMap<String, SessionReaderConnection>()
     private val warmReaderTouchedAt = mutableMapOf<String, Long>()
     private val networkReturn = NetworkReturnWatcher(app.getSystemService(ConnectivityManager::class.java)) {
@@ -326,6 +347,51 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
+        viewModelScope.launch {
+            combine(_state.map { it.hosts }.distinctUntilChanged(), foreground) { profiles, active ->
+                profiles.filter { active && it.backend == HostBackend.MULTIBOT }
+            }.distinctUntilChanged().collectLatest { profiles ->
+                kotlinx.coroutines.coroutineScope {
+                    profiles.forEach { host -> launch {
+                        val connection = multibotConnection(host)
+                        while (true) {
+                            try {
+                                kotlinx.coroutines.coroutineScope {
+                                    val directory = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                                        connection.directory.collect { event ->
+                                            val previous = _state.value.sessions.filter { it.hostId == host.id }
+                                            val sessions = when (event) {
+                                                is MultibotProtocol.Event.Sessions -> event.sessions.map { it.toTmuxSession(host.id) }
+                                                is MultibotProtocol.Event.SessionUpdated -> previous.filterNot { it.name == event.session.id } + event.session.toTmuxSession(host.id)
+                                                is MultibotProtocol.Event.SessionArchived -> previous.map { if (it.name == event.sessionId) it.copy(multibotArchived = event.archived) else it }
+                                                else -> previous
+                                            }.filterNot { it.multibotArchived }
+                                            val result = HostRefresh(host.id, sessions)
+                                            lastSessionResults = lastSessionResults + (host.id to result)
+                                            _state.update { current -> applyRefresh(current, current.hosts, emptyMap(), lastSessionResults, final = true) }
+                                            sessionCache.save(host.id, sessions)
+                                        }
+                                    }
+                                    val failures = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                                        connection.failures.collect { throw it }
+                                    }
+                                    try {
+                                        connection.watchDirectory()
+                                        kotlinx.coroutines.awaitCancellation()
+                                    } finally { directory.cancel(); failures.cancel() }
+                                }
+                            } catch (cancelled: CancellationException) { throw cancelled }
+                            catch (failure: Exception) {
+                                _state.update { it.copy(hostErrors = it.hostErrors + (host.id to (failure.message ?: "Multibot daemon disconnected"))) }
+                                delay(3_000)
+                            } finally {
+                                withContext(kotlinx.coroutines.NonCancellable) { kotlinx.coroutines.withTimeoutOrNull(2_000) { runCatching { connection.unwatchDirectory() } } }
+                            }
+                        }
+                    } }
+                }
+            }
+        }
         viewModelScope.launch {
             _state.map { state ->
                 state.accountLayout?.tabs.orEmpty().filter { it.favorite == true }.map { it.identity }.toSet() to state.accountHosts
@@ -412,6 +478,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun onStop() {
         dictation.onAppBackgrounded()
         ssh.closeServerLinks()
+        multibotConnections.values.forEach { (_, connection) -> viewModelScope.launch { connection.disconnect() } }
     }
 
     fun select(section: AppSection) {
@@ -632,7 +699,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             hostKeyFingerprint = if (connectionIdentityChanged) null else existing?.hostKeyFingerprint,
             hostKeys = if (connectionIdentityChanged) emptyList() else existing?.hostKeys.orEmpty(),
             dismissedHostKeyFingerprint = if (connectionIdentityChanged) null else existing?.dismissedHostKeyFingerprint,
+            backend = draft.backend,
         )
+        if (existing != profile) {
+            multibotConnections.remove(id)?.second?.close()
+            closeWarmReaders()
+            if (existing?.backend != profile.backend) {
+                sessionCache.removeHost(id)
+                lastSessionResults = lastSessionResults - id
+                _state.update { it.copy(sessions = it.sessions.filterNot { session -> session.hostId == id }, reader = null, readerSession = null) }
+            }
+        }
         hosts.upsert(profile)
         _state.update {
             it.copy(
@@ -676,6 +753,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteHost(host: HostProfile) {
+        multibotConnections.remove(host.id)?.second?.close()
         hosts.delete(host.id)
         val remainingHosts = hosts.load()
         listOfNotNull(host.keySecretId, host.passphraseSecretId).distinct().forEach { secretId ->
@@ -963,7 +1041,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun recentPrefetchSessions(state: AppUiState): List<TmuxSession> {
         val open = warmReaders.keys + listOfNotNull(state.readerSession?.let { SessionReadStore.key(it.hostId, it.name) })
         return state.sessions
-            .filter { ChatHistoryProtocol.supports(it.agent, it.hostSessionId) && SessionReadStore.key(it.hostId, it.name) !in open }
+            .filter { !it.isMultibot && state.hosts.any { host -> host.id == it.hostId && host.backend == HostBackend.LEGACY } && ChatHistoryProtocol.supports(it.agent, it.hostSessionId) && SessionReadStore.key(it.hostId, it.name) !in open }
             .sortedByDescending { maxOf(state.sessionInteractionEpochSeconds[SessionReadStore.key(it.hostId, it.name)] ?: 0L, it.lastActivityEpochSeconds) }
             .take(PREFETCH_SESSIONS)
     }
@@ -1047,7 +1125,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ReplyNotifier.cancel(app, plan.cancel)
         plan.notify.forEach { key ->
             val session = state.sessions.firstOrNull { SessionReadStore.key(it.hostId, it.name) == key } ?: return@forEach
-            if (!ChatHistoryProtocol.supports(session.agent, session.hostSessionId)) return@forEach
+            if (session.isMultibot || state.hosts.any { it.id == session.hostId && it.backend == HostBackend.MULTIBOT } || !ChatHistoryProtocol.supports(session.agent, session.hostSessionId)) return@forEach
             val host = state.hosts.firstOrNull { it.id == session.hostId } ?: return@forEach
             viewModelScope.launch {
                 val history = try {
@@ -1256,7 +1334,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openReader(session: TmuxSession, userInitiated: Boolean = false) {
+        if (session.isMultibot && session.multibotAgent == "shell") { openTerminal(session, userInitiated); return }
         val host = _state.value.hosts.firstOrNull { it.id == session.hostId } ?: return
+        if (host.backend == HostBackend.MULTIBOT && !session.isMultibot) { rejectMultibot(host.id); return }
         val swipeOrder = _state.value.readerSwipeOrder.ifEmpty {
             inboxTopToBottom(_state.value).map { SessionReadStore.key(it.hostId, it.name) }
         }
@@ -1283,13 +1363,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 messageJournal = app.messageJournal,
                 messageGate = app.messageGate,
                 hostSessionId = session.hostSessionId,
+                multibotSession = session.takeIf { host.backend == HostBackend.MULTIBOT },
+                multibotConnection = if (host.backend == HostBackend.MULTIBOT) multibotConnection(host) else null,
             ).also { connection ->
-                if (ChatHistoryProtocol.supports(session.agent, session.hostSessionId)) {
+                if (session.isMultibot || ChatHistoryProtocol.supports(session.agent, session.hostSessionId)) {
                     connection.chatHistory(session.agent, session.workingDirectory)
                 }
             }
         }
-        if (ChatHistoryProtocol.supports(session.agent, session.hostSessionId)) reader.chatHistory(session.agent, session.workingDirectory)
+        if (session.isMultibot || ChatHistoryProtocol.supports(session.agent, session.hostSessionId)) reader.chatHistory(session.agent, session.workingDirectory)
         _state.update {
             it.copy(
                 terminal = null,
@@ -1475,6 +1557,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun renameSession(session: TmuxSession, requestedName: String): String? {
+        if (session.isMultibot || rejectMultibot(session.hostId)) return MultibotProtocol.READ_ONLY
         val displayName = requestedName.trim()
         val tab = _state.value.accountLayout?.let { AccountHostMap.tabFor(session, it, _state.value.accountHosts) }
         if (tab != null) return editAccountLayout { it.renameTab(tab.identity, displayName) }
@@ -1548,6 +1631,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun dissolveSession(session: TmuxSession) {
+        if (session.isMultibot || rejectMultibot(session.hostId)) {
+            _state.update { it.copy(sessionActionError = MultibotProtocol.READ_ONLY) }; return
+        }
         val current = _state.value
         val key = SessionReadStore.key(session.hostId, session.name)
         viewModelScope.launch {
@@ -1614,6 +1700,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun destroySession(session: TmuxSession, dissolved: DissolvedSession?) {
+        if (session.isMultibot || rejectMultibot(session.hostId)) {
+            _state.update { it.copy(sessionActionError = MultibotProtocol.READ_ONLY) }; return
+        }
         val host = _state.value.hosts.firstOrNull { it.id == session.hostId }
         if (host == null) {
             _state.update { it.copy(sessionActionError = "The session VPS is missing") }
@@ -1676,6 +1765,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var restartingIdleChats = false
 
     fun restoreDissolvedSession(session: DissolvedSession) {
+        if (rejectMultibot(session.hostId)) return
         val host = _state.value.hosts.firstOrNull { it.id == session.hostId }
         if (host == null) {
             _state.update { it.copy(sessionActionError = "The session VPS is missing") }
@@ -1713,6 +1803,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun switchAi(session: TmuxSession, to: String) {
+        if (session.isMultibot || rejectMultibot(session.hostId)) {
+            _state.update { it.copy(sessionActionError = MultibotProtocol.READ_ONLY) }; return
+        }
         val host = _state.value.hosts.firstOrNull { it.id == session.hostId } ?: return
         val key = SessionReadStore.key(session.hostId, session.name)
         val reader = warmReaders[key] ?: _state.value.reader?.takeIf {
@@ -1745,6 +1838,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun restartNewest(session: TmuxSession) {
+        if (session.isMultibot || rejectMultibot(session.hostId)) {
+            _state.update { it.copy(sessionActionError = MultibotProtocol.READ_ONLY) }; return
+        }
         val host = _state.value.hosts.firstOrNull { it.id == session.hostId } ?: return
         val key = SessionReadStore.key(session.hostId, session.name)
         val reader = warmReaders[key] ?: _state.value.reader?.takeIf {
@@ -1799,7 +1895,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         add(SessionReadStore.key(openSession.hostId, openSession.name))
                     }
                 }
-                val freshSessions = snapshot.hosts.map { host ->
+                val freshSessions = snapshot.hosts.filter { it.backend == HostBackend.LEGACY }.map { host ->
                     async {
                         runCatching { ssh.listSessions(host).sessions }
                             .getOrElse { snapshot.sessions.filter { it.hostId == host.id } }
@@ -1943,7 +2039,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val host = _state.value.hosts.firstOrNull { it.id == hostId } ?: return
         viewModelScope.launch {
             _state.update { it.copy(newSession = it.newSession?.copy(loading = true, error = null)) }
-            runCatching { ssh.listSessions(host) }
+            runCatching { sessionLister(host) }
                 .onSuccess { hostSessions ->
                     val sessions = hostSessions.sessions
                     val openKeys = _state.value.sessions
@@ -2002,6 +2098,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun createNewSession(harness: AgentHarness) {
         val picker = _state.value.newSession ?: return
         val hostId = picker.hostId ?: return
+        if (rejectMultibot(hostId)) return
         val path = picker.chosenPath ?: return
         if (_state.value.creatingSession) return
         val host = _state.value.hosts.firstOrNull { it.id == hostId } ?: return
@@ -2102,6 +2199,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openTerminal(session: TmuxSession, userInitiated: Boolean = false) {
+        if (session.isMultibot && session.multibotAgent != "shell") { rejectMultibot(session.hostId); return }
+        if (!session.isMultibot && _state.value.hosts.any { it.id == session.hostId && it.backend == HostBackend.MULTIBOT }) { rejectMultibot(session.hostId); return }
         val host = _state.value.hosts.firstOrNull { it.id == session.hostId } ?: return
         val fromReader = _state.value.readerSession?.let {
             it.hostId == session.hostId && it.name == session.name
@@ -2480,6 +2579,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         networkReturn.stop()
         _state.value.terminal?.close()
         closeWarmReaders()
+        multibotConnections.values.forEach { it.second.close() }
+        multibotConnections.clear()
         super.onCleared()
     }
 

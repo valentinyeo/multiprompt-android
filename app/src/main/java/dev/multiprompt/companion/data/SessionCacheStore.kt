@@ -49,6 +49,13 @@ internal object SessionCacheCodec {
                         replyAtEpochSeconds = if (item.has("replyAtEpochSeconds")) item.optLong("replyAtEpochSeconds") else null,
                         replyWaiting = if (item.has("replyWaiting")) item.optBoolean("replyWaiting") else null,
                         hostProvider = item.optString("hostProvider"),
+                        multibotSessionId = item.optString("multibotSessionId"),
+                        multibotAgent = item.optString("multibotAgent"),
+                        multibotSourcePath = item.optString("multibotSourcePath"),
+                        multibotWorking = item.optBoolean("multibotWorking"),
+                        multibotNeedsAttention = item.optBoolean("multibotNeedsAttention"),
+                        multibotArchived = item.optBoolean("multibotArchived"),
+                        workspaceName = item.optString("multibotWorkspace"),
                     ),
                 )
             }
@@ -75,7 +82,14 @@ internal object SessionCacheCodec {
                     .put("outputActivityEpochSeconds", session.outputActivityEpochSeconds)
                     .put("replyAtEpochSeconds", session.replyAtEpochSeconds)
                     .put("replyWaiting", session.replyWaiting)
-                    .put("hostProvider", session.hostProvider),
+                    .put("hostProvider", session.hostProvider)
+                    .put("multibotSessionId", session.multibotSessionId)
+                    .put("multibotAgent", session.multibotAgent)
+                    .put("multibotSourcePath", session.multibotSourcePath)
+                    .put("multibotWorking", session.multibotWorking)
+                    .put("multibotNeedsAttention", session.multibotNeedsAttention)
+                    .put("multibotArchived", session.multibotArchived)
+                    .put("multibotWorkspace", session.workspaceName.takeIf { session.isMultibot }.orEmpty()),
             )
         }
         return array.toString()
@@ -84,7 +98,7 @@ internal object SessionCacheCodec {
     fun persisted(hostId: String, session: TmuxSession): TmuxSession = session.copy(
         hostId = hostId,
         accountName = null,
-        workspaceName = "",
+        workspaceName = session.workspaceName.takeIf { session.isMultibot }.orEmpty(),
         workspaceColor = 0,
     )
 }

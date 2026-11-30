@@ -600,6 +600,11 @@ shot sessions
 break_it_ready
 real_chat_step
 
+if [[ "$feature" == multibot-reader.md ]]; then
+    source tools/multibot-reader/drive.sh
+    exit 0
+fi
+
 if [[ "$feature" == live-chat-freshness.md ]]; then
     source "$scripts/live-chat-freshness-drive.sh"
     live_chat_freshness

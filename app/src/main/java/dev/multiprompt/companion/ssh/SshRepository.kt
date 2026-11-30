@@ -148,6 +148,30 @@ class SshRepository(private val secrets: SecretStorage) {
 
     internal fun deviceLoginKey(): ByteArray? = runCatching { DeviceKeyStore(secrets).privateKey() }.getOrNull()
 
+    suspend fun openMultibot(host: HostProfile): dev.multiprompt.companion.reader.MultibotTransport {
+        val client = openClient(host, pooled = true)
+        try {
+            val session = client.openSession() ?: throw SshProblem.Connection("The SSH server refused the Multibot daemon channel")
+            if (!session.requestExec(dev.multiprompt.companion.reader.MultibotProtocol.COMMAND)) {
+                session.close()
+                throw SshProblem.Connection("The host refused Multibot daemon startup; check ~/.multibot/multibotd")
+            }
+            return object : dev.multiprompt.companion.reader.MultibotTransport {
+                override val stdout = session.stdout
+                override val stderr = session.stderr
+                override suspend fun write(bytes: ByteArray) { session.write(bytes) }
+                override suspend fun exitDescription(): String = session.exitInfo.await().toString()
+                override suspend fun close() {
+                    runCatching { session.close() }
+                    runCatching { client.disconnect() }
+                }
+            }
+        } catch (failure: Exception) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { runCatching { client.disconnect() } }
+            throw failure
+        }
+    }
+
     suspend fun connect(host: HostProfile, keepAlive: Boolean = false): SshClient = openClient(host, pooled = keepAlive)
 
     private suspend fun openClient(host: HostProfile, pooled: Boolean): SshClient = withContext(Dispatchers.IO) {

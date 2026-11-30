@@ -60,6 +60,9 @@ class MultipromptApplication : Application() {
         val prefix = "CONNECTOR_SOURCES = {'claude':'${encode(claude)}','codex':'${encode(codex)}'}\nMP_SEND_SOURCE = '${encode(mpSend)}'\nFEEDBACK_SOURCE = '${encode(feedback)}'\nMULTIBOT_APP_VERSION = 'android-${BuildConfig.VERSION_NAME}'\n"
         prefix.toByteArray(Charsets.UTF_8) + reader
     }
+    fun multibotConnection(host: dev.multiprompt.companion.model.HostProfile) =
+        dev.multiprompt.companion.reader.MultibotConnection(sshRepository, host)
+
     val sshRepository by lazy { SshRepository(secretStore) }
     val deepgramDictation by lazy { DeepgramDictation(this, secretStore) }
     val updateManager by lazy { UpdateManager(this) }

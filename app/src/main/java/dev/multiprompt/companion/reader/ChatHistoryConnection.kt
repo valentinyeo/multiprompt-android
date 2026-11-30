@@ -62,7 +62,7 @@ class ChatHistoryConnection(
     private val beforeAdmission: (suspend () -> Unit)? = null,
     private val stallMillis: Long = ConversationLoad.TIMEOUT_MS,
     internal val pollGate: ChatPollGate,
-) : AutoCloseable {
+) : ChatHistorySource, AutoCloseable {
     private sealed interface Command {
         data class Submit(val text: String, val generation: Long, val result: CompletableDeferred<PromptAdmission>, val replaces: String? = null, val messageId: String? = null) : Command
         data class Action(val kind: String, val id: String, val epoch: Long?, val attempt: String?, val generation: Long, val result: CompletableDeferred<MessageActionResult>, val target: MessageJournal.Entry? = null, val line: ((Long, String) -> String)? = null) : Command {
@@ -75,7 +75,7 @@ class ChatHistoryConnection(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _state = MutableStateFlow(ChatHistoryState())
-    val state: StateFlow<ChatHistoryState> = _state.asStateFlow()
+    override val state: StateFlow<ChatHistoryState> = _state.asStateFlow()
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val retryNudge = Channel<Unit>(Channel.CONFLATED)
     private val resyncs = Channel<CompletableDeferred<Unit>>(Channel.UNLIMITED)
@@ -107,9 +107,9 @@ class ChatHistoryConnection(
     private val hostDrafts = mutableMapOf<String, Map<String, String>>()
     private val sweptRows = mutableSetOf<String>()
     private val _hostClosed = MutableStateFlow<Set<String>>(emptySet())
-    val hostClosed: StateFlow<Set<String>> = _hostClosed.asStateFlow()
+    override val hostClosed: StateFlow<Set<String>> = _hostClosed.asStateFlow()
     private val _hostError = MutableStateFlow<String?>(null)
-    val hostError: StateFlow<String?> = _hostError.asStateFlow()
+    override val hostError: StateFlow<String?> = _hostError.asStateFlow()
 
     private val visibility = pollGate.onChange(::select)
 
@@ -185,19 +185,19 @@ class ChatHistoryConnection(
         return result.await()
     }
 
-    fun nudge(): Boolean = retryNudge.trySend(Unit).isSuccess
+    override fun nudge(): Boolean = retryNudge.trySend(Unit).isSuccess
 
-    fun actionToken(): Long = generation
+    override fun actionToken(): Long = generation
     suspend fun checkStatus(id: String, observed: Long = generation) = action("status", id, observed = observed)
-    suspend fun replayUnknown(id: String, observed: Long = generation) = action("replay", id, observed = observed)
+    override suspend fun replayUnknown(id: String, observed: Long) = action("replay", id, observed = observed)
     suspend fun retryFailed(row: MessageProtocol.Row, confirmed: Boolean, observed: Long = generation): MessageActionResult =
         if (!confirmed) MessageActionResult.Rejected("Retry requires confirmation") else action("retry", row.id, row.epoch, row.attempt, observed)
-    suspend fun dismiss(row: MessageProtocol.Row, observed: Long = generation) = action("dismiss", row.id, row.epoch, row.attempt, observed)
-    suspend fun sendAgain(row: MessageProtocol.Row): PromptAdmission = submit(row.text, row.id)
+    override suspend fun dismiss(row: MessageProtocol.Row, observed: Long) = action("dismiss", row.id, row.epoch, row.attempt, observed)
+    override suspend fun sendAgain(row: MessageProtocol.Row): PromptAdmission = submit(row.text, row.id)
     suspend fun editWaiting(id: String, text: String): QueuedEdit.Outcome =
         QueuedEdit.run(_state.value.replica?.messages?.get(id), text, { dismiss(it) }, { newText, replaces -> submit(newText, replaces) })
-    suspend fun removeUnknown(id: String, observed: Long = generation) = action("removeUnknown", id, observed = observed)
-    suspend fun recoverReset(id: String, observed: Long = generation): MessageActionResult {
+    override suspend fun removeUnknown(id: String, observed: Long) = action("removeUnknown", id, observed = observed)
+    override suspend fun recoverReset(id: String, observed: Long): MessageActionResult {
         require(id.isNotEmpty())
         return action("reset", id, observed = observed)
     }
@@ -244,7 +244,7 @@ class ChatHistoryConnection(
         return true
     }
 
-    fun answerHost(card: PendingQuestion, choices: Set<Int>, other: String): Boolean {
+    override fun answerHost(card: PendingQuestion, choices: Set<Int>, other: String): Boolean {
         val request = _state.value.replica?.host?.request?.takeIf { it.id == card.callId && card.host == it.kind } ?: return false
         val line: (Long, String) -> String = when (request.kind) {
             "approval" -> {
@@ -295,9 +295,9 @@ class ChatHistoryConnection(
         return result.await()
     }
 
-    fun nearTop(value: Boolean) { nearTop = value; if (value) wake.trySend(Unit) }
-    fun awaitingMessages(value: Boolean) { if (value != awaitingMessages) { awaitingMessages = value; if (value) wake.trySend(Unit) } }
-    fun deliveryIds(ids: List<String>) { if (deliveryIds != ids) { deliveryIds = ids; wake.trySend(Unit) } }
+    override fun nearTop(value: Boolean) { nearTop = value; if (value) wake.trySend(Unit) }
+    override fun awaitingMessages(value: Boolean) { if (value != awaitingMessages) { awaitingMessages = value; if (value) wake.trySend(Unit) } }
+    override fun deliveryIds(ids: List<String>) { if (deliveryIds != ids) { deliveryIds = ids; wake.trySend(Unit) } }
     fun resync(): CompletableDeferred<Unit> = CompletableDeferred<Unit>().also {
         if (resyncs.trySend(it).isFailure) it.cancel()
         wake.trySend(Unit)
