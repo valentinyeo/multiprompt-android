@@ -115,7 +115,8 @@ class MultibotConnection internal constructor(
         }
         if (waiter != null && waiter.accepts(event)) {
             waiter.result.complete(event)
-            if (event is MultibotProtocol.Event.SessionSpawned) _directory.emit(event)
+            if (event is MultibotProtocol.Event.SessionSpawned || event is MultibotProtocol.Event.SessionUpdated ||
+                event is MultibotProtocol.Event.SessionArchived) _directory.emit(event)
             return
         }
         when (event) {
@@ -156,6 +157,29 @@ class MultibotConnection internal constructor(
 
     suspend fun listSessions(limit: Int = 50, includeArchived: Boolean = false): List<MultibotSessionSummary> =
         (request(MultibotProtocol.Request.ListSessions(limit, includeArchived)) { it is MultibotProtocol.Event.Sessions } as MultibotProtocol.Event.Sessions).sessions
+
+    suspend fun listLifecycleSessions(limit: Int = 100): List<MultibotSessionSummary> =
+        (request(MultibotProtocol.Request.ListLifecycleSessions(limit)) { it is MultibotProtocol.Event.Sessions } as MultibotProtocol.Event.Sessions).sessions
+
+    suspend fun renameSession(session: TmuxSession, title: String): MultibotProtocol.Event.SessionUpdated {
+        require(session.hostId == hostId && session.isMultibot)
+        require(title.isNotBlank())
+        return request(MultibotProtocol.Request.RenameSession(session.multibotSessionId, session.multibotAgent, session.multibotSourcePath, title)) {
+            it is MultibotProtocol.Event.SessionUpdated && it.session.id == session.multibotSessionId
+        } as MultibotProtocol.Event.SessionUpdated
+    }
+
+    suspend fun archiveSession(session: TmuxSession, killProcess: Boolean = false): MultibotProtocol.Event.SessionArchived {
+        require(session.hostId == hostId && session.isMultibot)
+        return request(MultibotProtocol.Request.ArchiveSession(session.multibotSessionId, session.multibotAgent, session.multibotSourcePath, killProcess)) {
+            it is MultibotProtocol.Event.SessionArchived && it.sessionId == session.multibotSessionId && it.archived
+        } as MultibotProtocol.Event.SessionArchived
+    }
+
+    suspend fun unarchiveSession(sessionId: String): MultibotProtocol.Event.SessionArchived =
+        request(MultibotProtocol.Request.UnarchiveSession(sessionId)) {
+            it is MultibotProtocol.Event.SessionArchived && it.sessionId == sessionId && !it.archived
+        } as MultibotProtocol.Event.SessionArchived
 
     suspend fun watchDirectory() { requestLock.withLock { write(connect(), MultibotProtocol.Request.WatchDirectory) } }
     suspend fun unwatchDirectory() { transport?.let { write(it, MultibotProtocol.Request.UnwatchDirectory) } }

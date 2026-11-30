@@ -75,7 +75,24 @@ def seed():
                 text = 'OLDER_ANDROID_215' if index == 0 else f'History {index}'
                 if index == 239:
                     text = f'NEWEST_ANDROID_215_{agent}'
-                output.write(json.dumps(row(agent, index, text)) + '\n')
+                entry = row(agent, index, text)
+                if agent == 'claude' and index == 239:
+                    entry['message']['content'] += [
+                        {'type': 'tool_use', 'id': 'edit-218', 'name': 'Edit', 'summary': 'Update config',
+                         'input': {'file_path': '/home/verifyssh/config.json', 'description': 'Update config',
+                                   'old_string': 'removed', 'new_string': 'added'}},
+                        {'type': 'tool_use', 'id': 'todos-218', 'name': 'TodoWrite',
+                         'input': {'todos': [{'content': 'Verify Wave 4 todos', 'status': 'in_progress'}]}},
+                    ]
+                output.write(json.dumps(entry) + '\n')
+                if agent == 'claude' and index == 239:
+                    output.write(json.dumps({
+                        'type': 'user', 'uuid': 'results-218', 'timestamp': entry['timestamp'],
+                        'message': {'role': 'user', 'content': [
+                            {'type': 'tool_result', 'tool_use_id': 'edit-218', 'content': 'TOOL_OUTPUT_218'},
+                            {'type': 'tool_result', 'tool_use_id': 'todos-218', 'content': 'Saved'},
+                        ]},
+                    }) + '\n')
     path('archived').parent.mkdir(parents=True, exist_ok=True)
     metadata['sessions'][ARCHIVED] = {'agent': 'antigravity', 'title': 'Android archived', 'cwd': str(HOME), 'source_path': str(path('archived')), 'updated_at_ms': int(time.time() * 1000)}
     with path('archived').open('w') as output:
@@ -98,8 +115,20 @@ def proof():
     log = requests()
     forbidden = set(request['op'] for request in log) - {'hello', 'list_sessions', 'watch_directory', 'unwatch_directory', 'watch_session', 'unwatch_session', 'read_history',
                                                          'send_prompt', 'cancel_queued_prompt', 'interrupt_session', 'spawn_session',
-                                                         'list_commands', 'list_harnesses', 'switch_harness', 'send_cross_session'}
+                                                         'list_commands', 'list_harnesses', 'switch_harness', 'send_cross_session',
+                                                         'list_lifecycle_sessions', 'rename_session', 'archive_session', 'unarchive_session'}
     assert not forbidden, forbidden
+    renames = [r for r in log if r['op'] == 'rename_session']
+    assert any(r['session_id'] == 'android-claude' and r['title'] == 'Renamed Wave 4' for r in renames), renames
+    archives = [r for r in log if r['op'] == 'archive_session']
+    assert any(r['session_id'] == 'android-claude' and r['kill_process'] is False for r in archives), archives
+    assert any(r['op'] == 'unarchive_session' and r['session_id'] == 'android-claude' for r in log), log
+    metadata = json.loads((ROOT / 'metadata.json').read_text())
+    assert metadata['sessions']['android-claude']['title'] == 'Renamed Wave 4', metadata
+    assert 'android-claude' not in json.loads((ROOT / 'archive.json').read_text()).get('archived', {})
+    transcript = path('claude').read_text()
+    assert 'TOOL_OUTPUT_218' in transcript and 'Verify Wave 4 todos' in transcript
+    assert any(r['op'] == 'list_lifecycle_sessions' for r in log), log
     assert any(r['op'] == 'read_history' and r.get('before_offset', 0) > 0 for r in log), log
     for agent in ['antigravity', 'claude']:
         assert any(r['op'] == 'watch_session' and r['agent'] == agent for r in log)
@@ -154,6 +183,9 @@ def proof():
         'cross_session_texts': [r['text'] for r in crosses],
         'switch_target': [r['target']['agent'] for r in switches],
         'optioned_sends': len(optioned),
+        'renamed': [r['title'] for r in renames],
+        'archive_kill_process': [r['kill_process'] for r in archives],
+        'restored': 'android-claude',
         'agents': AGENTS,
     }, indent=2))
 

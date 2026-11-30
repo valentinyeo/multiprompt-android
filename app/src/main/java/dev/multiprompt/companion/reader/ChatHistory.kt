@@ -49,9 +49,7 @@ data class ChatHistory(
             val indicators = message.blocks.mapNotNull { block ->
                 when (block) {
                     is MultibotMessageBlock.Text -> null
-                    is MultibotMessageBlock.ToolUse -> "[Tool: ${block.name}${block.summary.takeIf { it.isNotBlank() }?.let { " — $it" }.orEmpty()}]"
-                    is MultibotMessageBlock.Image -> "[Image]"
-                    is MultibotMessageBlock.QuestionPrompt -> "[Question] " + block.questions.joinToString("; ") { it.question }
+                    is MultibotMessageBlock.ToolUse, is MultibotMessageBlock.Image, is MultibotMessageBlock.QuestionPrompt -> null
                     is MultibotMessageBlock.Unknown -> "[${block.type}]"
                 }
             }

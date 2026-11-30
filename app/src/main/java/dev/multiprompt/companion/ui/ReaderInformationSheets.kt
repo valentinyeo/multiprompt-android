@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.multiprompt.companion.model.SessionWorker
 import dev.multiprompt.companion.ssh.TmuxText
 import java.util.Locale
 import kotlinx.coroutines.flow.StateFlow
@@ -111,5 +112,27 @@ internal fun SessionHistorySheet(
             }
         }
         KitPrimaryButton("Back to live", onClick = onDismiss)
+    }
+}
+
+@Composable
+internal fun ActiveWorkersSheet(subworkers: List<SessionWorker>, parentWorking: Boolean, onDismiss: () -> Unit) {
+    KitSheet(onDismiss = onDismiss) {
+        Text("Active workers", style = Kit.Heading, color = Kit.Text)
+        Text(if (parentWorking) "Chat is working" else "Chat is available while workers run", style = Kit.Hint, color = Kit.TextMuted)
+        Column(
+            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            subworkers.forEach { worker ->
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(worker.label, style = Kit.BodyStrong, color = Kit.Text)
+                    listOf(worker.ticket, worker.runtime, worker.model, worker.cwd).filterNotNull().filter { it.isNotBlank() }.forEach {
+                        Text(it, style = Kit.Hint, color = Kit.TextMuted)
+                    }
+                }
+            }
+        }
+        KitPrimaryButton("Close", onClick = onDismiss)
     }
 }

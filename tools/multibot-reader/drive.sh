@@ -79,6 +79,14 @@ tap_desc Back
 wait_for_text Inbox
 tap_text 'Android claude'
 wait_for_text NEWEST_ANDROID_215_claude
+tap_text 'Edit'
+wait_for_text TOOL_OUTPUT_218
+wait_for_text '+added'
+wait_for_text '-removed'
+wait_for_text 'Verify Wave 4 todos'
+shot multibot-tools
+python3 "$scripts/mpa" proof --name multibot-tools --require-text TOOL_OUTPUT_218 --require-text='+added' --require-text='-removed' --require-text 'Verify Wave 4 todos'
+tap_text 'Edit'
 sudo rm -f /home/verifyssh/.multibot/claude-release
 fill 'Message Android claude' FIRST_ANDROID_216
 tap_desc 'Send prompt'
@@ -173,6 +181,39 @@ tap_text Antigravity
 wait_for_text 'Switched to Antigravity'
 wait_for_text NEWEST_ANDROID_215_codex
 shot multibot-switch
+
+tap_desc Back
+wait_for_text Inbox
+tap_text 'Android claude'
+tap_desc 'Session actions'
+tap_text Rename
+wait_for_text 'Rename session'
+fill 'Name' 'Renamed%sWave%s4'
+tap_text Rename
+wait_for_text 'Renamed Wave 4'
+shot multibot-renamed
+python3 "$scripts/mpa" proof --name multibot-renamed --require-text 'Renamed Wave 4'
+tap_desc 'Session actions'
+tap_text Archive
+tap_desc Back
+wait_for_text Inbox
+tap_text Inbox
+tap_text Archive
+wait_for_text 'Renamed Wave 4'
+shot multibot-archive-bucket
+tap_text 'Renamed Wave 4'
+wait_for_text CLAUDE_STUB_MENTION_217
+shot multibot-archive-history
+python3 "$scripts/mpa" proof --name multibot-archive-history --require-text 'Renamed Wave 4' --require-text CLAUDE_STUB_MENTION_217
+tap_desc 'Session actions'
+tap_text Restore
+tap_desc Back
+wait_for_text Archive
+tap_text Archive
+tap_text Inbox
+wait_for_text 'Renamed Wave 4'
+shot multibot-restored
+python3 "$scripts/mpa" proof --name multibot-restored --require-text Inbox --require-text 'Renamed Wave 4'
 
 sudo cat /home/verifyssh/.multibot/android-requests.jsonl > "$EVIDENCE/multibot-requests.jsonl"
 sudo -u verifyssh python3 /home/verifyssh/.multibot/fixture.py proof > "$EVIDENCE/multibot-host-proof.json"

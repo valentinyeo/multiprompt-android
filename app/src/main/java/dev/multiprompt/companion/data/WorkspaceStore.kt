@@ -95,6 +95,18 @@ class WorkspaceStore(context: Context) {
         val current = load().toMutableList()
         var changed = false
         sessions.forEach { session ->
+            if (session.workspaceName.isNotBlank()) {
+                if (current.none { it.hostId == session.hostId && it.name.equals(session.workspaceName, ignoreCase = true) }) {
+                    current += Workspace(
+                        id = UUID.nameUUIDFromBytes("${session.hostId}::name::${session.workspaceName.lowercase()}".toByteArray()).toString(),
+                        name = session.workspaceName,
+                        hostId = session.hostId,
+                        remotePath = projectRoot(session.workingDirectory).orEmpty(),
+                    )
+                    changed = true
+                }
+                return@forEach
+            }
             val root = projectRoot(session.workingDirectory) ?: return@forEach
             if (current.none { it.hostId == session.hostId && it.remotePath == root }) {
                 current += Workspace(
@@ -108,7 +120,7 @@ class WorkspaceStore(context: Context) {
         }
         if (changed) save(current)
         val hasOther = sessions.any { session ->
-            workspaceIdFor(session, current) == null
+            workspaceIdFor(session, current) == OTHER_WORKSPACE_ID
         }
         return (current + if (hasOther) listOf(otherWorkspace()) else emptyList())
             .sortedBy { it.name.lowercase() }
@@ -117,8 +129,11 @@ class WorkspaceStore(context: Context) {
     fun workspaceIdFor(session: TmuxSession, workspaces: List<Workspace>): String? {
         val sessionKey = SessionReadStore.key(session.hostId, session.name)
         preferences.getString("$ASSIGNMENT_PREFIX$sessionKey", null)?.let { assigned ->
-            if (assigned == OTHER_WORKSPACE_ID) return assigned
-            if (workspaces.any { it.id == assigned }) return assigned
+            return assigned
+        }
+        if (session.workspaceName.isNotBlank()) {
+            workspaces.firstOrNull { it.hostId == session.hostId && it.name.equals(session.workspaceName, ignoreCase = true) }
+                ?.let { return it.id }
         }
         return workspaces
             .asSequence()
@@ -129,7 +144,7 @@ class WorkspaceStore(context: Context) {
             }
             .maxByOrNull { it.remotePath.length }
             ?.id
-            ?: workspaces.firstOrNull { it.id == OTHER_WORKSPACE_ID }?.id
+            ?: OTHER_WORKSPACE_ID
     }
 
     fun assign(session: TmuxSession, workspaceId: String) {
