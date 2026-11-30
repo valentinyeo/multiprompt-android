@@ -48,6 +48,10 @@ test('only the verdict and cheap unconditional PR jobs are required', async () =
       if (blocks[i] !== 'pick') jobs.push(explicit ?? blocks[i]);
     }
   }
+  const verifier = readFileSync(path.join(directory, 'pstack-verifier.yml'), 'utf8');
+  assert.doesNotMatch(verifier, /^  pull_request:/m);
+  assert.match(verifier, /^on:\n  workflow_dispatch:/m);
+  jobs.push('pstack-verifier');
   assert.deepEqual([...requiredChecks].sort(), jobs.sort());
 });
 

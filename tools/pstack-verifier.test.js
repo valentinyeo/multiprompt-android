@@ -908,7 +908,7 @@ test('the pick and judge jobs check out only the scripts and the journey maps, n
   assert.match(jobBlock(workflow, 'pstack-verifier'), /\.claude\/skills\/verify-multiprompt-android\/features/);
 });
 
-test('every PR to main gets an unconditional pstack-verifier result, including drafts, forks and dependabot', () => {
+test('pstack-verifier runs only on demand, never from a pull request', () => {
   const workflow = read('.github/workflows/pstack-verifier.yml');
   assert.match(jobBlock(workflow, 'pstack-verifier'), /^ {4}name: pstack-verifier$/m);
   assert.match(jobBlock(workflow, 'pstack-verifier'), /needs: \[pick, journeys, parents, speed\]/);
@@ -917,9 +917,10 @@ test('every PR to main gets an unconditional pstack-verifier result, including d
   assert.doesNotMatch(pick, /^ {4}if:/m);
   assert.match(jobBlock(workflow, 'pstack-verifier'), /^ {4}if: \$\{\{ always\(\) \}\}$/m);
   const triggers = topBlock(workflow, 'on').join('\n');
-  assert.match(triggers, /branches: \[main\]/);
-  assert.doesNotMatch(triggers, /paths(?:-ignore)?:/);
-  assert.match(workflow, /types: \[opened, reopened, synchronize, ready_for_review, edited\]/);
+  assert.match(triggers, /^ {2}workflow_dispatch:$/m);
+  assert.doesNotMatch(triggers, /^ {2}pull_request:/m);
+  assert.doesNotMatch(triggers, /branches: \[main\]/);
+  assert.doesNotMatch(triggers, /types: \[opened/);
   assert.match(workflow, /cancel-in-progress: true/);
 });
 
