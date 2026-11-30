@@ -18,8 +18,8 @@ internal object ChatOpenAnchor {
         return first
     }
 
-    fun leading(questionCount: Int, showDots: Boolean, showModelChoices: Boolean): Int =
-        questionCount + (if (showDots) 1 else 0) + (if (showModelChoices) 1 else 0)
+    fun leading(questionCount: Int, showDots: Boolean): Int =
+        questionCount + (if (showDots) 1 else 0)
 
     fun listIndex(messages: List<ChatHistoryMessage>, key: String?, leading: Int): Int? {
         if (key == null) return null

@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 mpa="$scripts/mpa"
 sudo cat /home/verifyssh/reader-requests.jsonl > "$EVIDENCE/pi-model-requests-before.jsonl"
-"$mpa" read --wait-text pi-fast
-"$mpa" read --wait-text pi-deep
+"$mpa" read --wait-absent pi-fast
+"$mpa" read --wait-absent pi-deep
 scroll_to_newest
-"$mpa" read --select visible --value pi-fast --extra enabled
-"$mpa" read --select visible --value pi-deep --extra enabled
 "$mpa" screenshot pi-model-choices
-"$mpa" proof --name pi-model-choices --require-text pi-fast --require-text pi-deep --forbid-text PI_PANE_ONLY_545 --forbid-desc 'Jump to newest'
+"$mpa" proof --name pi-model-choices --require-text PI_HISTORY_CAUGHT_UP_2569 --forbid-text pi-fast --forbid-text pi-deep --forbid-text ' · current' --forbid-text PI_PANE_ONLY_545 --forbid-desc 'Jump to newest'
 sudo cat /home/verifyssh/reader-requests.jsonl > "$EVIDENCE/pi-model-requests-after.jsonl"
+printf '7\tmodels\tpi\t-\t-\t\n' | sudo -u verifyssh env HOME=/home/verifyssh python3 /home/verifyssh/ai-switch-fixture.py --serve > /dev/null
 sudo cat /home/verifyssh/ai-switch-models.json > "$EVIDENCE/pi-models-served.json"
 python3 - "$EVIDENCE" > "$EVIDENCE/pi-model-host.json" <<'PYMODEL'
 import json
-from pathlib import Path
 import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
 root = Path(sys.argv[1])
 models = json.loads((root / 'pi-models-served.json').read_text())
 assert [model['name'] for model in models] == ['pi-fast', 'pi-deep'], models
@@ -24,7 +24,11 @@ requests = [row for row in after[len(before):] if row['session'] == 'live-verify
 history = [row for row in requests if row['kind'] == 'history']
 assert history, 'Pi chat never queried structured history'
 assert not [row for row in requests if row['kind'] == 'snapshot'], 'Pi chat captured pane text'
-print(json.dumps(dict(models=models, history_queries=len(history), pane_captures=0)))
+screen, = sorted(root.glob('*-pi-model-choices.xml'))
+texts = [node.get('text') or '' for node in ET.parse(screen).getroot().iter('node')]
+served = [model['name'] for model in models]
+assert not [text for text in texts if text.split(' ·')[0] in served], 'PI_MODEL_BUTTONS_PRESENT: chat view still shows the served models as buttons'
+print(json.dumps(dict(models=models, history_queries=len(history), pane_captures=0, model_buttons=[])))
 PYMODEL
 "$mpa" fill 'Message verify-session' PI_LOGIN_PROMPT_2276
 "$mpa" tap desc 'Send prompt'

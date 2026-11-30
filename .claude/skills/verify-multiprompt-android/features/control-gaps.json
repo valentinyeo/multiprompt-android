@@ -9,7 +9,6 @@
     "bot-look.use-picture-change-picture",
     "bot-look.remove-picture",
     "native-chat.retry",
-    "native-chat.choose-a-model-from-terminal-picker",
     "native-chat.dismiss-native-chat",
     "native-chat.cancel",
     "native-chat.send-again",

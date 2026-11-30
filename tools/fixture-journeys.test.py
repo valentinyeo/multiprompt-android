@@ -273,13 +273,15 @@ class FixtureJourneyTest(unittest.TestCase):
             self.assertEqual('@mp\t7\tmodels\tok\t-\t2\nM\tpi-fast\tanthropic\t\nM\tpi-deep\tanthropic\t\n@@MP_END@@\n', output.getvalue())
             self.assertEqual([dict(name='pi-fast', provider='anthropic'), dict(name='pi-deep', provider='anthropic')], json.loads((home / 'ai-switch-models.json').read_text()))
 
-    def test_pi_model_row_proof_rejects_pane_reads_and_missing_history(self):
+    def test_pi_model_row_proof_rejects_pane_reads_missing_history_and_model_buttons(self):
         program = (SCRIPTS / 'pi-login-drive.sh').read_text().split("<<'PYMODEL'\n", 1)[1].split('\nPYMODEL', 1)[0]
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary)
             (home / 'pi-models-served.json').write_text(json.dumps([dict(name='pi-fast', provider='anthropic'), dict(name='pi-deep', provider='anthropic')]))
             before = dict(session='live-verify-session', kind='history', at=1)
             (home / 'pi-model-requests-before.jsonl').write_text(json.dumps(before) + '\n')
+            screen = '<hierarchy><node class="android.widget.TextView" package="dev.multiprompt.companion.debug" text="{}" bounds="[40,300][300,340]" /></hierarchy>'
+            (home / '01-pi-model-choices.xml').write_text(screen.format('PI_HISTORY_CAUGHT_UP_2569'))
             for kinds, valid in ((['history'], True), (['history', 'snapshot'], False), ([], False)):
                 with self.subTest(kinds=kinds):
                     rows = [before] + [dict(session='live-verify-session', kind=kind, at=index + 2) for index, kind in enumerate(kinds)]
@@ -288,6 +290,11 @@ class FixtureJourneyTest(unittest.TestCase):
                     self.assertEqual(valid, result.returncode == 0, result.stdout + result.stderr)
                     if valid:
                         self.assertEqual(0, json.loads(result.stdout)['pane_captures'])
+            (home / 'pi-model-requests-after.jsonl').write_text((home / 'pi-model-requests-before.jsonl').read_text() + json.dumps(dict(session='live-verify-session', kind='history', at=2)) + '\n')
+            (home / '01-pi-model-choices.xml').write_text(screen.format('pi-deep'))
+            result = subprocess.run([sys.executable, '-B', '-c', program, str(home)], capture_output=True, text=True)
+            self.assertNotEqual(0, result.returncode)
+            self.assertIn('PI_MODEL_BUTTONS_PRESENT', result.stderr)
 
     def test_ai_switch_pi_receipts_and_replies_follow_the_received_messages(self):
         fixture = load('ai_switch_pi', SCRIPTS / 'ai-switch-fixture.py')

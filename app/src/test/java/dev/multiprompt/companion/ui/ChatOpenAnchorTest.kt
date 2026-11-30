@@ -67,17 +67,17 @@ class ChatOpenAnchorTest {
     }
 
     @Test
-    fun leadingCountsQuestionsWorkingDotsAndModelChoices() {
-        assertEquals(0, ChatOpenAnchor.leading(0, showDots = false, showModelChoices = false))
-        assertEquals(3, ChatOpenAnchor.leading(2, showDots = true, showModelChoices = false))
-        assertEquals(4, ChatOpenAnchor.leading(2, showDots = true, showModelChoices = true))
+    fun leadingCountsQuestionsAndWorkingDots() {
+        assertEquals(0, ChatOpenAnchor.leading(0, showDots = false))
+        assertEquals(3, ChatOpenAnchor.leading(2, showDots = true))
+        assertEquals(2, ChatOpenAnchor.leading(2, showDots = false))
     }
 
     @Test
     fun listIndexSkipsTheLeadingChatControls() {
         val messages = listOf(message("assistant", "a"), message("assistant", "b"))
-        assertEquals(3, ChatOpenAnchor.listIndex(messages, "a", ChatOpenAnchor.leading(2, showDots = false, showModelChoices = false)))
-        assertEquals(5, ChatOpenAnchor.listIndex(messages, "a", ChatOpenAnchor.leading(2, showDots = true, showModelChoices = true)))
+        assertEquals(3, ChatOpenAnchor.listIndex(messages, "a", ChatOpenAnchor.leading(2, showDots = false)))
+        assertEquals(4, ChatOpenAnchor.listIndex(messages, "a", ChatOpenAnchor.leading(2, showDots = true)))
     }
 
     @Test

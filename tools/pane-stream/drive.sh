@@ -20,7 +20,6 @@ fill 'Message claude-control' HOLD_545_DOTS
 tap_desc 'Send prompt'
 wait_for_text HOLD_545_DOTS
 select_node visible Working
-wait_for_text Opus
 shot pane-stream-chat-awaiting
 cp "$EVIDENCE/$(printf %02d "$step")-pane-stream-chat-awaiting.xml" "$EVIDENCE/pane-stream-chat-awaiting.xml"
 python3 tools/pane-stream/question.py > "$EVIDENCE/pane-stream-question.jsonl"

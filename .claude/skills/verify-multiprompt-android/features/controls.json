@@ -152,16 +152,7 @@
       "screen": "Native chat",
       "label": "Retry",
       "site": "app/src/main/java/dev/multiprompt/companion/ui/ChatHistoryList.kt:ChatHistoryView:KitSecondaryButton:6671d6e7a5f6ea0c:1",
-      "source": "app/src/main/java/dev/multiprompt/companion/ui/ChatHistoryList.kt:148",
-      "journey": null,
-      "missing": "No automated journey exercises this control and checks its result."
-    },
-    {
-      "id": "native-chat.choose-a-model-from-terminal-picker",
-      "screen": "Native chat",
-      "label": "Choose a model from terminal picker",
-      "site": "app/src/main/java/dev/multiprompt/companion/ui/ChatHistoryList.kt:ChatHistoryView:KitSecondaryButton:6f2359c00072d10e:1",
-      "source": "app/src/main/java/dev/multiprompt/companion/ui/ChatHistoryList.kt:153",
+      "source": "app/src/main/java/dev/multiprompt/companion/ui/ChatHistoryList.kt:155",
       "journey": null,
       "missing": "No automated journey exercises this control and checks its result."
     },
@@ -170,7 +161,7 @@
       "screen": "Resend confirmation",
       "label": "Dismiss Native chat",
       "site": "app/src/main/java/dev/multiprompt/companion/ui/ChatHistoryList.kt:ChatHistoryList:KitSheet:c111d81bd3aeb3d3:1",
-      "source": "app/src/main/java/dev/multiprompt/companion/ui/ChatHistoryList.kt:297",
+      "source": "app/src/main/java/dev/multiprompt/companion/ui/ChatHistoryList.kt:299",
       "journey": null,
       "missing": "No automated journey exercises this control and checks its result."
     },
@@ -179,7 +170,7 @@
       "screen": "Resend confirmation",
       "label": "Cancel",
       "site": "app/src/main/java/dev/multiprompt/companion/ui/ChatHistoryList.kt:ChatHistoryList:KitSecondaryButton:2564bd4f508637fd:1",
-      "source": "app/src/main/java/dev/multiprompt/companion/ui/ChatHistoryList.kt:300",
+      "source": "app/src/main/java/dev/multiprompt/companion/ui/ChatHistoryList.kt:302",
       "journey": null,
       "missing": "No automated journey exercises this control and checks its result."
     },
@@ -188,7 +179,7 @@
       "screen": "Resend confirmation",
       "label": "Send again",
       "site": "app/src/main/java/dev/multiprompt/companion/ui/ChatHistoryList.kt:ChatHistoryList:KitPrimaryButton:8063167e20cb06d9:1",
-      "source": "app/src/main/java/dev/multiprompt/companion/ui/ChatHistoryList.kt:301",
+      "source": "app/src/main/java/dev/multiprompt/companion/ui/ChatHistoryList.kt:303",
       "journey": null,
       "missing": "No automated journey exercises this control and checks its result."
     },
@@ -206,7 +197,7 @@
       "screen": "Native chat",
       "label": "Edit",
       "site": "app/src/main/java/dev/multiprompt/companion/ui/ChatHistoryList.kt:ChatHistoryList:KitSecondaryButton:14a09395620f660f:1",
-      "source": "app/src/main/java/dev/multiprompt/companion/ui/ChatHistoryList.kt:429",
+      "source": "app/src/main/java/dev/multiprompt/companion/ui/ChatHistoryList.kt:434",
       "journey": null,
       "missing": "No automated journey exercises this control and checks its result."
     },
@@ -215,7 +206,7 @@
       "screen": "Native chat",
       "label": "Remove",
       "site": "app/src/main/java/dev/multiprompt/companion/ui/ChatHistoryList.kt:ChatHistoryList:KitSecondaryButton:d5e3a0ba347eb568:1",
-      "source": "app/src/main/java/dev/multiprompt/companion/ui/ChatHistoryList.kt:434",
+      "source": "app/src/main/java/dev/multiprompt/companion/ui/ChatHistoryList.kt:439",
       "journey": null,
       "missing": "No automated journey exercises this control and checks its result."
     },
@@ -224,7 +215,7 @@
       "screen": "Native chat",
       "label": "Send again",
       "site": "app/src/main/java/dev/multiprompt/companion/ui/ChatHistoryList.kt:ChatHistoryList:KitSecondaryButton:3a451d684a797c54:1",
-      "source": "app/src/main/java/dev/multiprompt/companion/ui/ChatHistoryList.kt:435",
+      "source": "app/src/main/java/dev/multiprompt/companion/ui/ChatHistoryList.kt:440",
       "journey": null,
       "missing": "No automated journey exercises this control and checks its result."
     },
@@ -5582,7 +5573,6 @@
         "move-session-to-workspace.cancel",
         "move-to-group.cancel",
         "native-chat.cancel",
-        "native-chat.choose-a-model-from-terminal-picker",
         "native-chat.edit",
         "native-chat.remove",
         "native-chat.retry",
