@@ -17,15 +17,11 @@ shot multibot-directory
 tap_text 'Android antigravity'
 wait_for_text NEWEST_ANDROID_215_antigravity
 shot multibot-newest
-python3 "$scripts/mpa" proof --name multibot-newest --require-text NEWEST_ANDROID_215_antigravity --require-text 'Read-only Multibot chat'
+python3 "$scripts/mpa" proof --name multibot-newest --require-text NEWEST_ANDROID_215_antigravity --forbidden-text 'Read-only Multibot chat'
 sudo -u verifyssh python3 /home/verifyssh/.multibot/fixture.py append antigravity live LIVE_ANDROID_215
 wait_for_text LIVE_ANDROID_215
 shot multibot-live
 python3 "$scripts/mpa" proof --name multibot-live --require-text LIVE_ANDROID_215
-fill 'Message Android antigravity' BLOCKED_ANDROID_215
-tap_desc 'Send prompt'
-wait_for_text 'Sending on Multibot hosts is coming next; read-only in this release'
-shot multibot-read-only
 adb shell input keyevent KEYCODE_HOME
 sudo -u verifyssh python3 /home/verifyssh/.multibot/fixture.py append antigravity background BACKGROUND_ANDROID_215
 adb shell am start -W -n "$package/dev.multiprompt.companion.MainActivity"
@@ -41,13 +37,55 @@ wait_for_text OLDER_ANDROID_215
 shot multibot-older
 python3 "$scripts/mpa" proof --name multibot-older --require-text OLDER_ANDROID_215
 tap_desc 'Close search'
+fill 'Message Android antigravity' DAEMON_ANDROID_216
+tap_desc 'Send prompt'
+wait_for_text AGY_STUB_REPLY_1
+shot multibot-reply
+python3 "$scripts/mpa" proof --name multibot-reply --require-text DAEMON_ANDROID_216 --require-text AGY_STUB_REPLY_1
+tap_desc 'Session actions'
+tap_text 'Interrupt session'
+wait_for_text 'no active hosted process for session'
+shot multibot-interrupt
+python3 "$scripts/mpa" proof --name multibot-interrupt --require-text 'no active hosted process for session'
+sudo -u verifyssh python3 /home/verifyssh/.multibot/fixture.py archive android-antigravity
+fill 'Message Android antigravity' ARCHIVE_ANDROID_216
+tap_desc 'Send prompt'
+wait_for_text 'Session is archived; unarchive it before sending'
+shot multibot-archived
+python3 "$scripts/mpa" proof --name multibot-archived --require-text 'Session is archived; unarchive it before sending' --require-text ARCHIVE_ANDROID_216
+clear_field 'Message Android antigravity'
 tap_desc Back
 wait_for_text Inbox
 tap_text 'Android claude'
 wait_for_text NEWEST_ANDROID_215_claude
-shot multibot-claude
+fill 'Message Android claude' FIRST_ANDROID_216
+tap_desc 'Send prompt'
+fill 'Message Android claude' QUEUED_ANDROID_216
+tap_desc 'Send prompt'
+wait_for_text QUEUED_ANDROID_216
+shot multibot-queued
+python3 "$scripts/mpa" proof --name multibot-queued --require-text QUEUED_ANDROID_216
+hold_text QUEUED_ANDROID_216
+wait_for_text 'Cancel message'
+tap_text 'Cancel message'
+wait_for_text CLAUDE_STUB_REPLY
+shot multibot-cancelled
+python3 "$scripts/mpa" proof --name multibot-cancelled --require-text CLAUDE_STUB_REPLY
 tap_desc Back
 wait_for_text Inbox
+tap_desc 'New session'
+wait_for_text 'Use this folder'
+wait_for_text 'multibot fixture 216'
+tap_text 'multibot fixture 216'
+wait_for_text 'Use this folder'
+tap_text 'Use this folder'
+wait_for_text Antigravity
+shot multibot-harness
+python3 "$scripts/mpa" proof --name multibot-harness --require-text Antigravity --forbidden-text Hax --forbidden-text Kimi
+tap_text Antigravity
+wait_for_text 'multibot fixture 216'
+shot multibot-spawned
+python3 "$scripts/mpa" proof --name multibot-spawned --require-text 'multibot fixture 216'
 sudo cat /home/verifyssh/.multibot/android-requests.jsonl > "$EVIDENCE/multibot-requests.jsonl"
 sudo -u verifyssh python3 /home/verifyssh/.multibot/fixture.py proof > "$EVIDENCE/multibot-host-proof.json"
 printf 'MULTIBOT_READER_PROVEN\n' | tee "$EVIDENCE/multibot-result.txt"

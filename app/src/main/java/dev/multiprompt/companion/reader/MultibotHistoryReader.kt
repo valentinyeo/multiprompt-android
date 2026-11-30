@@ -21,6 +21,7 @@ class MultibotHistoryReader(
     private val pollGate: ChatPollGate,
     private val onWorking: (Boolean) -> Unit,
     private val onStatus: (ReaderStatus) -> Unit,
+    private val onPromptFailed: (String) -> Unit = {},
 ) : ChatHistorySource, AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _state = MutableStateFlow(ChatHistoryState())
@@ -62,6 +63,16 @@ class MultibotHistoryReader(
                                             _state.update { it.copy(history = it.history.appendMultibot(event), connected = true, retrying = false, connectionError = null) }
                                             event.working?.let(onWorking)
                                         }
+                                        is MultibotProtocol.Event.PromptStatus -> when (event.status) {
+                                            "queued" -> _state.update { it.copy(history = it.history.queueMultibot(MultibotQueuedPrompt(event.messageId, ""))) }
+                                            "sent", "canceled", "cancelled", "not_found" ->
+                                                _state.update { it.copy(history = it.history.dropQueuedMultibot(event.messageId)) }
+                                            "failed" -> {
+                                                _state.update { it.copy(history = it.history.dropQueuedMultibot(event.messageId)) }
+                                                onPromptFailed(event.detail.ifBlank { "Prompt failed on server" })
+                                            }
+                                            else -> Unit
+                                        }
                                         else -> Unit
                                     }
                                     onStatus(ReaderStatus.Live)
@@ -87,6 +98,18 @@ class MultibotHistoryReader(
     override fun nearTop(value: Boolean) {
         nearTop = value
         if (value) wake.trySend(Unit)
+    }
+
+    fun recordQueued(queueId: String, text: String) {
+        _state.update { it.copy(history = it.history.queueMultibot(MultibotQueuedPrompt(queueId, text))) }
+    }
+
+    fun clearQueued(queueId: String) {
+        _state.update { it.copy(history = it.history.dropQueuedMultibot(queueId)) }
+    }
+
+    fun surfaceFailure(message: String) {
+        _state.update { it.copy(messageError = message) }
     }
 
     override fun close() { scope.cancel() }

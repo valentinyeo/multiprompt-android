@@ -8,7 +8,8 @@ import org.json.JSONObject
 object MultibotProtocol {
     const val COMMAND = "\"\$HOME/.multibot/multibotd\" --stdio"
     const val PROTOCOL_VERSION = 1
-    const val READ_ONLY = "Sending on Multibot hosts is coming next; read-only in this release"
+    const val READ_ONLY = "Not supported on Multibot yet. Coming in a later update"
+    const val UNKNOWN_DELIVERY = "Delivery unknown — connection dropped before confirmation. Check chat before resending."
 
     sealed interface Request {
         data class Hello(val clientVersion: String) : Request
@@ -21,6 +22,14 @@ object MultibotProtocol {
             val tail: Int? = null, val beforeOffset: Long? = null, val maxBytes: Int? = null, val knownProbe: String? = null) : Request
         data class WatchSession(val sessionId: String, val sourcePath: String, val agent: String) : Request
         data class UnwatchSession(val sessionId: String) : Request
+        data class SendPrompt(val clientRequestId: String, val sessionId: String, val agent: String, val cwd: String? = null,
+            val text: String, val options: MultibotSessionOptions? = null) : Request
+        data class SteerSession(val sessionId: String, val agent: String, val cwd: String? = null, val text: String,
+            val options: MultibotSessionOptions? = null) : Request
+        data class CancelQueuedPrompt(val sessionId: String, val messageId: String) : Request
+        data class InterruptSession(val sessionId: String, val agent: String) : Request
+        data class SpawnSession(val agent: String, val cwd: String, val title: String? = null, val initialPrompt: String? = null,
+            val options: MultibotSessionOptions? = null) : Request
     }
 
     sealed interface Event {
@@ -34,11 +43,17 @@ object MultibotProtocol {
             val working: Boolean? = null, val todos: List<MultibotTodoItem> = emptyList(), val probeSha256: String? = null) : Event
         data class SessionUpdated(val session: MultibotSessionSummary) : Event
         data class SessionArchived(val sessionId: String, val archived: Boolean) : Event
+        data class SendAccepted(val queueId: String?, val clientRequestId: String?, val sessionId: String, val detail: String) : Event
+        data class PromptStatus(val sessionId: String, val messageId: String, val status: String, val detail: String) : Event
+        data class SessionInterrupted(val sessionId: String, val ok: Boolean, val detail: String) : Event
+        data class SessionSpawned(val session: MultibotSessionSummary) : Event
         data class Error(val code: String, val message: String) : Event
         data class Unknown(val event: String) : Event
     }
 
     class IncompatibleProtocol(val actual: Int) : Exception("Multibot daemon is incompatible on this host (protocol $actual; Android requires $PROTOCOL_VERSION). Update the host daemon.")
+
+    class DaemonError(val code: String, override val message: String) : Exception("Multibot daemon: $message ($code)")
 
     fun validateHelloAck(ack: Event.HelloAck): Result<Unit> =
         if (ack.protocolVersion == PROTOCOL_VERSION) Result.success(Unit) else Result.failure(IncompatibleProtocol(ack.protocolVersion))
@@ -63,6 +78,24 @@ object MultibotProtocol {
             }
             is Request.WatchSession -> { op("watch_session"); session(request.sessionId, request.sourcePath, request.agent) }
             is Request.UnwatchSession -> { op("unwatch_session"); json.put("session_id", request.sessionId) }
+            is Request.SendPrompt -> {
+                op("send_prompt")
+                json.put("client_request_id", request.clientRequestId).put("session_id", request.sessionId)
+                    .put("agent", request.agent).put("cwd", request.cwd).put("text", request.text)
+                json.attachOptions("options", request.options)
+            }
+            is Request.SteerSession -> {
+                op("steer_session")
+                json.put("session_id", request.sessionId).put("agent", request.agent).put("cwd", request.cwd).put("text", request.text)
+                json.attachOptions("options", request.options)
+            }
+            is Request.CancelQueuedPrompt -> { op("cancel_queued_prompt"); json.put("session_id", request.sessionId).put("message_id", request.messageId) }
+            is Request.InterruptSession -> { op("interrupt_session"); json.put("session_id", request.sessionId).put("agent", request.agent) }
+            is Request.SpawnSession -> {
+                op("spawn_session")
+                json.put("agent", request.agent).put("cwd", request.cwd).put("title", request.title).put("initial_prompt", request.initialPrompt)
+                json.attachOptions("options", request.options)
+            }
         }
         return json.toString() + "\n"
     }
@@ -79,6 +112,10 @@ object MultibotProtocol {
                 if (json.isNull("working")) null else json.getBoolean("working"), json.objects("todos", ::todo), json.string("probe_sha256"))
             "session_updated" -> Event.SessionUpdated(summary(json.getJSONObject("session")))
             "session_archived" -> Event.SessionArchived(json.getString("session_id"), json.getBoolean("archived"))
+            "send_accepted" -> Event.SendAccepted(json.string("queue_id"), json.string("client_request_id"), json.getString("session_id"), json.optString("detail"))
+            "prompt_status" -> Event.PromptStatus(json.getString("session_id"), json.optString("message_id"), json.getString("status"), json.optString("detail"))
+            "session_interrupted" -> Event.SessionInterrupted(json.getString("session_id"), json.optBoolean("ok"), json.optString("detail"))
+            "session_spawned" -> Event.SessionSpawned(summary(json.getJSONObject("session")))
             "error" -> Event.Error(json.getString("code"), json.getString("message"))
             else -> Event.Unknown(event)
         }
@@ -114,6 +151,15 @@ object MultibotProtocol {
     }
 
     private fun todo(j: JSONObject) = MultibotTodoItem(j.getString("content"), j.optString("status", "pending"))
+    private fun JSONObject.attachOptions(key: String, options: MultibotSessionOptions?) {
+        val serialized = options?.takeUnless { it.isEmpty } ?: return
+        val object = JSONObject()
+        serialized.model?.let { object.put("model", it) }
+        serialized.effort?.let { object.put("effort", it) }
+        serialized.permission?.let { object.put("permission", it) }
+        put(key, object)
+    }
+
     private fun JSONObject.string(key: String): String? = if (isNull(key)) null else getString(key)
     private fun JSONObject.long(key: String): Long? = if (isNull(key)) null else getLong(key)
     private fun <T> JSONObject.objects(key: String, convert: (JSONObject) -> T): List<T> =
@@ -139,6 +185,10 @@ data class MultibotSessionSummary(
     )
 }
 
+data class MultibotSessionOptions(val model: String? = null, val effort: String? = null, val permission: String? = null) {
+    val isEmpty: Boolean get() = model == null && effort == null && permission == null
+}
+
 data class MultibotSubworker(val pid: Long, val label: String, val ticket: String?, val cwd: String?, val runtime: String?, val model: String?, val startedAtMs: Long?)
 data class MultibotMessage(val id: String, val role: String, val text: String, val timestampMs: Long? = null,
     val blocks: List<MultibotMessageBlock> = emptyList(), val todos: List<MultibotTodoItem> = emptyList(),
@@ -153,6 +203,7 @@ sealed interface MultibotMessageBlock {
 }
 data class MultibotPromptQuestion(val question: String, val header: String, val multiSelect: Boolean, val options: List<MultibotPromptOption>)
 data class MultibotPromptOption(val label: String, val description: String)
+data class MultibotQueuedPrompt(val queueId: String, val text: String)
 data class MultibotDiffBlock(val path: String?, val added: Int, val removed: Int, val lines: List<String>, val truncatedLines: Int)
 data class MultibotTodoItem(val content: String, val status: String)
 

@@ -6,7 +6,9 @@ import subprocess
 import sys
 
 home = Path.home() / '.multibot'
-child = subprocess.Popen([str(home / 'multibotd.real'), '--stdio'], stdin=subprocess.PIPE)
+env = dict(os.environ)
+env['PATH'] = str(Path.home() / '.local/bin') + os.pathsep + env.get('PATH', '')
+child = subprocess.Popen([str(home / 'multibotd.real'), '--stdio'], stdin=subprocess.PIPE, env=env)
 with (home / 'android-requests.jsonl').open('a', buffering=1) as log:
     for line in sys.stdin.buffer:
         request = json.loads(line)

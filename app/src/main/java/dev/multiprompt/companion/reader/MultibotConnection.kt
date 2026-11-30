@@ -22,6 +22,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
+import java.util.UUID
 
 interface MultibotTransport {
     val stdout: ReceiveChannel<ByteArray>
@@ -107,19 +108,22 @@ class MultibotConnection internal constructor(
     private suspend fun dispatch(event: MultibotProtocol.Event) {
         val waiter = pending
         if (event is MultibotProtocol.Event.Error) {
-            val failure = IllegalStateException("Multibot daemon: ${event.message} (${event.code})")
+            val failure = MultibotProtocol.DaemonError(event.code, event.message)
             if (waiter != null) waiter.result.completeExceptionally(failure)
             else { watchers.values.forEach { it.close(failure) }; _failure.emit(failure) }
             return
         }
         if (waiter != null && waiter.accepts(event)) {
             waiter.result.complete(event)
+            if (event is MultibotProtocol.Event.SessionSpawned) _directory.emit(event)
             return
         }
         when (event) {
             is MultibotProtocol.Event.History -> deliver(event.sessionId, event)
             is MultibotProtocol.Event.HistoryAppend -> deliver(event.sessionId, event)
-            is MultibotProtocol.Event.SessionUpdated, is MultibotProtocol.Event.SessionArchived, is MultibotProtocol.Event.Sessions -> _directory.emit(event)
+            is MultibotProtocol.Event.PromptStatus -> deliver(event.sessionId, event)
+            is MultibotProtocol.Event.SessionUpdated, is MultibotProtocol.Event.SessionArchived, is MultibotProtocol.Event.Sessions,
+            is MultibotProtocol.Event.SessionSpawned -> _directory.emit(event)
             else -> Unit
         }
     }
@@ -140,6 +144,8 @@ class MultibotConnection internal constructor(
         try {
             write(link, request)
             withTimeout(timeoutMs) { result.await() }
+        } catch (rejected: MultibotProtocol.DaemonError) {
+            throw rejected
         } catch (failure: Exception) {
             disconnect()
             throw failure
@@ -172,6 +178,53 @@ class MultibotConnection internal constructor(
     }
 
     suspend fun unwatchSession(sessionId: String) { transport?.let { write(it, MultibotProtocol.Request.UnwatchSession(sessionId)) } }
+
+    suspend fun sendPrompt(
+        session: TmuxSession,
+        text: String,
+        clientRequestId: String = UUID.randomUUID().toString(),
+        options: MultibotSessionOptions? = null,
+    ): MultibotProtocol.Event.SendAccepted {
+        require(session.hostId == hostId && session.isMultibot && session.multibotAgent != "shell")
+        require(text.isNotBlank()) { "Message is empty or invalid" }
+        return request(MultibotProtocol.Request.SendPrompt(clientRequestId, session.multibotSessionId, session.multibotAgent,
+            session.workingDirectory.takeIf { it.isNotBlank() }, text, options)) {
+            it is MultibotProtocol.Event.SendAccepted && it.sessionId == session.multibotSessionId &&
+                (it.clientRequestId == null || it.clientRequestId == clientRequestId)
+        } as MultibotProtocol.Event.SendAccepted
+    }
+
+    suspend fun steerSession(session: TmuxSession, text: String, options: MultibotSessionOptions? = null): MultibotProtocol.Event.PromptStatus {
+        require(session.hostId == hostId && session.isMultibot && session.multibotAgent != "shell")
+        return request(MultibotProtocol.Request.SteerSession(session.multibotSessionId, session.multibotAgent,
+            session.workingDirectory.takeIf { it.isNotBlank() }, text, options)) {
+            it is MultibotProtocol.Event.PromptStatus && it.sessionId == session.multibotSessionId
+        } as MultibotProtocol.Event.PromptStatus
+    }
+
+    suspend fun cancelQueuedPrompt(session: TmuxSession, messageId: String): MultibotProtocol.Event.PromptStatus {
+        require(session.hostId == hostId && session.isMultibot)
+        return request(MultibotProtocol.Request.CancelQueuedPrompt(session.multibotSessionId, messageId)) {
+            it is MultibotProtocol.Event.PromptStatus && it.sessionId == session.multibotSessionId && it.messageId == messageId
+        } as MultibotProtocol.Event.PromptStatus
+    }
+
+    suspend fun interruptSession(session: TmuxSession): MultibotProtocol.Event.SessionInterrupted {
+        require(session.hostId == hostId && session.isMultibot && session.multibotAgent != "shell")
+        return request(MultibotProtocol.Request.InterruptSession(session.multibotSessionId, session.multibotAgent)) {
+            it is MultibotProtocol.Event.SessionInterrupted && it.sessionId == session.multibotSessionId
+        } as MultibotProtocol.Event.SessionInterrupted
+    }
+
+    suspend fun spawnSession(
+        agent: String,
+        cwd: String,
+        title: String? = null,
+        initialPrompt: String? = null,
+        options: MultibotSessionOptions? = null,
+    ): MultibotProtocol.Event.SessionSpawned = request(MultibotProtocol.Request.SpawnSession(agent, cwd, title, initialPrompt, options)) {
+        it is MultibotProtocol.Event.SessionSpawned
+    } as MultibotProtocol.Event.SessionSpawned
 
     suspend fun readOlderHistory(session: TmuxSession, beforeOffset: Long, maxBytes: Int = 524_288, knownProbe: String? = null): MultibotProtocol.Event.History {
         require(session.hostId == hostId)

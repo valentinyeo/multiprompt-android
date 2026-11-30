@@ -1397,7 +1397,7 @@
     },
     "multibot-reader.md": {
       "name": "Read Multibot daemon chats",
-      "description": "Pinned SSH daemon listing, Antigravity and Claude history, live append, older pages, background leases and read-only rejection.",
+      "description": "Pinned SSH daemon listing, Antigravity and Claude history, live append, older pages, background leases, daemon send, queue cancel, interrupt truth, archive rejection and new-chat spawn.",
       "runner": {
         "kind": "debug",
         "workflow": "verify.yml",
@@ -1408,17 +1408,23 @@
           "tools/multibot-reader/drive.sh",
           "tools/multibot-reader/prepare.sh",
           "tools/multibot-reader/fixture.py",
-          "tools/multibot-reader/observe.py"
+          "tools/multibot-reader/observe.py",
+          "tools/multibot-reader/agy-stub.py",
+          "tools/multibot-reader/claude-stub.py"
         ]
       },
       "outcomes": [
         "reader.multibot"
       ],
       "evidence": {
-        "multibot-newest.json": 2000,
-        "multibot-live.json": 2000,
-        "multibot-older.json": 2000,
-        "multibot-host-proof.json": 6000
+        "multibot-host-proof.json": 4000,
+        "multibot-reply.json": 1200,
+        "multibot-interrupt.json": 1200,
+        "multibot-archived.json": 1200,
+        "multibot-queued.json": 1200,
+        "multibot-cancelled.json": 1200,
+        "multibot-harness.json": 1000,
+        "multibot-spawned.json": 800
       }
     }
   },
@@ -2536,13 +2542,15 @@
       ]
     },
     "reader.multibot": {
-      "description": "Choose a per-host Multibot daemon backend, read and watch native chats, load older pages, release watches in background and reject AI writes without legacy transport.",
+      "description": "Choose a per-host Multibot daemon backend, read and watch native chats, load older pages, release watches in background, send through the daemon, cancel queued prompts, interrupt with the daemon's own truth, keep drafts on archived rejection and spawn chats in folders with spaces.",
       "journey": "multibot-reader.md",
       "sideEffect": true,
       "paths": [
         "^app/src/main/java/dev/multiprompt/companion/reader/(?:MultibotProtocol|MultibotConnection|MultibotHistoryReader|ChatHistorySource)\\.kt$",
         "^app/src/main/java/dev/multiprompt/companion/model/HostProfile\\.kt$",
-        "^app/src/main/java/dev/multiprompt/companion/data/HostStore\\.kt$"
+        "^app/src/main/java/dev/multiprompt/companion/data/HostStore\\.kt$",
+        "^app/src/main/java/dev/multiprompt/companion/model/MultibotHarness\\.kt$",
+        "^app/src/main/java/dev/multiprompt/companion/model/AgentHarness\\.kt$"
       ],
       "match": [
         "Multibot|multibot|HostBackend"

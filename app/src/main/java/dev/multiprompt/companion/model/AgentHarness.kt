@@ -12,6 +12,7 @@ enum class AgentHarness(
     PI("pi", "pi", "", "pi", AgentKind.PI),
     HAX("Hax", "hax", "", "hax", AgentKind.HAX),
     CURSOR("Cursor", "agent", "", "cursor", AgentKind.CURSOR),
+    ANTIGRAVITY("Antigravity", "agy", "", "antigravity", AgentKind.ANTIGRAVITY),
     SHELL("Shell", "", "", "shell"),
     ;
 
