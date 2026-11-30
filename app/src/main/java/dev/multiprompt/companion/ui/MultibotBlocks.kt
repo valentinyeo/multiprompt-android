@@ -75,14 +75,18 @@ private fun MultibotToolCard(tool: MultibotMessageBlock.ToolUse, sunlight: Boole
         else -> "Done"
     }
     Column(
-        Modifier.fillMaxWidth().kitSurface(Kit.CardShape)
-            .clickable(onClickLabel = if (expanded) "Hide tool details" else "Show tool details") { expanded = !expanded }
-            .padding(12.dp),
+        Modifier.fillMaxWidth().kitSurface(Kit.CardShape).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(tool.name, style = Kit.BodyStrong, color = Kit.Text)
-        if (tool.summary.isNotBlank()) Text(tool.summary, style = Kit.Hint, color = Kit.Text)
-        Text(status, style = Kit.Hint, color = Kit.TextMuted)
+        Column(
+            Modifier.fillMaxWidth()
+                .clickable(onClickLabel = if (expanded) "Hide tool details" else "Show tool details") { expanded = !expanded },
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(tool.name, style = Kit.BodyStrong, color = Kit.Text)
+            if (tool.summary.isNotBlank()) Text(tool.summary, style = Kit.Hint, color = Kit.Text)
+            Text(status, style = Kit.Hint, color = Kit.TextMuted)
+        }
         if (expanded) {
             if (tool.detail.isNotBlank()) Text(tool.detail, style = Kit.Hint, color = Kit.Text, fontFamily = FontFamily.Monospace)
             tool.output?.takeIf { it.isNotBlank() }?.let { Text(it, style = Kit.Hint, color = Kit.Text, fontFamily = FontFamily.Monospace) }
