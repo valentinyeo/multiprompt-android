@@ -35,7 +35,7 @@ class MultibotConnectionTest {
 
     private val session = MultibotSessionSummary("same", "antigravity", "Demo", "/repo", "/p", 1000, false).toTmuxSession("h")
 
-    @Test fun handshakeBeforeListingAndNoFallbackOnIncompatibleDaemon() = runBlocking {
+    @Test fun handshakeBeforeListingAndNoFallbackOnIncompatibleDaemon(): Unit = runBlocking {
         val transport = Transport(2)
         val connection = MultibotConnection("h", { transport }, 5_000)
         try {
@@ -47,7 +47,7 @@ class MultibotConnectionTest {
         } finally { connection.close() }
     }
 
-    @Test fun stderrIsDiagnosticNotJsonAndMissingDaemonFailsClosed() = runBlocking {
+    @Test fun stderrIsDiagnosticNotJsonAndMissingDaemonFailsClosed(): Unit = runBlocking {
         val transport = Transport()
         val connection = MultibotConnection("h", { transport }, 5_000)
         try {
@@ -63,7 +63,7 @@ class MultibotConnectionTest {
         } finally { connection.close() }
     }
 
-    @Test fun interleavedAppendAndOlderHistoryReachTheRightConsumers() = runBlocking {
+    @Test fun interleavedAppendAndOlderHistoryReachTheRightConsumers(): Unit = runBlocking {
         val transport = Transport()
         val connection = MultibotConnection("h", { transport }, 5_000)
         val events = Channel<MultibotProtocol.Event>(8)
@@ -87,7 +87,7 @@ class MultibotConnectionTest {
         }
     }
 
-    @Test fun independentHostsAndReconnectKeepIdsScoped() = runBlocking {
+    @Test fun independentHostsAndReconnectKeepIdsScoped(): Unit = runBlocking {
         val first = Transport()
         val second = Transport()
         var opened = 0
@@ -108,7 +108,7 @@ class MultibotConnectionTest {
         } finally { connection.close() }
     }
 
-    @Test fun foregroundLeasesWatchOnceAndLastReleaseUnwatches() = runBlocking {
+    @Test fun foregroundLeasesWatchOnceAndLastReleaseUnwatches(): Unit = runBlocking {
         val transport = Transport()
         val connection = MultibotConnection("h", { transport }, 5_000)
         val gate = ChatPollGate()
@@ -130,6 +130,7 @@ class MultibotConnectionTest {
             withTimeout(5_000) { reader.state.first { it.history.messages.singleOrNull()?.text == "Resumed" } }
             resumed.close()
             transport.next("unwatch_session")
+            Unit
         } finally { reader.close(); gate.close(); connection.close() }
     }
 }

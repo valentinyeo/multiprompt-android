@@ -750,7 +750,14 @@ private fun HostEditorSheet(
             KitSegmented(listOf(HostBackend.LEGACY to "Legacy", HostBackend.MULTIBOT to "Multibot daemon"), draft.backend, { draft = draft.copy(backend = it) })
             if (draft.backend == HostBackend.MULTIBOT) Text("Read chats from the installed Multibot daemon. AI chats are read-only in this release.", style = Kit.Hint, color = Kit.TextMuted)
             KitSecondaryButton(if (keyBytes == null) "Import private key" else "Private key imported", onClick = { picker.launch(arrayOf("*/*")) })
-            KitNameField(draft.passphrase, { draft = draft.copy(passphrase = it) }, "Key passphrase", visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+            OutlinedTextField(
+                value = draft.passphrase,
+                onValueChange = { draft = draft.copy(passphrase = it) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Key passphrase") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+            )
             (keyError ?: error)?.let { Text(it, style = Kit.Hint, color = Kit.Danger) }
             KitPrimaryButton("Save and connect", onClick = { onSave(draft, keyBytes) })
             KitSecondaryButton("Cancel", onClick = onDismiss)
