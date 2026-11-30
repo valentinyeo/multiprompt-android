@@ -20,7 +20,7 @@ import org.junit.Test
 
 class LiveChatProvidersTest {
     private val sid = "0b6d2c1e-4f3a-4b2c-9d8e-1a2b3c4d5e6f"
-    private val agents = AgentHarness.entries.filter { it != AgentHarness.SHELL }
+    private val agents = AgentHarness.entries.filter { it != AgentHarness.SHELL && it != AgentHarness.ANTIGRAVITY }
     private val expected = mapOf(
         AgentHarness.CLAUDE to Triple("claude", "claude", AgentKind.CLAUDE),
         AgentHarness.CODEX to Triple("codex", "codex", AgentKind.CODEX),

@@ -39,6 +39,7 @@ data class ChatHistory(
     val multibotTodos: List<MultibotTodoItem> = emptyList(),
     val multibotFileSize: Long? = null,
     val multibotFileMtimeMs: Long? = null,
+    val multibotQueued: List<MultibotQueuedPrompt> = emptyList(),
 ) {
     val messages: List<ChatHistoryMessage> by lazy {
         if (multibotHostId == null) transcript(rows) else multibotMessages.map { message ->
@@ -61,8 +62,20 @@ data class ChatHistory(
                 offset = message.sourceByteRange?.first ?: 0, end = message.sourceByteRange?.second ?: 0,
                 requestId = message.id, multibot = message,
             )
+        } + multibotQueued.map { queued ->
+            ChatHistoryMessage(
+                key = MessageIdentity.held(queued.queueId), role = "user", text = queued.text, timestamp = "",
+                offset = 0, end = 0, requestId = queued.queueId, pending = true, delivery = QUEUED_LABEL, cancellable = true,
+            )
         }
     }
+
+    fun queueMultibot(prompt: MultibotQueuedPrompt): ChatHistory =
+        if (multibotQueued.any { it.queueId == prompt.queueId }) this else copy(multibotQueued = multibotQueued + prompt)
+
+    fun dropQueuedMultibot(queueId: String): ChatHistory =
+        if (multibotQueued.none { it.queueId == queueId }) this
+        else copy(multibotQueued = multibotQueued.filterNot { it.queueId == queueId })
 
     fun applyMultibot(hostId: String, page: MultibotProtocol.Event.History, older: Boolean = false): ChatHistory {
         require(!older || sid == page.sessionId)
@@ -344,6 +357,7 @@ data class ChatHistory(
     companion object {
         internal const val CLOCK_SLACK = 2.0
         const val NOT_SENT = "Not sent"
+        const val QUEUED_LABEL = "Queued"
         private const val NOT_SENT_WAIT = 600.0
 
         fun notSent(row: MessageProtocol.Row, now: Double?, seen: Double? = null): Boolean = when (row.state) {

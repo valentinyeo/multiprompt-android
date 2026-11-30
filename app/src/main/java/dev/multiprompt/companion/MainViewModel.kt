@@ -15,6 +15,7 @@ import dev.multiprompt.companion.model.HostDraft
 import dev.multiprompt.companion.model.PlanUsage
 import dev.multiprompt.companion.network.NetworkReturnWatcher
 import dev.multiprompt.companion.model.HostProfile
+import dev.multiprompt.companion.model.MultibotHarness
 import dev.multiprompt.companion.model.AgentHarness
 import dev.multiprompt.companion.model.AgentKind
 import dev.multiprompt.companion.model.TmuxSession
@@ -2098,10 +2099,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun createNewSession(harness: AgentHarness) {
         val picker = _state.value.newSession ?: return
         val hostId = picker.hostId ?: return
-        if (rejectMultibot(hostId)) return
         val path = picker.chosenPath ?: return
         if (_state.value.creatingSession) return
         val host = _state.value.hosts.firstOrNull { it.id == hostId } ?: return
+        if (host.backend == HostBackend.MULTIBOT) {
+            createMultibotSession(host, path, harness)
+            return
+        }
+        if (rejectMultibot(hostId)) return
         viewModelScope.launch {
             _state.update { it.copy(creatingSession = true, sessionActionError = null) }
             runCatching { ssh.createAgentSession(host, path, harness, app.chatHistoryScript) }
@@ -2128,6 +2133,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             sessionActionError = throwable.message ?: "Could not create the session",
                         )
                     }
+                }
+        }
+    }
+
+    private fun createMultibotSession(host: HostProfile, path: String, harness: AgentHarness) {
+        val wire = MultibotHarness.wire(harness) ?: run {
+            _state.update { it.copy(sessionActionError = MultibotHarness.unsupported(harness)) }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(creatingSession = true, sessionActionError = null) }
+            runCatching { multibotConnection(host).spawnSession(agent = wire, cwd = path, title = null) }
+                .onSuccess { spawned ->
+                    val session = spawned.session.toTmuxSession(host.id)
+                    workspaceStore.bumpPathUsage(host.id, path)
+                    _state.update {
+                        it.copy(
+                            sessions = (it.sessions + session).distinctBy { item -> SessionReadStore.key(item.hostId, item.name) },
+                            creatingSession = false,
+                            newSession = null,
+                            sessionActionError = null,
+                        )
+                    }
+                    if (wire == "shell") openTerminal(session) else openReader(session)
+                    refresh()
+                }
+                .onFailure { throwable ->
+                    val reason = (throwable as? MultibotProtocol.DaemonError)?.message
+                        ?: throwable.message
+                        ?: "Could not create the session"
+                    _state.update { it.copy(creatingSession = false, sessionActionError = reason) }
                 }
         }
     }

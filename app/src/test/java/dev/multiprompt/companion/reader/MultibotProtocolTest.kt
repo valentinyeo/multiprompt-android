@@ -1,6 +1,8 @@
 package dev.multiprompt.companion.reader
 
 import dev.multiprompt.companion.model.AgentKind
+import dev.multiprompt.companion.model.MultibotHarness
+import dev.multiprompt.companion.model.AgentHarness
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -99,6 +101,95 @@ class MultibotProtocolTest {
         val optional = JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.ReadHistory("s", "/p", "pi")))
         assertFalse(optional.has("known_probe"))
         assertFalse(optional.has("before_offset"))
+    }
+
+    @Test fun waveTwoRequestsMatchTheRustWireShapes() {
+        val options = MultibotSessionOptions(model = "opus", effort = "high", permission = "auto")
+        val cases = listOf(
+            MultibotProtocol.Request.SendPrompt("c-1", "s1", "claude", "/repo with space", "Hello\nthere", options) to "send_prompt",
+            MultibotProtocol.Request.SteerSession("s1", "codex", null, "Steer") to "steer_session",
+            MultibotProtocol.Request.CancelQueuedPrompt("s1", "q-1") to "cancel_queued_prompt",
+            MultibotProtocol.Request.InterruptSession("s1", "antigravity") to "interrupt_session",
+            MultibotProtocol.Request.SpawnSession("pi", "/srv/My Projects/api", "API", "First turn", options) to "spawn_session",
+        )
+        cases.forEach { (request, op) -> assertEquals(op, JSONObject(MultibotProtocol.encodeRequest(request)).getString("op")) }
+
+        val send = JSONObject(MultibotProtocol.encodeRequest(cases[0].first))
+        assertEquals("c-1", send.getString("client_request_id"))
+        assertEquals("s1", send.getString("session_id"))
+        assertEquals("claude", send.getString("agent"))
+        assertEquals("/repo with space", send.getString("cwd"))
+        assertEquals("Hello\nthere", send.getString("text"))
+        assertEquals("opus", send.getJSONObject("options").getString("model"))
+        assertEquals("high", send.getJSONObject("options").getString("effort"))
+        assertEquals("auto", send.getJSONObject("options").getString("permission"))
+
+        val plain = JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.SendPrompt("c-2", "s1", "pi", null, "Hi")))
+        assertTrue(plain.isNull("cwd"))
+        assertFalse(plain.has("options"))
+
+        val empty = JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.SteerSession("s1", "pi", null, "Hi", MultibotSessionOptions())))
+        assertFalse(empty.has("options"))
+
+        val spawn = JSONObject(MultibotProtocol.encodeRequest(cases[4].first))
+        assertEquals("/srv/My Projects/api", spawn.getString("cwd"))
+        assertEquals("API", spawn.getString("title"))
+        assertEquals("First turn", spawn.getString("initial_prompt"))
+        assertTrue(MultibotSessionOptions().isEmpty)
+        assertFalse(options.isEmpty)
+    }
+
+    @Test fun waveTwoEventsRoundTripIncludingEmptyOptionals() {
+        val accepted = event("""{"event":"send_accepted","queue_id":"q-1","client_request_id":"c-1","session_id":"s1","detail":"queued behind active turn"}""") as MultibotProtocol.Event.SendAccepted
+        assertEquals("q-1", accepted.queueId)
+        assertEquals("c-1", accepted.clientRequestId)
+        assertEquals("s1", accepted.sessionId)
+        assertEquals("queued behind active turn", accepted.detail)
+        val immediate = event("""{"event":"send_accepted","session_id":"s1","detail":"dispatched claude (pid 7)"}""") as MultibotProtocol.Event.SendAccepted
+        assertNull(immediate.queueId)
+        assertNull(immediate.clientRequestId)
+
+        listOf("queued", "sent", "canceled", "failed").forEach { status ->
+            assertEquals(MultibotProtocol.Event.PromptStatus("s1", "q-1", status, ""),
+                event("""{"event":"prompt_status","session_id":"s1","message_id":"q-1","status":"$status"}"""))
+        }
+        val failed = event("""{"event":"prompt_status","session_id":"s1","message_id":"q-1","status":"failed","detail":"agent exited with 1: no API key"}""") as MultibotProtocol.Event.PromptStatus
+        assertEquals("agent exited with 1: no API key", failed.detail)
+
+        assertEquals(MultibotProtocol.Event.SessionInterrupted("s1", true, ""), event("""{"event":"session_interrupted","session_id":"s1","ok":true}"""))
+        val stopped = event("""{"event":"session_interrupted","session_id":"s1","ok":false,"detail":"No active turn to stop"}""") as MultibotProtocol.Event.SessionInterrupted
+        assertFalse(stopped.ok)
+        assertEquals("No active turn to stop", stopped.detail)
+
+        val spawned = event("""{"event":"session_spawned","session":{"id":"new","agent":"antigravity","title":"API","cwd":"/srv/My Projects/api","source_path":"/p.jsonl","updated_at_ms":1000,"working":true}}""") as MultibotProtocol.Event.SessionSpawned
+        assertEquals("new", spawned.session.id)
+        assertEquals("antigravity", spawned.session.agent)
+        assertEquals("/srv/My Projects/api", spawned.session.cwd)
+        assertEquals(AgentKind.ANTIGRAVITY, spawned.session.toTmuxSession("h").agent)
+        assertTrue(spawned.session.toTmuxSession("h").multibotWorking)
+    }
+
+    @Test fun daemonErrorsStayDistinctFromTransportFailures() {
+        val rejection = MultibotProtocol.DaemonError("send_failed", "Session is archived; unarchive it before sending")
+        assertTrue(rejection is Exception)
+        assertEquals("send_failed", rejection.code)
+        assertEquals("Session is archived; unarchive it before sending", rejection.message)
+        assertEquals("Multibot daemon: Session is archived; unarchive it before sending (send_failed)", rejection.toString())
+        assertFalse(MultibotProtocol.UNKNOWN_DELIVERY == rejection.message)
+    }
+
+    @Test fun everyMultibotHarnessMapsToARustAgent() {
+        assertEquals(listOf(AgentHarness.CLAUDE, AgentHarness.ANTIGRAVITY, AgentHarness.CODEX, AgentHarness.PI, AgentHarness.CURSOR, AgentHarness.SHELL),
+            MultibotHarness.choices(multibot = true))
+        assertEquals(AgentHarness.entries.filter { it != AgentHarness.ANTIGRAVITY }, MultibotHarness.choices(multibot = false))
+        assertEquals("antigravity", MultibotHarness.wire(AgentHarness.ANTIGRAVITY))
+        assertEquals("shell", MultibotHarness.wire(AgentHarness.SHELL))
+        assertEquals("claude", MultibotHarness.wire(AgentHarness.CLAUDE))
+        assertNull(MultibotHarness.wire(AgentHarness.HAX))
+        assertFalse(MultibotHarness.offered(AgentHarness.HAX, multibot = true))
+        assertTrue(MultibotHarness.offered(AgentHarness.CLAUDE, multibot = true))
+        assertTrue(MultibotHarness.offered(AgentHarness.HAX, multibot = false))
+        assertTrue(MultibotHarness.unsupported(AgentHarness.HAX).startsWith("Hax is not available on a Multibot host"))
     }
 
     @Test fun framesBytesNotCharactersAndBoundsIncompleteLines() {

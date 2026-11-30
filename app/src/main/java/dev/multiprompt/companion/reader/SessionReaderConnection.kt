@@ -177,14 +177,17 @@ class SessionReaderConnection(
     private val _piModels = MutableStateFlow(PiModelList())
     val piModels: StateFlow<PiModelList> = _piModels.asStateFlow()
 
-    val readOnly: Boolean get() = host.backend == dev.multiprompt.companion.model.HostBackend.MULTIBOT
+    val multibot: Boolean get() = host.backend == dev.multiprompt.companion.model.HostBackend.MULTIBOT
     private var multibotHistory: MultibotHistoryReader? = null
 
     private fun rejectMutation(): Boolean {
-        if (!readOnly) return false
+        if (!multibot) return false
         _state.update { it.copy(actionError = MultibotProtocol.READ_ONLY) }
         return true
     }
+
+    val multibotWritable: Boolean
+        get() = multibot && agent != AgentKind.OTHER && multibotConnection != null && multibotSession?.isMultibot == true
 
     private var historyConnection: ChatHistoryConnection? = null
     private var pendingPromptJob: Job? = null
@@ -197,7 +200,7 @@ class SessionReaderConnection(
     fun matches(host: HostProfile, agent: AgentKind, hostSessionId: String): Boolean =
         this.host == host && this.agent == agent && this.hostSessionId == hostSessionId
 
-    val sharedMessages: Boolean get() = !readOnly && ChatHistoryProtocol.messageProvider(agent, hostSessionId) != null
+    val sharedMessages: Boolean get() = !multibot && ChatHistoryProtocol.messageProvider(agent, hostSessionId) != null
 
     suspend fun openComputerTunnel(target: ComputerTarget): ComputerTunnel? {
         val client = streamClient ?: return null
@@ -228,15 +231,16 @@ class SessionReaderConnection(
     fun hostSettings(): HostSettings? = historyConnection?.state?.value?.replica?.host?.settings
 
     suspend fun changeHost(change: HostChange): MessageActionResult =
-        if (readOnly) MessageActionResult.Rejected(MultibotProtocol.READ_ONLY) else historyConnection?.changeHost(change) ?: MessageActionResult.Rejected("Chat is not ready")
+        if (multibot) MessageActionResult.Rejected(MultibotProtocol.READ_ONLY) else historyConnection?.changeHost(change) ?: MessageActionResult.Rejected("Chat is not ready")
 
     fun interruptHost(): Boolean = historyConnection?.interruptHost { requests.trySend(Request.Action(TmuxAction.ESCAPE)) } == true
 
     fun chatHistory(agent: AgentKind, cwd: String): ChatHistorySource {
-        if (readOnly) {
+        if (multibot) {
             return multibotHistory ?: MultibotHistoryReader(requireNotNull(multibotConnection), requireNotNull(multibotSession), pollGate,
                 onWorking = { working -> _state.update { it.copy(working = working) } },
                 onStatus = { status -> _state.update { it.copy(status = status, lastFailure = (status as? ReaderStatus.Failed)?.message) } },
+                onPromptFailed = { message -> _state.update { it.copy(actionError = message) } },
             ).also { multibotHistory = it }
         }
         require(ChatHistoryProtocol.supports(agent, hostSessionId))
@@ -276,11 +280,11 @@ class SessionReaderConnection(
     }
 
     fun resetConversation(): kotlinx.coroutines.Deferred<MessageActionResult> =
-        if (readOnly) kotlinx.coroutines.CompletableDeferred(MessageActionResult.Rejected(MultibotProtocol.READ_ONLY)) else historyConnection?.resetConversation() ?: kotlinx.coroutines.CompletableDeferred(MessageActionResult.Rejected("Chat is not ready"))
+        if (multibot) kotlinx.coroutines.CompletableDeferred(MessageActionResult.Rejected(MultibotProtocol.READ_ONLY)) else historyConnection?.resetConversation() ?: kotlinx.coroutines.CompletableDeferred(MessageActionResult.Rejected("Chat is not ready"))
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun start() {
-        if (readOnly) return
+        if (multibot) return
         if (pendingPromptJob == null) {
             pendingPromptJob = scope.launch {
                 combine(histories.flatMapLatest { it?.state ?: flowOf(ChatHistoryState()) }, pendingPrompts.state, pollGate.active) { history, pending, selected ->
@@ -315,7 +319,7 @@ class SessionReaderConnection(
         retryDelayMillis: Long = SkillsLoader.RETRY_DELAY_MILLIS,
         fetch: suspend () -> List<NativeSkill>,
     ) {
-        if (readOnly || agent != AgentKind.CLAUDE || !skillsRunning.compareAndSet(false, true)) return
+        if (multibot || agent != AgentKind.CLAUDE || !skillsRunning.compareAndSet(false, true)) return
         _state.update { it.copy(skillsLoading = true, skillsError = null) }
         scope.launch {
             val outcome = try {
@@ -337,7 +341,7 @@ class SessionReaderConnection(
     }
 
     internal fun loadPiModels(fetch: suspend () -> List<PiModel>) {
-        if (readOnly || agent != AgentKind.PI || !piModelsRunning.compareAndSet(false, true)) return
+        if (multibot || agent != AgentKind.PI || !piModelsRunning.compareAndSet(false, true)) return
         _piModels.update { it.copy(loading = true, error = null) }
         scope.launch {
             try {
@@ -356,9 +360,10 @@ class SessionReaderConnection(
     }
 
     suspend fun changePiModel(model: PiModel): MessageActionResult =
-        if (readOnly) MessageActionResult.Rejected(MultibotProtocol.READ_ONLY) else historyConnection?.changePiModel(model) ?: MessageActionResult.Rejected("Chat is not ready")
+        if (multibot) MessageActionResult.Rejected(MultibotProtocol.READ_ONLY) else historyConnection?.changePiModel(model) ?: MessageActionResult.Rejected("Chat is not ready")
 
     suspend fun sendPrompt(text: String): PromptAdmission {
+        if (multibotWritable) return sendMultibotPrompt(text)
         if (rejectMutation()) return PromptAdmission.Rejected(MultibotProtocol.READ_ONLY)
         if (sharedMessages) {
             val history = historyConnection ?: return PromptAdmission.Rejected("Chat is not ready")
@@ -394,6 +399,37 @@ class SessionReaderConnection(
         return if (sent) PromptAdmission.LegacyEnqueued else PromptAdmission.Rejected("Could not send")
     }
 
+    private suspend fun sendMultibotPrompt(text: String): PromptAdmission {
+        val connection = multibotConnection ?: return PromptAdmission.Rejected(MultibotProtocol.READ_ONLY)
+        val session = multibotSession ?: return PromptAdmission.Rejected(MultibotProtocol.READ_ONLY)
+        if (text.isBlank() || '\u0000' in text) return PromptAdmission.Rejected("Message is empty or invalid")
+        val clientRequestId = java.util.UUID.randomUUID().toString()
+        _state.update { it.copy(sending = true, actionError = null) }
+        return try {
+            val accepted = connection.sendPrompt(session, text, clientRequestId)
+            accepted.queueId?.let { queueId ->
+                val reader = multibotHistory ?: (chatHistory(agent, session.workingDirectory) as MultibotHistoryReader)
+                reader.recordQueued(queueId, text)
+            }
+            _state.update { it.copy(completedActions = it.completedActions + 1) }
+            if (accepted.queueId == null) _state.update { it.copy(working = true) }
+            PromptAdmission.Recorded(clientRequestId)
+        } catch (rejected: MultibotProtocol.DaemonError) {
+            _state.update { it.copy(failedActions = it.failedActions + 1, actionError = rejected.message) }
+            PromptAdmission.Rejected(rejected.message)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (timeout: TimeoutCancellationException) {
+            _state.update { it.copy(failedActions = it.failedActions + 1, actionError = MultibotProtocol.UNKNOWN_DELIVERY) }
+            PromptAdmission.Rejected(MultibotProtocol.UNKNOWN_DELIVERY)
+        } catch (failure: Exception) {
+            _state.update { it.copy(failedActions = it.failedActions + 1, actionError = MultibotProtocol.UNKNOWN_DELIVERY) }
+            PromptAdmission.Rejected(MultibotProtocol.UNKNOWN_DELIVERY)
+        } finally {
+            _state.update { it.copy(sending = false) }
+        }
+    }
+
     suspend fun editWaiting(messageId: String, text: String): QueuedEdit.Outcome =
         historyConnection?.editWaiting(messageId, text) ?: QueuedEdit.Outcome.TooLate
 
@@ -423,9 +459,28 @@ class SessionReaderConnection(
     }
 
     fun cancelQueued(messageId: String, held: List<QueuedMessages.SentPrompt> = emptyList()): Boolean {
+        if (multibot) return cancelMultibotQueued(messageId)
         if (rejectMutation()) return false
         val record = (_state.value.sentRecord + held).firstOrNull { it.messageId == messageId } ?: return false
         return requests.trySend(Request.Cancel(record)).isSuccess
+    }
+
+    private fun cancelMultibotQueued(queueId: String): Boolean {
+        val connection = multibotConnection ?: return false
+        val session = multibotSession ?: return false
+        multibotHistory?.clearQueued(queueId)
+        scope.launch {
+            try {
+                connection.cancelQueuedPrompt(session, queueId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (rejected: MultibotProtocol.DaemonError) {
+                _state.update { it.copy(actionError = rejected.message) }
+            } catch (failure: Exception) {
+                _state.update { it.copy(actionError = failure.message ?: "Could not cancel the queued message") }
+            }
+        }
+        return true
     }
 
     fun sendEnter() {
@@ -489,8 +544,39 @@ class SessionReaderConnection(
     }
 
     fun interrupt() {
+        if (multibot) {
+            interruptMultibot()
+            return
+        }
         if (rejectMutation()) return
         requests.trySend(Request.Action(TmuxAction.INTERRUPT))
+    }
+
+    private fun interruptMultibot() {
+        val connection = multibotConnection ?: return
+        val session = multibotSession ?: return
+        _state.update { it.copy(sending = true, actionError = null) }
+        scope.launch {
+            try {
+                val result = connection.interruptSession(session)
+                _state.update {
+                    it.copy(
+                        working = false,
+                        completedActions = if (result.ok) it.completedActions + 1 else it.completedActions,
+                        failedActions = if (result.ok) it.failedActions else it.failedActions + 1,
+                        actionError = if (result.ok) null else result.detail.ifBlank { "No active turn to stop" },
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (rejected: MultibotProtocol.DaemonError) {
+                _state.update { it.copy(failedActions = it.failedActions + 1, actionError = rejected.message) }
+            } catch (failure: Exception) {
+                _state.update { it.copy(failedActions = it.failedActions + 1, actionError = failure.message ?: "Could not stop the turn") }
+            } finally {
+                _state.update { it.copy(sending = false) }
+            }
+        }
     }
 
     fun scrollBackPage() {
@@ -824,7 +910,7 @@ class SessionReaderConnection(
     }
 
     private suspend fun <T> withFreshClient(block: suspend (SshClient) -> T): T {
-        check(!readOnly) { MultibotProtocol.READ_ONLY }
+        check(!multibot) { MultibotProtocol.READ_ONLY }
         val client = withTimeout(CONNECT_TIMEOUT_MS) { repository.connect(host) }
         return try {
             block(client)

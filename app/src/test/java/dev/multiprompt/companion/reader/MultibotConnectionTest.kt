@@ -15,10 +15,14 @@ class MultibotConnectionTest {
     private class Transport(private val version: Int = 1) : MultibotTransport {
         override val stdout = Channel<ByteArray>(32)
         override val stderr = Channel<ByteArray>(32)
-        val requests = Channel<JSONObject>(32)
+        val requests = Channel<JSONObject>(64)
+        val sent = mutableListOf<String>()
         var closed = false
+        var writesAfterFailure = 0
         override suspend fun write(bytes: ByteArray) {
             val request = JSONObject(bytes.toString(Charsets.UTF_8))
+            if (closed) writesAfterFailure++
+            sent += request.getString("op")
             requests.send(request)
             if (request.getString("op") == "hello") emit("""{"event":"hello_ack","protocol_version":$version,"daemon_version":"test","hostname":"test","pid":1}""")
         }
@@ -27,8 +31,7 @@ class MultibotConnectionTest {
         override suspend fun close() { closed = true; stdout.close(); stderr.close() }
         suspend fun next(op: String): JSONObject = withTimeout(5_000) {
             var request = requests.receive()
-            if (request.getString("op") == "hello") request = requests.receive()
-            assertEquals(op, request.getString("op"))
+            while (request.getString("op") != op) request = requests.receive()
             request
         }
     }
@@ -132,5 +135,122 @@ class MultibotConnectionTest {
             transport.next("unwatch_session")
             Unit
         } finally { reader.close(); gate.close(); connection.close() }
+    }
+
+    @Test fun sendPromptReturnsQueueIdAndSurvivesADaemonRejection(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        try {
+            val sending = async { connection.sendPrompt(session, "Hello", clientRequestId = "c-1", options = MultibotSessionOptions(model = "opus", effort = "high")) }
+            val request = transport.next("send_prompt")
+            assertEquals("c-1", request.getString("client_request_id"))
+            assertEquals("same", request.getString("session_id"))
+            assertEquals("antigravity", request.getString("agent"))
+            assertEquals("/repo", request.getString("cwd"))
+            assertEquals("Hello", request.getString("text"))
+            assertEquals("opus", request.getJSONObject("options").getString("model"))
+            assertEquals("high", request.getJSONObject("options").getString("effort"))
+            assertFalse(request.getJSONObject("options").has("permission"))
+            transport.emit("""{"event":"send_accepted","queue_id":"q-1","client_request_id":"c-1","session_id":"same","detail":"queued behind active turn"}""")
+            assertEquals("q-1", sending.await().queueId)
+            val rejected = async { runCatching { connection.listSessions() } }
+            transport.next("list_sessions")
+            transport.emit("""{"event":"error","code":"send_failed","message":"Session is archived"}""")
+            val failure = withTimeout(5_000) { rejected.await().exceptionOrNull() }
+            assertTrue(failure is MultibotProtocol.DaemonError)
+            assertEquals("send_failed", (failure as MultibotProtocol.DaemonError).code)
+            assertEquals("Session is archived", failure.message)
+            assertFalse(transport.closed)
+            val again = async { connection.sendPrompt(session, "Still here", clientRequestId = "c-2") }
+            val second = transport.next("send_prompt")
+            assertEquals("c-2", second.getString("client_request_id"))
+            transport.emit("""{"event":"send_accepted","session_id":"same","detail":"dispatched claude (pid 7)"}""")
+            val accepted = again.await()
+            assertNull(accepted.queueId)
+            assertNull(accepted.clientRequestId)
+        } finally { connection.close() }
+    }
+
+    @Test fun asyncPromptStatusReachesTheOpenReader(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        val gate = ChatPollGate()
+        val failures = Channel<String>(8)
+        val reader = MultibotHistoryReader(connection, session, gate, {}, {}, onPromptFailed = { failures.trySend(it) })
+        try {
+            gate.acquire()
+            transport.next("watch_session")
+            transport.emit("""{"event":"history","session_id":"same","messages":[]}""")
+            withTimeout(5_000) { reader.state.first { it.loaded } }
+            reader.recordQueued("q-3", "Behind a turn")
+            assertEquals("q-3", reader.state.value.history.multibotQueued.single().queueId)
+            transport.emit("""{"event":"prompt_status","session_id":"same","message_id":"q-3","status":"queued","detail":"queued behind active turn"}""")
+            transport.emit("""{"event":"prompt_status","session_id":"same","message_id":"q-3","status":"sent","detail":"dispatched agy (pid 9)"}""")
+            withTimeout(5_000) { reader.state.first { it.history.multibotQueued.isEmpty() } }
+            reader.recordQueued("q-4", "Doomed")
+            transport.emit("""{"event":"prompt_status","session_id":"same","message_id":"q-4","status":"failed","detail":"agent exited with 1: no API key"}""")
+            assertEquals("agent exited with 1: no API key", withTimeout(5_000) { failures.receive() })
+            withTimeout(5_000) { reader.state.first { it.history.multibotQueued.isEmpty() } }
+            reader.recordQueued("q-5", "Cancelled")
+            transport.emit("""{"event":"prompt_status","session_id":"same","message_id":"q-5","status":"cancelled","detail":"removed from queue"}""")
+            withTimeout(5_000) { reader.state.first { it.history.multibotQueued.isEmpty() } }
+        } finally { reader.close(); gate.close(); connection.close() }
+    }
+
+    @Test fun cancelAndInterruptRouteAndInterruptReportsFailure(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        try {
+            val cancel = async { connection.cancelQueuedPrompt(session, "q-7") }
+            val request = transport.next("cancel_queued_prompt")
+            assertEquals("same", request.getString("session_id"))
+            assertEquals("q-7", request.getString("message_id"))
+            transport.emit("""{"event":"prompt_status","session_id":"same","message_id":"q-7","status":"cancelled","detail":"removed from queue"}""")
+            assertEquals("cancelled", cancel.await().status)
+            val stopped = async { connection.interruptSession(session) }
+            assertEquals("antigravity", transport.next("interrupt_session").getString("agent"))
+            transport.emit("""{"event":"session_interrupted","session_id":"same","ok":false,"detail":"No active turn to stop"}""")
+            val result = stopped.await()
+            assertEquals(false, result.ok)
+            assertEquals("No active turn to stop", result.detail)
+            val second = async { connection.interruptSession(session) }
+            transport.next("interrupt_session")
+            transport.emit("""{"event":"session_interrupted","session_id":"same","ok":true}""")
+            val interrupted = second.await()
+            assertTrue(interrupted.ok)
+            assertEquals("", interrupted.detail)
+        } finally { connection.close() }
+    }
+
+    @Test fun spawnSessionReturnsTheCreatedChatInAFolderWithSpaces(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        try {
+            val spawned = async { connection.spawnSession("claude", "/srv/My Projects/api", title = "API work") }
+            val request = transport.next("spawn_session")
+            assertEquals("claude", request.getString("agent"))
+            assertEquals("/srv/My Projects/api", request.getString("cwd"))
+            assertEquals("API work", request.getString("title"))
+            assertFalse(request.has("initial_prompt"))
+            assertFalse(request.has("options"))
+            transport.emit("""{"event":"session_spawned","session":{"id":"new-one","agent":"claude","title":"API work","cwd":"/srv/My Projects/api","source_path":"/p.jsonl","updated_at_ms":1000,"working":false}}""")
+            val created = spawned.await().session
+            assertEquals("new-one", created.id)
+            assertEquals("/srv/My Projects/api", created.cwd)
+        } finally { connection.close() }
+    }
+
+    @Test fun droppedTransportDuringSendReportsUnknownDeliveryWithoutResend(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        try {
+            val sending = async { runCatching { connection.sendPrompt(session, "Half sent", clientRequestId = "c-9") } }
+            transport.next("send_prompt")
+            transport.stdout.close()
+            val failure = withTimeout(5_000) { sending.await().exceptionOrNull() }
+            assertNotNull(failure)
+            assertFalse(failure is MultibotProtocol.DaemonError)
+            assertEquals(listOf("hello", "send_prompt"), transport.sent)
+        } finally { connection.close() }
     }
 }

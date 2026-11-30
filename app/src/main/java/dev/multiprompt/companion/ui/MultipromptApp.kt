@@ -243,6 +243,7 @@ import dev.multiprompt.companion.model.SessionFinder
 import dev.multiprompt.companion.model.HostBackend
 import dev.multiprompt.companion.model.HostDraft
 import dev.multiprompt.companion.model.HostProfile
+import dev.multiprompt.companion.model.MultibotHarness
 import dev.multiprompt.companion.model.TmuxSession
 import dev.multiprompt.companion.model.DissolvedSession
 import dev.multiprompt.companion.data.CrashReport
@@ -662,8 +663,9 @@ private fun AppScreens(viewModel: MainViewModel) {
                 Text("Start in ${picker.chosenPath?.substringAfterLast('/').orEmpty()}", style = Kit.Heading, color = Kit.Text)
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(picker.chosenPath.orEmpty(), style = Kit.Hint, color = Kit.TextMuted)
+                    val multibot = state.hosts.any { it.id == picker.hostId && it.backend == HostBackend.MULTIBOT }
                     state.sessionActionError?.let { message -> Text(message, color = Kit.Danger, style = Kit.Hint) }
-                    AgentHarness.entries.forEach { harness ->
+                    MultibotHarness.choices(multibot).forEach { harness ->
                         if (harness == AgentHarness.CLAUDE) {
                             KitPrimaryButton(harness.label, onClick = { viewModel.createNewSession(harness) }, enabled = !state.creatingSession, modifier = Modifier.fillMaxWidth())
                         } else {
@@ -748,7 +750,7 @@ private fun HostEditorSheet(
             KitNameField(draft.port, { draft = draft.copy(port = it) }, "Port")
             Text("Backend", style = Kit.Label, color = Kit.Text)
             KitSegmented(listOf(HostBackend.LEGACY to "Legacy", HostBackend.MULTIBOT to "Multibot daemon"), draft.backend, { draft = draft.copy(backend = it) })
-            if (draft.backend == HostBackend.MULTIBOT) Text("Read chats from the installed Multibot daemon. AI chats are read-only in this release.", style = Kit.Hint, color = Kit.TextMuted)
+            if (draft.backend == HostBackend.MULTIBOT) Text("Chat, queue and stop through the Multibot daemon installed on this host.", style = Kit.Hint, color = Kit.TextMuted)
             KitSecondaryButton(if (keyBytes == null) "Import private key" else "Private key imported", onClick = { picker.launch(arrayOf("*/*")) })
             OutlinedTextField(
                 value = draft.passphrase,

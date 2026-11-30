@@ -17,6 +17,11 @@ sudo install -d -o verifyssh -g verifyssh /home/verifyssh/.multibot
 sudo install -o verifyssh -g verifyssh "$source_dir/target/release/multibotd" /home/verifyssh/.multibot/multibotd.real
 sudo install -o verifyssh -g verifyssh tools/multibot-reader/observe.py /home/verifyssh/.multibot/multibotd
 sudo install -m 644 -o verifyssh -g verifyssh tools/multibot-reader/fixture.py /home/verifyssh/.multibot/fixture.py
+sudo install -d -o verifyssh -g verifyssh /home/verifyssh/.local/bin
+sudo install -m 755 -o verifyssh -g verifyssh tools/multibot-reader/agy-stub.py /home/verifyssh/.local/bin/agy
+sudo install -m 755 -o verifyssh -g verifyssh tools/multibot-reader/claude-stub.py /home/verifyssh/.local/bin/claude
 sudo -u verifyssh python3 /home/verifyssh/.multibot/fixture.py seed
+sudo -u verifyssh mkdir -p /home/verifyssh/multibot-fixture-216 && sudo -u verifyssh mkdir -p '/home/verifyssh/multibot fixture 216'
+sudo -u verifyssh touch /home/verifyssh/.multibot/android-requests.jsonl
 printf '%s\n' "$revision" > "$EVIDENCE/multibot-source-sha.txt"
 sha256sum /home/verifyssh/.multibot/multibotd.real > "$EVIDENCE/multibot-binary-sha256.txt"
