@@ -85,7 +85,7 @@ wait_for_text '+added'
 wait_for_text '-removed'
 wait_for_text 'Verify Wave 4 todos'
 shot multibot-tools
-python3 "$scripts/mpa" proof --name multibot-tools --require-text TOOL_OUTPUT_218 --require-text '+added' --require-text '-removed' --require-text 'Verify Wave 4 todos'
+python3 "$scripts/mpa" proof --name multibot-tools --require-text TOOL_OUTPUT_218 --require-text='+added' --require-text='-removed' --require-text 'Verify Wave 4 todos'
 tap_text 'Edit'
 sudo rm -f /home/verifyssh/.multibot/claude-release
 fill 'Message Android claude' FIRST_ANDROID_216

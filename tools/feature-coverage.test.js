@@ -1001,7 +1001,7 @@ test('the real picker schedules clear-ranking code and recipe edits even when th
     fs.writeFileSync(rankingDiff, productDiff('skills/NativeSkills.kt', 'val rank = score(skill.name, skill.description, query)'));
     const historicalPlan = gate.planChange(read('tools/fixtures/feature-coverage/pr-381.diff'), []);
     const historicalPick = verifier.includeRequiredJourneys({ features: ['clear-ranking.md'], dropped: [], smoke: true }, historicalPlan);
-    assert.deepEqual(historicalPick.features, ['native-skills.md', 'claude-remote-control.md', 'skill-pills.md', 'clear-ranking.md']);
+    assert.deepEqual(historicalPick.features, ['native-skills.md', 'claude-remote-control.md', 'skill-pills.md', 'clear-ranking.md', 'multibot-reader.md']);
     for (const diff of [rankingDiff, recipeDiff]) {
       for (const features of [[], ['native-skills.md', 'session-reader.md', 'terminal.md']]) {
         const output = path.join(directory, 'outputs');
