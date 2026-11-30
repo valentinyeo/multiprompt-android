@@ -240,6 +240,89 @@ class MultibotConnectionTest {
         } finally { connection.close() }
     }
 
+    @Test fun waveThreeRoundTripsCarryCommandsHarnessesSwitchesAndCrossSends(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        try {
+            val commands = async { connection.listCommands("claude", "/repo") }
+            val listCommands = transport.next("list_commands")
+            assertEquals("claude", listCommands.getString("agent"))
+            assertEquals("/repo", listCommands.getString("cwd"))
+            transport.emit("""{"event":"commands","agent":"claude","cwd":"/repo","items":[{"name":"compact","description":"Compact context"},{"name":"review","trigger":"${'$'}"},{"name":"setup","opens_in_terminal":true}]}""")
+            val items = commands.await()
+            assertEquals("compact", items[0].name)
+            assertEquals("Compact context", items[0].description)
+            assertEquals("/", items[0].trigger)
+            assertEquals("${'$'}", items[1].trigger)
+            assertTrue(items[2].opensInTerminal)
+
+            val harnesses = async { connection.listHarnesses() }
+            transport.next("list_harnesses")
+            transport.emit("""{"event":"harnesses","choices":[{"agent":"claude","label":"Claude"},{"agent":"pi","model":"pi-35","label":"Pi 3.5"}]}""")
+            assertEquals(
+                listOf(MultibotHarnessChoice("claude", null, "Claude"), MultibotHarnessChoice("pi", "pi-35", "Pi 3.5")),
+                harnesses.await(),
+            )
+
+            val switched = async {
+                connection.switchHarness(
+                    MultibotSessionSummary("s1", "antigravity", "Demo", "/repo", "/p", 1000, false),
+                    MultibotHarnessChoice("codex", null, "Codex"),
+                    MultibotHandoverContext(listOf(MultibotHandoverTurn("user", "hello"))),
+                )
+            }
+            val switchRequest = transport.next("switch_harness")
+            assertEquals("s1", switchRequest.getJSONObject("session").getString("id"))
+            assertEquals("antigravity", switchRequest.getJSONObject("session").getString("agent"))
+            assertEquals("codex", switchRequest.getJSONObject("target").getString("agent"))
+            assertEquals("hello", switchRequest.getJSONObject("context").getJSONArray("turns").getJSONObject(0).getString("text"))
+            transport.emit("""{"event":"harness_switched","previous":{"id":"s1","agent":"antigravity","title":"Demo","cwd":"/repo","source_path":"/p","updated_at_ms":1000,"working":false},"session":{"id":"s2","agent":"codex","title":"Demo","cwd":"/repo","source_path":"/next","updated_at_ms":2000,"working":false}}""")
+            val outcome = switched.await()
+            assertEquals("s1", outcome.previous.id)
+            assertEquals("s2", outcome.session.id)
+            assertEquals("codex", outcome.session.agent)
+
+            val cross = async { connection.sendCrossSession("from-1", "to-9", "Look here") }
+            val crossRequest = transport.next("send_cross_session")
+            assertEquals("from-1", crossRequest.getString("from_session_id"))
+            assertEquals("to-9", crossRequest.getString("target_session_id"))
+            assertEquals("Look here", crossRequest.getString("text"))
+            transport.emit("""{"event":"send_accepted","session_id":"to-9","detail":"cross_session: queued"}""")
+            assertEquals("to-9", cross.await().sessionId)
+
+            val rejected = async { runCatching { connection.switchHarness(MultibotSessionSummary("s3", "claude", "T", "/repo", "/p", 0, true), MultibotHarnessChoice("codex", null, "Codex"), MultibotHandoverContext(emptyList())) } }
+            transport.next("switch_harness")
+            transport.emit("""{"event":"error","code":"switch_harness_failed","message":"Wait for the current turn and queued prompts before switching"}""")
+            val failure = rejected.await().exceptionOrNull()
+            assertTrue(failure is MultibotProtocol.DaemonError)
+            assertEquals("switch_harness_failed", (failure as MultibotProtocol.DaemonError).code)
+        } finally { connection.close() }
+    }
+
+    @Test fun unmatchedHarnessSwitchedStillFlowsToTheDirectory(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        val events = Channel<MultibotProtocol.Event>(8)
+        val collector = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            connection.directory.collect { events.trySend(it).getOrThrow() }
+        }
+        try {
+            val listing = async { connection.listSessions() }
+            transport.next("list_sessions")
+            transport.emit("""{"event":"sessions","sessions":[]}""")
+            listing.await()
+            val previous = """{"id":"s1","agent":"antigravity","title":"Demo","cwd":"/repo","source_path":"/p","updated_at_ms":1000,"working":false}"""
+            val updated = """{"id":"s2","agent":"codex","title":"Demo","cwd":"/repo","source_path":"/next","updated_at_ms":2000,"working":false}"""
+            transport.emit("""{"event":"harness_switched","previous":$previous,"session":$updated}""")
+            val event = withTimeout(5_000) { events.receive() } as MultibotProtocol.Event.HarnessSwitched
+            assertEquals("s1", event.previous.id)
+            assertEquals("s2", event.session.id)
+        } finally {
+            collector.cancel()
+            connection.close()
+        }
+    }
+
     @Test fun droppedTransportDuringSendReportsUnknownDeliveryWithoutResend(): Unit = runBlocking {
         val transport = Transport()
         val connection = MultibotConnection("h", { transport }, 5_000)

@@ -22,6 +22,9 @@ object PinnedChats {
     fun unpin(pinnedKeys: List<String>, key: String): List<String> =
         pinnedKeys.filterNot { it == key }
 
+    fun rename(pinnedKeys: List<String>, from: String, to: String): List<String> =
+        pinnedKeys.map { if (it == from) to else it }.distinct()
+
     fun removeHost(pinnedKeys: List<String>, hostId: String): List<String> {
         val prefix = SessionReadStore.key(hostId, "")
         return pinnedKeys.filterNot { it.startsWith(prefix) }
@@ -74,6 +77,14 @@ class PinnedChatStore(context: Context) {
     fun pin(session: TmuxSession): List<String> = save(PinnedChats.pin(load(), PinnedChats.key(session)))
 
     fun unpin(session: TmuxSession): List<String> = save(PinnedChats.unpin(load(), PinnedChats.key(session)))
+
+    fun migrateSession(previous: TmuxSession, updated: TmuxSession): List<String> {
+        val from = PinnedChats.key(previous)
+        val to = PinnedChats.key(updated)
+        val current = load()
+        if (from == to || from !in current) return current
+        return save(PinnedChats.rename(current, from, to))
+    }
 
     fun removeHost(hostId: String): List<String> = save(PinnedChats.removeHost(load(), hostId))
 

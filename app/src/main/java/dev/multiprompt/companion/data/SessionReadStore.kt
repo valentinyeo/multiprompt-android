@@ -307,6 +307,37 @@ class SessionReadStore(context: Context) {
 
     fun draftKeys(): Set<String> = draftKeysFrom(preferences.all)
 
+    fun migrateSession(previous: TmuxSession, updated: TmuxSession) {
+        val from = key(previous.hostId, previous.name)
+        val to = key(updated.hostId, updated.name)
+        if (from == to) return
+        val editor = preferences.edit()
+        var moved = false
+        for ((prefKey, value) in preferences.all) {
+            val renamed = renamedSessionKey(prefKey, from, to) ?: continue
+            when (value) {
+                is String -> editor.putString(renamed, value)
+                is Long -> editor.putLong(renamed, value)
+                is Int -> editor.putInt(renamed, value)
+                is Float -> editor.putFloat(renamed, value)
+                is Boolean -> editor.putBoolean(renamed, value)
+                is Set<*> -> editor.putStringSet(renamed, value)
+                else -> continue
+            }
+            editor.remove(prefKey)
+            moved = true
+        }
+        if (moved) editor.apply()
+    }
+
+    private fun renamedSessionKey(prefKey: String, from: String, to: String): String? {
+        if (prefKey == from) return to
+        for (prefix in SESSION_KEYED_PREFIXES) {
+            if (prefKey.startsWith(prefix) && prefKey.substring(prefix.length) == from) return prefix + to
+        }
+        return null
+    }
+
     fun observeDrafts(onChange: () -> Unit): () -> Unit {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, changed ->
             if (changed == null || changed.startsWith(DRAFT_PREFIX)) onChange()
@@ -362,8 +393,7 @@ class SessionReadStore(context: Context) {
         private const val ARCHIVE_PREFIX = "archive::"
         private const val ARCHIVE_UNTIL_PREFIX = "archive_until::"
         private const val FONT_SCALE_PREFIX = "font_scale::"
-        private const val MANUAL_FONT_SCALE_PREFIX = "manual_font_scale::"
-        private const val READER_DEFAULT_FONT_SCALE = "reader_default_font_scale"
+        private const val MANUAL_FONT_SCALE_PREFIX = "manual_font_scale::"        private const val READER_DEFAULT_FONT_SCALE = "reader_default_font_scale"
         private const val READER_TECHNICAL_MODE = "reader_technical_mode"
         private const val SHELL_FONT_SIZE = "shell_font_size"
         private const val APP_THEME = "app_theme"
@@ -395,6 +425,13 @@ class SessionReadStore(context: Context) {
                     null
                 }
             }.toSet()
+
+        private val SESSION_KEYED_PREFIXES = listOf(
+            UNREAD_MESSAGE_PREFIX, UNREAD_COUNT_PREFIX, ARCHIVE_PREFIX, ARCHIVE_UNTIL_PREFIX,
+            MANUAL_FONT_SCALE_PREFIX, DRAFT_PREFIX, BOT_FACE_PREFIX, BOT_COLOR_PREFIX,
+            BOT_PICTURE_PREFIX, BOT_SYNCED_PHOTO_PREFIX, PINNED_PAGE_PREFIX, DISPLAY_NAME_PREFIX,
+            INTERACTION_PREFIX,
+        )
 
         private fun archiveKey(hostId: String, sessionName: String): String =
             "$ARCHIVE_PREFIX${key(hostId, sessionName)}"

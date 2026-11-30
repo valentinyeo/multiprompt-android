@@ -1,6 +1,6 @@
 # Read and write Multibot daemon chats
 
-Choose Settings → Hosts → Verify → Multibot daemon. Save the host without changing its pinned key. The existing Inbox and reader must show native daemon chats, send prompts through the daemon, queue, cancel, interrupt and spawn without a legacy transport.
+Choose Settings → Hosts → Verify → Multibot daemon. Save the host without changing its pinned key. The existing Inbox and reader must show native daemon chats, send prompts through the daemon, queue, cancel, interrupt and spawn without a legacy transport, and use the composer's daemon commands, options, mentions and AI switching.
 
 ## Journey
 
@@ -19,7 +19,14 @@ Choose Settings → Hosts → Verify → Multibot daemon. Save the host without 
 11. Long-press the queued row, tap Cancel message and require the queued row to leave while the held first turn still lands `CLAUDE_STUB_REPLY` in the transcript.
 12. Start a new session, browse into the `multibot fixture 216` folder and choose it. The harness sheet must offer the six daemon agents with Antigravity present and no Hax or Kimi. Choose Antigravity and require the spawned chat to open under its folder title.
 13. Inspect the host observer log for watches, unwatches, older offsets, sends with client request ids, the cancel, the interrupt, the spawn and only the daemon operations. Retain the binary digest, source SHA, raw request log, proof JSON and numbered screenshots/XML.
+14. Open Android claude, type `/` and require the daemon's `android-wave` command row in the picker. Pick it and require the composer to hold `/android-wave `. Clear the field.
+15. Type `/memory` and send. The daemon's command list marks it terminal-only, so the phone must show the terminal notice and dispatch no `send_prompt` for it. Clear the field.
+16. Open Model & options. Pick effort High and permission Ask, then send `OPTIONS_ANDROID_217`. The observer log must show that `send_prompt` carrying the real `options` object. Antigravity and Codex hide the pickers their agents do not support; the JVM matrix covers all six agents.
+17. Send `> @multibot fixture 216 ignore this`. The primary prompt reaches the daemon but the quoted line must relay nothing. Then send `Please update MENTION_ANDROID_217 @multibot fixture 216` and require exactly one `send_cross_session` whose text carries that prompt and whose source is this chat.
+18. Open Android codex, type `$` and require the daemon's `android-wave` skill row. Pick it and require the composer to hold `$android-wave `. Clear the field.
+19. Open Switch AI on the idle codex chat and choose Antigravity. Require the daemon's switch acceptance toast and the codex history, `NEWEST_ANDROID_215_codex`, still on screen under the replacement chat while the previous chat leaves the open list.
+20. Re-inspect the observer log for `list_commands`, `list_harnesses`, the switch request carrying a bounded handover context and the single cross-session send.
 
 ## Limits
 
-All six wire agents and same-ID cross-host isolation are JVM-tested. This journey drives two AI providers, not every provider's upstream harness. Antigravity answers instantly while Claude queues behind its held turn, so the journey does not claim queue depth limits, steering or harness switching. It does not claim legacy writes, shared unread state or lifecycle mutations. No daemon is installed on a user's host.
+All six wire agents and same-ID cross-host isolation are JVM-tested, as are the per-agent option capability matrix, dollar-trigger tokenizing, mention target resolution with quoted and fenced exclusion, the multibot upload root and handover context bounds. This journey drives two AI providers, not every provider's upstream harness. Antigravity answers instantly while Claude queues behind its held turn, so the journey does not claim queue depth limits, steering or cross-VPS mention delivery; the JVM tests cover the cross-host routing that a single fixture host cannot exercise. It does not claim legacy writes, shared unread state or lifecycle mutations. No daemon is installed on a user's host.
