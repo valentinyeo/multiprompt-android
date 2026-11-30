@@ -513,6 +513,8 @@ private fun AppScreens(viewModel: MainViewModel) {
             onResetFontScale = { viewModel.resetReaderFontScale(readerSession) },
             sessionActionError = state.sessionActionError,
             onClearSessionActionError = viewModel::clearSessionActionError,
+            readerNotice = state.readerNotice,
+            onClearReaderNotice = viewModel::clearReaderNotice,
             onForget = { viewModel.forgetSession(readerSession) },
             onShowEtaAccuracy = { viewModel.showEtaAccuracy(readerSession) },
             material3 = BuildConfig.MATERIAL3,
@@ -3194,6 +3196,8 @@ internal fun ReaderScreen(
     onResetFontScale: () -> Float,
     sessionActionError: String?,
     onClearSessionActionError: () -> Unit,
+    readerNotice: String? = null,
+    onClearReaderNotice: () -> Unit = {},
     onForget: () -> Unit,
     onShowEtaAccuracy: () -> Unit,
     onReleaseNotes: () -> Unit,
@@ -3224,6 +3228,7 @@ internal fun ReaderScreen(
         }
     }
     val aiStopped = AiStopped.stopped(connection.agent, session.paneCommand, reader.aiRestartRequestedAtMillis, aiClockMillis)
+    var terminalCommandNotice by remember(session.hostId, session.name) { mutableStateOf<String?>(null) }
     val transcript = reader.transcript.takeUnless { technicalMode }
     val historyAgent = session.isMultibot || ChatHistoryProtocol.supports(session.agent, session.hostSessionId)
     val historyChat = historyAgent && (session.isMultibot || !technicalMode)
@@ -3688,12 +3693,15 @@ internal fun ReaderScreen(
         val wirePrompt = if (session.isMultibot) ChatMention.visible(composedPrompt) else composedPrompt
         val terminalCommand = if (session.isMultibot) NativeSkills.terminalCommand(draftText, reader.nativeSkills) else null
         if (terminalCommand != null) {
+            terminalCommandNotice = TERMINAL_COMMAND_NOTICE
             android.widget.Toast.makeText(context, TERMINAL_COMMAND_NOTICE, android.widget.Toast.LENGTH_LONG).show()
         } else if (composedPrompt.isNotBlank() &&
             !reader.sending &&
             pendingPromptAction == null && !recordingPrompt &&
             !routeSlashCommand(draftText)
         ) {
+            terminalCommandNotice = null
+            onClearReaderNotice()
             val actionCount = reader.completedActions
             val draft = SentDraft(draftText, imageAttachments, replyTo)
             recordingPrompt = true
@@ -4539,6 +4547,15 @@ internal fun ReaderScreen(
                         }
                     }
                 }
+                val inlineNotice = terminalCommandNotice ?: readerNotice
+                if (inlineNotice != null) {
+                    Text(
+                        inlineNotice,
+                        style = Kit.Hint,
+                        color = if (terminalCommandNotice != null) Kit.Danger else Kit.TextMuted,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Kit.SideChange, vertical = 2.dp),
+                    )
+                }
                 pinnedPage?.let { page ->
                     Row(
                         Modifier.fillMaxWidth(),
@@ -4830,6 +4847,7 @@ internal fun ReaderScreen(
                             value = promptField.value,
                             onValueChange = {
                                 if (TypingProbe.enabled && it.text != promptField.value.text) TypingProbe.edited()
+                                if (it.text != promptField.value.text) terminalCommandNotice = null
                                 promptField.value = it
                             },
                             modifier = Modifier.weight(1f).heightIn(min = Kit.ControlInnerSize).focusRequester(promptFocusRequester)

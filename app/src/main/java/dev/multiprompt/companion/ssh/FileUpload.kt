@@ -7,7 +7,7 @@ object FileUpload {
     const val MULTIBOT_ROOT = ".multibot"
     private const val MAX_NAME = 80
 
-    private val SCRIPT = ("sh -c 'set -ef; IFS=; umask 077; d=@HOME/@ROOT/uploads/<dir>; mkdir -p @d; " +
+    private val SCRIPT = ("sh -c 'set -ef; IFS=; umask 077; d=@HOME/<root>/uploads/<dir>; mkdir -p @d; " +
         "find @d -maxdepth 1 -type d -name .staging.* -mmin +1440 -exec rm -rf -- {} +; " +
         "t=@(mktemp -d @d/.staging.XXXXXXXXXX); p=; " +
         """trap '\''[ -z @p ] || kill @p 2>/dev/null || :; rm -rf -- @t'\'' 0; trap '\''exit 1'\'' HUP INT TERM; """ +

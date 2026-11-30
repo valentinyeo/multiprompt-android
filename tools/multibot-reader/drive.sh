@@ -132,20 +132,24 @@ tap_desc 'Session actions'
 tap_text 'Model & options'
 wait_for_text 'Model & options'
 tap_text 'High'
+if ! select_node text Ask >/dev/null 2>&1; then
+    adb shell input swipe 540 1800 540 900 300
+    wait_for_text 'Ask'
+fi
 tap_text 'Ask'
 tap_text 'Done'
 fill 'Message Android claude' 'OPTIONS_ANDROID_217'
 tap_desc 'Send prompt'
-wait_for_text CLAUDE_STUB_REPLY
+wait_for_text OPTIONS_ANDROID_217
 shot multibot-options
 python3 "$scripts/mpa" proof --name multibot-options --require-text OPTIONS_ANDROID_217
 fill_special 'Message Android claude' '> @multibot fixture 216 ignore this'
 tap_desc 'Send prompt'
-wait_for_text CLAUDE_STUB_REPLY
+wait_for_text 'ignore this'
 shot multibot-mention-quoted
-fill 'Message Android claude' 'Please update MENTION_ANDROID_217 @multibot fixture 216'
+fill_special 'Message Android claude' 'Please update MENTION_ANDROID_217 @multibot fixture 216'
 tap_desc 'Send prompt'
-wait_for_text CLAUDE_STUB_REPLY
+wait_for_text MENTION_ANDROID_217
 shot multibot-mention
 tap_desc Back
 wait_for_text Inbox

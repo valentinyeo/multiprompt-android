@@ -1,5 +1,6 @@
 package dev.multiprompt.companion.reader
 
+import dev.multiprompt.companion.model.HostBackend
 import dev.multiprompt.companion.model.HostProfile
 import dev.multiprompt.companion.model.TmuxSession
 import dev.multiprompt.companion.skills.NativeSkill
@@ -118,7 +119,7 @@ class MultibotWaveThreeTest {
 
     @Test fun dollarTriggerTokensMatchInsertAndRender(): Unit {
         val skills = listOf(NativeSkill("review", "Review the diff", "${'$'}"), NativeSkill("compact", "Compact context"))
-        val token = NativeSkills.token("run ${'$'}review on it", 7)
+        val token = NativeSkills.token("run ${'$'}review on it", 8)
         assertEquals('$', token!!.trigger)
         assertEquals("rev", token.text)
         assertEquals(4, token.start)
@@ -126,7 +127,7 @@ class MultibotWaveThreeTest {
         val menu = NativeSkills.menu(skills, "rev", '$')
         assertEquals(listOf("review"), menu.map { it.name })
         assertTrue(NativeSkills.menu(skills, "comp", '$').isEmpty())
-        val insertion = NativeSkills.insert("run ${'$'}rev on it", skills[0], 7)
+        val insertion = NativeSkills.insert("run ${'$'}rev on it", skills[0], 8)
         assertEquals("run ${'$'}review on it", insertion.text)
         assertEquals(12, insertion.cursor)
         assertEquals("run /compact now", NativeSkills.insert("run /comp now", skills[1], 8).text)
@@ -151,8 +152,8 @@ class MultibotWaveThreeTest {
 
     @Test fun mentionChatsListMultibotSessionsAcrossHosts(): Unit {
         val hosts = listOf(
-            HostProfile(id = "h1", label = "Home", hostname = "home.test", username = "valentin"),
-            HostProfile(id = "h2", label = "Far", hostname = "far.test", username = "valentin"),
+            HostProfile(id = "h1", label = "Home", hostname = "home.test", username = "valentin", backend = HostBackend.MULTIBOT),
+            HostProfile(id = "h2", label = "Far", hostname = "far.test", username = "valentin", backend = HostBackend.MULTIBOT),
         )
         val sessions = listOf(
             session("h1", "s1", "claude", "Local chat"),
@@ -171,8 +172,8 @@ class MultibotWaveThreeTest {
 
     @Test fun mentionTargetsResolveDedupeExcludeSelfAndSkipQuotesAndFences(): Unit {
         val hosts = listOf(
-            HostProfile(id = "h1", label = "Home", hostname = "home.test", username = "valentin"),
-            HostProfile(id = "h2", label = "Far", hostname = "far.test", username = "valentin"),
+            HostProfile(id = "h1", label = "Home", hostname = "home.test", username = "valentin", backend = HostBackend.MULTIBOT),
+            HostProfile(id = "h2", label = "Far", hostname = "far.test", username = "valentin", backend = HostBackend.MULTIBOT),
         )
         val chats = MultibotMentions.chats(
             listOf(session("h1", "s1", "claude", "Local chat"), session("h2", "s2", "codex", "Remote chat")),

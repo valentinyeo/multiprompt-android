@@ -128,6 +128,7 @@ data class AppUiState(
     val readerSession: TmuxSession? = null,
     val readerUnreadMessageKey: String? = null,
     val readerUnreadSince: Long? = null,
+    val readerNotice: String? = null,
     val unreadSessionKeys: Set<String> = emptySet(),
     val unreadCounts: Map<String, Int> = emptyMap(),
     val repliedSessionKeys: Set<String> = emptySet(),
@@ -1387,6 +1388,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 readerSession = session,
                 readerUnreadMessageKey = unreadMessageKey,
                 readerUnreadSince = unreadSince,
+                readerNotice = null,
                 userSelectedSessionKey = key.takeIf { userInitiated },
                 readerSwipeOrder = swipeOrder,
                 unreadSessionKeys = it.unreadSessionKeys - key,
@@ -1873,6 +1875,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 reader.resubscribeMultibot(updated)
                 moveWarmReader(key, SessionReadStore.key(updated.hostId, updated.name))
                 migrateSessionState(session, updated)
+                _state.update { it.copy(readerNotice = "Switched to ${target.label}") }
                 Toast.makeText(getApplication(), "Switched to ${target.label}", Toast.LENGTH_SHORT).show()
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -2075,8 +2078,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun closeReader() {
-        _state.update { it.copy(reader = null, readerSession = null, readerSwipeOrder = emptyList()) }
+        _state.update { it.copy(reader = null, readerSession = null, readerSwipeOrder = emptyList(), readerNotice = null) }
         sweepWarmReaders()
+    }
+
+    fun clearReaderNotice() {
+        _state.update { it.copy(readerNotice = null) }
     }
 
     fun startNewSession() {

@@ -17,7 +17,7 @@ object MultibotMentions {
         if (multibotHosts.isEmpty()) return emptyList()
         val qualified = multibotHosts.size > 1
         return sessions
-            .filter { it.isMultibot && it.multibotAgent != "shell" && SESSION.matches(it.name) }
+            .filter { it.isMultibot && it.multibotAgent != "shell" && !it.multibotArchived && SESSION.matches(it.name) }
             .mapNotNull { session ->
                 val host = multibotHosts.firstOrNull { it.id == session.hostId } ?: return@mapNotNull null
                 val name = session.displayName.trim().takeIf { it.isNotEmpty() && it.length < MAX_NAME } ?: return@mapNotNull null
