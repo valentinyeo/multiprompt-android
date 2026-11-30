@@ -80,6 +80,7 @@ tap_desc Back
 wait_for_text Inbox
 tap_desc 'New session'
 wait_for_text 'Use this folder'
+fill 'Find a repo' multibot
 wait_for_text 'multibot fixture 216'
 tap_text 'multibot fixture 216'
 wait_for_text 'Use this folder'
