@@ -83,8 +83,13 @@ class MultibotWaveThreeTest {
     }
 
     @Test fun modelChoicesMatchTheDesktopComposerAndDiscoverPiModels(): Unit {
-        assertEquals(listOf("Opus", "Sonnet"), MultibotOptions.modelChoices("claude").map { it.label })
-        assertEquals(listOf("opus", "sonnet"), MultibotOptions.modelChoices("claude").map { it.id })
+        assertEquals(listOf("Opus", "Sonnet", "Fable"), MultibotOptions.modelChoices("claude").map { it.label })
+        assertEquals(listOf("opus", "sonnet", "fable"), MultibotOptions.modelChoices("claude").map { it.id })
+        assertTrue(MultibotOptions.modelChoices("claude").contains(MultibotOptions.ModelChoice("Fable", "fable")))
+        assertEquals(
+            "Fable",
+            MultibotOptions.modelLabel("claude", MultibotSessionOptions(model = "fable")),
+        )
         assertEquals(
             listOf("gpt-6.1-sol", "gpt-5.4", "gpt-5.3-codex"),
             MultibotOptions.modelChoices("codex").map { it.id },

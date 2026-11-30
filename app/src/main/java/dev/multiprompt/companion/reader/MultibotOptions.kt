@@ -37,6 +37,7 @@ object MultibotOptions {
         "claude" -> listOf(
             ModelChoice("Opus", "opus"),
             ModelChoice("Sonnet", "sonnet"),
+            ModelChoice("Fable", "fable"),
         )
         "codex" -> listOf(
             ModelChoice("GPT-6.1 Sol", "gpt-6.1-sol"),
