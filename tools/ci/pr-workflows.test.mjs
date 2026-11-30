@@ -11,7 +11,7 @@ const phones = ['image-preview-emulator', 'reply-notifications-emulator', 'sessi
 test('only cheap rules and the one independent verifier run on PRs', () => {
   const files = ref ? execFileSync('git', ['ls-tree', '--name-only', `${ref}:.github/workflows`], { encoding: 'utf8' }).trim().split('\n') : readdirSync('.github/workflows');
   const triggered = files.filter(file => /^  pull_request:/m.test(read(`.github/workflows/${file}`)));
-  assert.deepEqual(triggered.sort(), ['gitleaks.yml', 'no-paid-ai.yml', 'pstack-verifier.yml', 'test.yml']);
+  assert.deepEqual(triggered.sort(), ['gitleaks.yml', 'no-paid-ai.yml', 'test.yml']);
   const cheap = read('.github/workflows/test.yml');
   assert.deepEqual(jobs(cheap), ['build', 'test', 'unit-tests', 'm3-unit-tests', 'lint']);
   assert.doesNotMatch(cheap, /android-proof|uses: \.\/\.github\/workflows\/|unit-red|original source|original unshared|original source|git worktree/);

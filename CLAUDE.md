@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+Hypertask board: 14063
+
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## What this is
@@ -24,14 +26,14 @@ Slow-update proof: `app/src/test/.../ui/ChatListRemeasureTest.kt` counts lazy-li
 
 The shared emulator action installs the two packages it needs (`gdb` for the crash tracer, `libpulse0` for audio) from the runner cache, and only falls back to a package download when that cache is empty, so a slow mirror cannot add minutes to every journey job. `tools/emulator.test.py` proves the cache-first order, the empty-cache fallback and the install assertion.
 
-Requires JDK 17 and Android SDK 36. Before every push run the focused source checks. Run `tools/check.sh` on GitHub, never local Gradle. On every PR and main push, `test.yml` runs its `source`, `unit`, `m3` and `lint` phases plus the debug build. Historical mutations and phone regressions run in `android-full.yml` nightly.
+Requires JDK 17 and Android SDK 36. All builds, unit tests, lint and emulator checks run strictly on GitHub-hosted runners. Never run local Gradle, a local build or `tools/check.sh` on this VPS. `test.yml` runs its `source`, `unit`, `m3` and `lint` phases plus the debug build in parallel on every `push` to `main`. Historical mutations and phone regressions run in `android-full.yml` nightly. Emulator feature journeys run on demand through `verify.yml` dispatch and nightly through `android-full.yml`, maintained periodically with `/maintain-verification-skill`.
 
 | Rule | Enforced by |
 |---|---|
-| Every PR builds, unit-tests and lints without unrelated phone jobs | `test.yml` runs build and `tools/check.sh source/unit/m3/lint`; `tools/ci/pr-workflows.test.mjs` checks workflow ownership |
-| Every PR runs a head phone journey for each feature it touches, and nothing else | `pstack-verifier.yml`, `verifier.cjs` and `tools/pstack-verifier.test.js` |
-| A journey red in the latest nightly run on main never blocks a PR; the verify chat files a ticket for it | the `red-journeys` artifact from `android-full.yml`, `applyRules` in `verifier.cjs` and `tools/pstack-verifier.test.js` |
-| Independent PR verification | [pstack shipping step 1](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/playbooks/shipping.md); `pstack-verifier.yml`, `verifier.cjs`, `tools/pstack-verifier.test.js` |
+| Every push to `main` builds, unit-tests and lints without unrelated phone jobs | `test.yml` runs build and `tools/check.sh source/unit/m3/lint`; `tools/ci/pr-workflows.test.mjs` checks workflow ownership |
+| Every PRe runs a head phone journey for each feature it touches, and nothing else | `pstack-verifier.yml` dispatch, `verifier.cjs` and `tools/pstack-verifier.test.js` |
+| A journey red in the latest nightly run on main never blocks a push; the verify chat files a ticket for it | the `red-journeys` artifact from `android-full.yml`, `applyRules` in `verifier.cjs` and `tools/pstack-verifier.test.js` |
+| Independent verification | [pstack shipping step 1](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/playbooks/shipping.md); `pstack-verifier.yml` on dispatch, `verifier.cjs`, `tools/pstack-verifier.test.js` |
 | Reuse base proof only for the same source SHA, journey and unchanged driver inputs | `parent-cache.cjs`, retained base artifacts and `tools/parent-cache.test.js` |
 | No code comments (license headers and tool directives allowed) | `tools/strip-comments.mjs --check` in `tools/check.sh` |
 | An old-screen check builds that complete revision in its own worktree, or uses a retained APK. Do not copy old source into the current app | `tools/historical_control.py` in `tools/check.sh`; `tools/check-session-pins.sh` builds commit `93f137d8` |
@@ -54,7 +56,7 @@ Requires JDK 17 and Android SDK 36. Before every push run the focused source che
 | Merged branches do not linger on GitHub | repo setting: delete branch on merge |
 | A release reads the Gradle cache and never writes it, so one failed release cannot poison every retry. Test workflows keep writing it | `cache-read-only: true` on the release `setup-gradle` step, checked by `tools/ci/release-cache.test.mjs` in `tools/check.sh source` |
 | Every historical replay runs Gradle through `tools/ci/gradle-retry.sh`, so a Maven Central 429 cannot red a nightly, and a replay that never reaches its assertion says `MESSAGE_PROJECTION_REPLAY_INVALID` | `tools/ci/gradle-cache.test.mjs` and `tools/message-projection/replay.sh` |
-| Every PR title starts with its ticket, like `IGSH-1684: what changed`; add that ticket's exact Hypertask title as one line in its own file, `tools/release-notes/titles/IGSH-N.txt`. Update notes show one `IGSH-N exact title` line per ticket, never filler | `tools/release-notes/notes.mjs` in `test.yml` and `release.yml` |
+| Every commit message starts with its ticket, like `MBRU-239: what changed`; add that ticket's exact Hypertask title as one line in its own file, `tools/release-notes/titles/MBRU-N.txt`. Update notes show one `MBRU-N exact title` line per ticket, never filler | `tools/release-notes/notes.mjs` in `test.yml` and `release.yml` |
 | The published update manifest stays under 40 KB with at most 30 history entries, newest first, and a release refuses a manifest over 48 KB so every phone under the 64 KB app limit can still read it | `tools/release-notes/manifest-history.mjs` in `release.yml` and its test in `tools/check.sh source` |
 | The Android feature map gets weekly source and registered-journey coverage; drift opens or refreshes one correction PR on the fixed `maintain/feature-map` branch, never auto-merges, and its pushes carry a token that makes the required checks run. Pull requests never run the control list check | `maintain-verification.yml`, the minted `CI_APP_ID` / `CI_APP_PRIVATE_KEY` token, `maintain.py` and `tools/maintain-verification.test.py`, `control_map.py check/locations` and `control_map.test.py` with `CONTROL_MAP_LIVE=1`, its weekly base comparison, and the registry-driven hosted journey matrix |
 | No keys in Git; whole history rescanned weekly | `secret-scan` in `gitleaks.yml`, required on `main` |
@@ -69,11 +71,11 @@ Requires JDK 17 and Android SDK 36. Before every push run the focused source che
 
 ## Git workflow
 
-- Follow [pstack shipping step 1](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/playbooks/shipping.md). Acquire the shared merge lock with `node tools/merge-lock.mjs acquire`, wait on CI with `node tools/pr-checks.mjs <PR> --wait`, merge the checked head with `node tools/merge-lock.mjs merge <PR> <checked-sha>`, then `node tools/merge-lock.mjs release`. The lock is held per chat, so a later call in the same chat renews or releases it. Merge-gating check names are in `tools/pr-checks.mjs`; compare branch protection with `node tools/branch-protection.mjs --check`. Never push directly to `main`.
-- One wait per PR; five-minute polls; thirty-minute maximum. A new push to the PR head stops the wait. Update the branch only when it conflicts with main (GitHub shows mergeable CONFLICTING); main's post-merge runs are the integration gate. Never use bare `gh pr checks --watch` or `gh-green` as complete-check proof.
-- Emergency regression: revert the bad change first through a PR with the same verifier and cheap checks. Restore service before attempting a forward fix. Never bypass the signed launch gate or branch protection.
-- Merge the checked head with `node tools/merge-lock.mjs merge <PR> <checked-sha>`. It merges through the GitHub API with a squash and then deletes the branch, so it works from a worktree where `gh pr merge --delete-branch` fails trying to check out and delete the local branch.
-- Never finish a task with changes parked in a branch, in the stash, or as untracked files. A task is done when its PR is merged and its branch deleted.
+- Ship straight to `main`. Small reversible commits go straight to `main`: no pull requests, no merge lock, no blocking PR verifier.
+- `release.yml` runs on every `push` to `main` with `cancel-in-progress: false`. It scans secrets, builds the signed APKs, runs the signed APK emulator launch check, and publishes `android-latest`.
+- Every commit message starts with its ticket ID (`MBRU-N: ...`) and includes `tools/release-notes/titles/MBRU-N.txt` with the exact Hypertask ticket title.
+- Emergency regression: revert straight on `main` to restore service fast, then fix forward. Never bypass the signed launch gate.
+- Never finish a task with changes parked in a branch, in the stash, or as untracked files. A task is done when its commit is on `main` and its release is green.
 
 ## Design system
 
@@ -82,7 +84,7 @@ All Android UI is built from the kit in `app/src/main/java/dev/multiprompt/compa
 - Use only `Kit*` components and `Kit` values in new screens. No Material `DropdownMenu`, `AlertDialog`, `Switch`, tonal fills or purple colours; every menu is `KitSheet`.
 - One surface style: fill `Kit.Surface`, 1 dp `Kit.Outline`, fully round pills and buttons, 20 dp corners on cards and bubbles.
 - Blue (`Kit.AccentUnread`) only for unread. Red (`Kit.Danger`) only for destructive actions.
-- A component or colour the kit lacks needs a Figma frame and Valentin's yes before it is added. `DesignKitTest` fails when a component stops painting its colour and when `DesignKit.kt` uses Material colour schemes or raw colour literals.
+- Follow `valentin-mode` designing rules: label design tickets `needs-design`, show 2-3 throwaway HTML variants with your pick marked before building, and use Figma only when Valentin asks. Keep `DesignKitTest` passing.
 
 ## Architecture
 
