@@ -4,6 +4,7 @@ import dev.multiprompt.companion.model.HostBackend
 import dev.multiprompt.companion.model.HostProfile
 import dev.multiprompt.companion.model.TmuxSession
 import dev.multiprompt.companion.reader.MultibotSearchHit
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -37,16 +38,16 @@ class SessionHistorySearchTest {
 
     @Test
     fun aShortQueryRunsNoDaemonSearch() {
-        assertEquals(emptyList<SessionHistoryHit>(), SessionHistorySearch.results(listOf(chat("s1")), "a") { error("must not search") })
+        assertEquals(emptyList<SessionHistoryHit>(), runBlocking { SessionHistorySearch.results(listOf(chat("s1")), "a") { error("must not search") } })
         assertEquals(2, SessionHistorySearch.MIN_QUERY_CHARS)
     }
 
     @Test
     fun hitsCarryTheChatTheyCameFrom() {
         val targets = listOf(chat("s1"), chat("s2"))
-        val hits = SessionHistorySearch.results(targets, "needle") { session ->
+        val hits = runBlocking { SessionHistorySearch.results(targets, "needle") { session ->
             if (session.name != "s2") emptyList() else listOf(MultibotSearchHit("m1", 10, "needle in a haystack", "assistant"))
-        }
+        } }
 
         assertEquals(1, hits.size)
         assertEquals("s2", hits.single().session.name)
@@ -58,10 +59,10 @@ class SessionHistorySearchTest {
     fun theFirstChatWithHitsWinsAndTheListStaysBounded() {
         val targets = listOf(chat("s1"), chat("s2", activity = 50))
         var asked = 0
-        val hits = SessionHistorySearch.results(targets, "needle") { session ->
+        val hits = runBlocking { SessionHistorySearch.results(targets, "needle") { session ->
             asked++
             if (session.name == "s1") listOf(MultibotSearchHit("m$asked", asked.toLong(), "needle $asked")) else listOf(MultibotSearchHit("x", 0, "needle"))
-        }
+        } }
 
         assertEquals(1, asked)
         assertTrue(hits.size <= SessionHistorySearch.MAX_HITS)

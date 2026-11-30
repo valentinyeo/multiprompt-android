@@ -24,7 +24,7 @@ object SessionHistorySearch {
             .take(MAX_CHATS)
     }
 
-    fun results(targets: List<TmuxSession>, query: String, search: (TmuxSession) -> List<MultibotSearchHit>): List<SessionHistoryHit> {
+    suspend fun results(targets: List<TmuxSession>, query: String, search: suspend (TmuxSession) -> List<MultibotSearchHit>): List<SessionHistoryHit> {
         val needle = query.trim()
         if (needle.length < MIN_QUERY_CHARS) return emptyList()
         val hits = ArrayList<SessionHistoryHit>()

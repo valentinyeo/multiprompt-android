@@ -1459,10 +1459,11 @@ internal fun SessionsScreen(
         if (!searchVisible) onClearHistory()
         if (searchVisible) searchFocusRequester.requestFocus()
     }
-    LaunchedEffect(searchVisible, normalizedQuery) {
-        if (!searchVisible || normalizedQuery.length < SessionHistorySearch.MIN_QUERY_CHARS) return@LaunchedEffect
+    val historyQuery = searchQuery.trim()
+    LaunchedEffect(searchVisible, historyQuery) {
+        if (!searchVisible || historyQuery.length < SessionHistorySearch.MIN_QUERY_CHARS) return@LaunchedEffect
         delay(SESSION_HISTORY_QUERY_DEBOUNCE_MS)
-        onSearchHistory(normalizedQuery)
+        onSearchHistory(historyQuery)
     }
     LaunchedEffect(signedIn) { onRefreshRooms() }
     renamePromptSession?.let { session ->
