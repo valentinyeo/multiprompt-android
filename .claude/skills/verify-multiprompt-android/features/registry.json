@@ -2549,6 +2549,7 @@
         "^app/src/main/java/dev/multiprompt/companion/reader/(?:MultibotProtocol|MultibotConnection|MultibotHistoryReader|MultibotOptions|MultibotMentions|ChatHistorySource)\\.kt$",
         "^app/src/main/java/dev/multiprompt/companion/model/HostProfile\\.kt$",
         "^app/src/main/java/dev/multiprompt/companion/data/HostStore\\.kt$",
+    "^app/src/main/java/dev/multiprompt/companion/data/WorkspaceStore\\.kt$",
         "^app/src/main/java/dev/multiprompt/companion/model/MultibotHarness\\.kt$",
         "^app/src/main/java/dev/multiprompt/companion/model/AgentHarness\\.kt$"
       ],
