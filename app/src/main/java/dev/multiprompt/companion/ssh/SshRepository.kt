@@ -669,6 +669,30 @@ class SshRepository(private val secrets: SecretStorage) {
         }
     }
 
+    suspend fun readRemoteImage(host: HostProfile, remotePath: String, maxBytes: Int = 5 * 1024 * 1024): ByteArray {
+        require(remotePath.isNotBlank() && '\u0000' !in remotePath)
+        require(maxBytes in 1..(5 * 1024 * 1024))
+        return withTimeout(20_000) {
+            withServerLink(host) { client ->
+                coroutineScope {
+                    val session = client.openSession() ?: throw SshProblem.LinkUnavailable("The SSH server refused an image channel")
+                    try {
+                        check(session.requestExec("head -c ${maxBytes + 1} -- ${TmuxParser.shellQuote(remotePath)}"))
+                        val errors = async { session.stderr.drain() }
+                        val bytes = ByteArrayOutputStream()
+                        for (chunk in session.stdout) {
+                            require(bytes.size() + chunk.size <= maxBytes) { "Image exceeds 5 MB" }
+                            bytes.write(chunk)
+                        }
+                        CommandResult("", errors.await(), session.exitInfo.await()).requireSuccess("read the image")
+                        require(bytes.size() > 0) { "Image is empty" }
+                        bytes.toByteArray()
+                    } finally { session.close() }
+                }
+            }
+        }
+    }
+
     suspend fun listDirectories(host: HostProfile, path: String? = null): RemoteListing =
         withContext(Dispatchers.IO) {
             withTimeout(CONNECTION_TIMEOUT_MS) {

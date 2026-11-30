@@ -1,5 +1,15 @@
 package dev.multiprompt.companion.model
 
+data class SessionWorker(
+    val pid: Long,
+    val label: String,
+    val ticket: String? = null,
+    val cwd: String? = null,
+    val runtime: String? = null,
+    val model: String? = null,
+    val startedAtMs: Long? = null,
+)
+
 data class TmuxSession(
     val hostId: String,
     val name: String,
@@ -27,6 +37,7 @@ data class TmuxSession(
     val multibotWorking: Boolean = false,
     val multibotNeedsAttention: Boolean = false,
     val multibotArchived: Boolean = false,
+    val multibotSubworkers: List<SessionWorker> = emptyList(),
 ) {
     val isMultibot: Boolean get() = multibotSessionId.isNotBlank()
 

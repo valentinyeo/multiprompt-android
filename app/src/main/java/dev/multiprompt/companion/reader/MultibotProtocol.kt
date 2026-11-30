@@ -1,5 +1,6 @@
 package dev.multiprompt.companion.reader
 
+import dev.multiprompt.companion.model.SessionWorker
 import dev.multiprompt.companion.model.TmuxSession
 import java.io.ByteArrayOutputStream
 import org.json.JSONArray
@@ -16,6 +17,9 @@ object MultibotProtocol {
         data class Ping(val nonce: Long) : Request
         data class ListSessions(val limit: Int = 50, val includeArchived: Boolean = false) : Request
         data class ListLifecycleSessions(val limit: Int = 50) : Request
+        data class RenameSession(val sessionId: String, val agent: String, val sourcePath: String, val title: String) : Request
+        data class ArchiveSession(val sessionId: String, val agent: String, val sourcePath: String, val killProcess: Boolean = false) : Request
+        data class UnarchiveSession(val sessionId: String) : Request
         data object WatchDirectory : Request
         data object UnwatchDirectory : Request
         data class ReadHistory(val sessionId: String, val sourcePath: String, val agent: String,
@@ -79,6 +83,9 @@ object MultibotProtocol {
             is Request.Ping -> { op("ping"); json.put("nonce", request.nonce) }
             is Request.ListSessions -> { op("list_sessions"); json.put("limit", request.limit).put("include_archived", request.includeArchived) }
             is Request.ListLifecycleSessions -> { op("list_lifecycle_sessions"); json.put("limit", request.limit) }
+            is Request.RenameSession -> { op("rename_session"); session(request.sessionId, request.sourcePath, request.agent); json.put("title", request.title) }
+            is Request.ArchiveSession -> { op("archive_session"); session(request.sessionId, request.sourcePath, request.agent); json.put("kill_process", request.killProcess) }
+            is Request.UnarchiveSession -> { op("unarchive_session"); json.put("session_id", request.sessionId) }
             Request.WatchDirectory -> op("watch_directory")
             Request.UnwatchDirectory -> op("unwatch_directory")
             is Request.ReadHistory -> {
@@ -238,6 +245,7 @@ data class MultibotSessionSummary(
         replyAtEpochSeconds = lastAssistantMs?.div(1000), replyWaiting = !working && lastAssistantId != null,
         multibotSessionId = id, multibotAgent = agent, multibotSourcePath = sourcePath,
         multibotWorking = working, multibotNeedsAttention = needsAttention, multibotArchived = archived,
+        multibotSubworkers = subworkers.map { SessionWorker(it.pid, it.label, it.ticket, it.cwd, it.runtime, it.model, it.startedAtMs) },
     )
 }
 
@@ -311,6 +319,8 @@ fun TmuxSession.toMultibotSummary(): MultibotSessionSummary = MultibotSessionSum
     working = multibotWorking,
     needsAttention = multibotNeedsAttention,
     archived = multibotArchived,
+    workspace = workspaceName.takeIf { it.isNotBlank() },
+    subworkers = multibotSubworkers.map { MultibotSubworker(it.pid, it.label, it.ticket, it.cwd, it.runtime, it.model, it.startedAtMs) },
 )
 
 class LineAccumulator(private val maxLineBytes: Int = 8 * 1024 * 1024) {

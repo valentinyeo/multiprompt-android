@@ -58,6 +58,8 @@ import dev.multiprompt.companion.reader.ReaderStatus
 import dev.multiprompt.companion.ssh.TmuxText
 import dev.multiprompt.companion.reader.PendingQuestion
 import dev.multiprompt.companion.reader.PiLoginPrompt
+import dev.multiprompt.companion.reader.MultibotMessage
+import dev.multiprompt.companion.reader.MultibotTodoItem
 import dev.multiprompt.companion.reader.ChatHistoryMessage
 import dev.multiprompt.companion.reader.ModelChoice
 import dev.multiprompt.companion.reader.ModelChoices
@@ -110,6 +112,7 @@ internal fun ChatHistoryView(
     onFindCount: (Int) -> Unit = {},
     mentionChats: List<MentionChat> = emptyList(),
     onSessionLink: ((String) -> Unit)? = null,
+    remoteImageLoader: (suspend (String) -> java.io.File?)? = null,
 ) {
     if (TypingProbe.enabled) SideEffect { TypingProbe.composed("ChatHistoryView") }
     val history = remember(connection, agent, workingDirectory) { connection.chatHistory(agent, workingDirectory) }
@@ -171,6 +174,8 @@ internal fun ChatHistoryView(
         }
         ChatHistoryList(
             messages = messages,
+            remoteImageLoader = remoteImageLoader,
+            multibotTodos = state.history.multibotTodos,
             focusKey = focusKey,
             loaded = state.loaded,
             loadFailed = state.connectionError != null,
@@ -315,6 +320,7 @@ internal fun ChatHistoryList(
     onCancelPending: ((ChatHistoryMessage) -> Unit)? = null,
     onSendAgain: ((ChatHistoryMessage, Boolean) -> Boolean)? = null,
     onRemove: ((ChatHistoryMessage) -> Unit)? = null,
+    multibotTodos: List<MultibotTodoItem> = emptyList(),
     collapsePendingReactions: Boolean = true,
     working: Boolean = false,
     bottomPadding: Dp = 0.dp,
@@ -325,6 +331,7 @@ internal fun ChatHistoryList(
     onFindCount: (Int) -> Unit = {},
     mentionChats: List<MentionChat> = emptyList(),
     onSessionLink: ((String) -> Unit)? = null,
+    remoteImageLoader: (suspend (String) -> java.io.File?)? = null,
 ) {
     if (TypingProbe.enabled) SideEffect { TypingProbe.composed("ChatHistoryList") }
     val presentation = remember(messages, agent, collapsePendingReactions) {
@@ -476,6 +483,8 @@ internal fun ChatHistoryList(
                 val messageIndex = presentation.messages.lastIndex - index
                 HistoryBubble(if (message.role == "user") ChatMention.visible(message.text) else message.text, message.role, message.pending, fontScale, sunlight, replyGate, onReply, pillSkills,
                     mentionChats = mentionChats, onSessionLink = onSessionLink,
+                    multibotMessage = message.multibot, remoteImageLoader = remoteImageLoader,
+                    sessionTodos = multibotTodos.takeIf { message.key == presentation.messages.lastOrNull { it.multibot != null }?.key && it != message.multibot?.todos }.orEmpty(),
                     piLogin = piLogin?.takeIf { it.index == messageIndex }?.prompt,
                     messageId = message.requestId, sessionName = sessionName, onMarkUnread = { openHold = false; onMarkUnread(message.key) },
                     key = message.key, highlighted = highlightedKey == message.key,
@@ -525,6 +534,7 @@ private fun HistoryBubble(
     skills: List<NativeSkill> = emptyList(),
     mentionChats: List<MentionChat> = emptyList(),
     onSessionLink: ((String) -> Unit)? = null,
+    remoteImageLoader: (suspend (String) -> java.io.File?)? = null,
     piLogin: PiLoginPrompt.Prompt? = null,
     messageId: String = "",
     sessionName: String = "",
@@ -539,6 +549,8 @@ private fun HistoryBubble(
     notSentDetail: String? = null,
     findHits: List<ChatFind.Hit> = emptyList(),
     activeHit: ChatFind.Hit? = null,
+    multibotMessage: MultibotMessage? = null,
+    sessionTodos: List<MultibotTodoItem> = emptyList(),
 ) {
     val fontSize = chatFontSize((14f * fontScale).sp, fontScale)
     val isUser = role == "user"
@@ -622,6 +634,8 @@ private fun HistoryBubble(
                     onSessionLink = onSessionLink,
                 )
             }
+            multibotMessage?.let { MultibotMessageBlocks(it, remoteImageLoader, sunlight) }
+            MultibotTodos(sessionTodos)
         }
         if (piLogin != null) PiLoginPromptCard(piLogin)
     }

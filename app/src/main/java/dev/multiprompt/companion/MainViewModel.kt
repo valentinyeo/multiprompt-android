@@ -264,7 +264,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var sessionRefreshJob: kotlinx.coroutines.Job? = null
     private var lastSessionResults: Map<String, HostRefresh> = emptyMap()
     internal var sessionLister: suspend (HostProfile) -> SshRepository.HostSessions = { host ->
-        if (host.backend == HostBackend.MULTIBOT) SshRepository.HostSessions(multibotConnection(host).listSessions().map { it.toTmuxSession(host.id) })
+        if (host.backend == HostBackend.MULTIBOT) SshRepository.HostSessions(multibotConnection(host).listLifecycleSessions(limit = 100).map { it.toTmuxSession(host.id) })
         else ssh.listSessions(host)
     }
     internal var notificationHistoryReader: suspend (HostProfile, TmuxSession) -> dev.multiprompt.companion.reader.ChatHistory? = { host, session ->
@@ -373,7 +373,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                                 is MultibotProtocol.Event.HarnessSwitched -> previous.filterNot { it.name == event.previous.id } + event.session.toTmuxSession(host.id)
                                                 is MultibotProtocol.Event.SessionArchived -> previous.map { if (it.name == event.sessionId) it.copy(multibotArchived = event.archived) else it }
                                                 else -> previous
-                                            }.filterNot { it.multibotArchived }
+                                            }
                                             val result = HostRefresh(host.id, sessions)
                                             lastSessionResults = lastSessionResults + (host.id to result)
                                             _state.update { current -> applyRefresh(current, current.hosts, emptyMap(), lastSessionResults, final = true) }
@@ -1450,7 +1450,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun archiveMultibotSession(session: TmuxSession) {
+        setMultibotArchived(session, archived = true)
+    }
+
+    private fun setMultibotArchived(session: TmuxSession, archived: Boolean, killProcess: Boolean = false) {
+        val host = _state.value.hosts.firstOrNull { it.id == session.hostId } ?: return
+        if (!session.isMultibot) return
+        viewModelScope.launch {
+            _state.update { it.copy(sessionActionError = null) }
+            runCatching {
+                val connection = multibotConnection(host)
+                if (archived) connection.archiveSession(session, killProcess) else connection.unarchiveSession(session.multibotSessionId)
+            }.onSuccess { event ->
+                if (!event.archived) sessionReads.restore(session)
+                val key = SessionReadStore.key(session.hostId, session.name)
+                _state.update { current ->
+                    current.copy(
+                        sessions = current.sessions.map { if (it.hostId == session.hostId && it.name == session.name) it.copy(multibotArchived = event.archived) else it },
+                        readerSession = current.readerSession?.let { if (it.hostId == session.hostId && it.name == session.name) it.copy(multibotArchived = event.archived) else it },
+                        archivedSessionKeys = if (!event.archived) current.archivedSessionKeys - key else current.archivedSessionKeys,
+                    )
+                }
+                sessionCache.save(host.id, _state.value.sessions.filter { it.hostId == host.id })
+                if (killProcess && _state.value.readerSession?.let { it.hostId == session.hostId && it.name == session.name } == true) closeReader()
+                refresh()
+            }.onFailure { failure ->
+                _state.update { it.copy(sessionActionError = failure.message ?: "Could not update the archive") }
+            }
+        }
+    }
+
     fun restoreSession(session: TmuxSession) {
+        if (session.isMultibot && session.multibotArchived) {
+            setMultibotArchived(session, archived = false)
+            return
+        }
         sessionReads.restore(session)
         val key = SessionReadStore.key(session.hostId, session.name)
         _state.update { it.copy(archivedSessionKeys = it.archivedSessionKeys - key) }
@@ -1566,10 +1601,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun renameSession(session: TmuxSession, requestedName: String): String? {
-        if (session.isMultibot || rejectMultibot(session.hostId)) return MultibotProtocol.READ_ONLY
         val displayName = requestedName.trim()
         val tab = _state.value.accountLayout?.let { AccountHostMap.tabFor(session, it, _state.value.accountHosts) }
-        if (tab != null) return editAccountLayout { it.renameTab(tab.identity, displayName) }
+        if (!session.isMultibot && tab != null) return editAccountLayout { it.renameTab(tab.identity, displayName) }
         val error = when {
             displayName.isBlank() -> "Enter a session name"
             displayName.length > MAX_DISPLAY_NAME_LENGTH ->
@@ -1581,6 +1615,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (error != null) return error
         val host = _state.value.hosts.firstOrNull { it.id == session.hostId }
             ?: return "The session VPS is missing"
+        if (session.isMultibot) {
+            viewModelScope.launch {
+                _state.update { it.copy(sessionActionError = null) }
+                runCatching { multibotConnection(host).renameSession(session, displayName) }
+                    .onSuccess { event ->
+                        val updated = event.session.toTmuxSession(host.id)
+                        _state.update { current -> current.copy(
+                            sessions = current.sessions.map { if (it.hostId == host.id && it.name == session.name) updated else it },
+                            readerSession = current.readerSession?.let { if (it.hostId == host.id && it.name == session.name) updated else it },
+                        ) }
+                        sessionCache.save(host.id, _state.value.sessions.filter { it.hostId == host.id })
+                        refresh()
+                    }
+                    .onFailure { failure -> _state.update { it.copy(sessionActionError = failure.message ?: "Could not rename the session") } }
+            }
+            return null
+        }
+        if (rejectMultibot(session.hostId)) return MultibotProtocol.READ_ONLY
         viewModelScope.launch {
             _state.update { it.copy(sessionActionError = null) }
             val tellAgent = session.agent != AgentKind.OTHER && !session.liveChat
@@ -1628,6 +1680,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return null
     }
 
+    suspend fun loadMultibotImage(session: TmuxSession, remotePath: String): java.io.File? = withContext(Dispatchers.IO) {
+        val host = _state.value.hosts.firstOrNull { it.id == session.hostId && it.backend == HostBackend.MULTIBOT }
+            ?: return@withContext null
+        if (!session.isMultibot || remotePath.isBlank()) return@withContext null
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("${host.id}::$remotePath".toByteArray()).joinToString("") { "%02x".format(it) }
+        val directory = java.io.File(app.cacheDir, "multibot-images").apply { mkdirs() }
+        val cached = java.io.File(directory, digest)
+        if (cached.isFile && cached.length() in 1L..(5L * 1024 * 1024)) return@withContext cached
+        try {
+            val bytes = ssh.readRemoteImage(host, remotePath, maxBytes = 5 * 1024 * 1024)
+            val temporary = java.io.File.createTempFile("image-", ".tmp", directory)
+            try {
+                temporary.writeBytes(bytes)
+                check(temporary.renameTo(cached))
+            } finally { temporary.delete() }
+            cached
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { null }
+    }
+
     fun readerFontScale(session: TmuxSession): Float = sessionReads.fontScale(session)
 
     fun saveReaderFontScale(session: TmuxSession, scale: Float) {
@@ -1640,7 +1713,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun dissolveSession(session: TmuxSession) {
-        if (session.isMultibot || rejectMultibot(session.hostId)) {
+        if (session.isMultibot) {
+            setMultibotArchived(session, archived = true, killProcess = true)
+            return
+        }
+        if (rejectMultibot(session.hostId)) {
             _state.update { it.copy(sessionActionError = MultibotProtocol.READ_ONLY) }; return
         }
         val current = _state.value

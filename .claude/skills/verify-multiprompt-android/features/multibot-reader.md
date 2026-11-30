@@ -27,6 +27,11 @@ Choose Settings → Hosts → Verify → Multibot daemon. Save the host without 
 19. Open Switch AI on the idle codex chat and choose Antigravity. Require the daemon's switch acceptance toast and the codex history, `NEWEST_ANDROID_215_codex`, still on screen under the replacement chat while the previous chat leaves the open list.
 20. Re-inspect the observer log for `list_commands`, `list_harnesses`, the switch request carrying a bounded handover context and the single cross-session send.
 
+21. On first opening Android claude, expand Edit. Require `TOOL_OUTPUT_218`, `+added`, `-removed` and the `Verify Wave 4 todos` checklist on the phone. The fixture seeds native Claude Edit/TodoWrite calls and their tool results; the real daemon derives their rich blocks and diff counts.
+22. Return to Android claude, open Session actions → Rename, replace Name with `Renamed Wave 4` and save. Require the new title on screen.
+23. Open Session actions → Archive. Return to the list, choose Archive, open `Renamed Wave 4` and require its existing `CLAUDE_STUB_MENTION_217` reply. Open Session actions → Restore, return to Inbox and require that chat there.
+24. Check the raw daemon requests for `list_lifecycle_sessions`, the rename title, `archive_session` with `kill_process: false`, and `unarchive_session`. Independently check the saved title, cleared archive entry and surviving native transcript.
+
 ## Limits
 
 All six wire agents and same-ID cross-host isolation are JVM-tested, as are the per-agent option capability matrix, dollar-trigger tokenizing, mention target resolution with quoted and fenced exclusion, the multibot upload root and handover context bounds. This journey drives two AI providers, not every provider's upstream harness. Antigravity answers instantly while Claude queues behind its held turn, so the journey does not claim queue depth limits, steering or cross-VPS mention delivery; the JVM tests cover the cross-host routing that a single fixture host cannot exercise. It does not claim legacy writes, shared unread state or lifecycle mutations. No daemon is installed on a user's host.

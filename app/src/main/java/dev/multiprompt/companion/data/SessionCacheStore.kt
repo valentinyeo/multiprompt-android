@@ -2,6 +2,7 @@ package dev.multiprompt.companion.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import dev.multiprompt.companion.model.SessionWorker
 import dev.multiprompt.companion.model.TmuxSession
 import org.json.JSONArray
 import org.json.JSONObject
@@ -55,6 +56,19 @@ internal object SessionCacheCodec {
                         multibotWorking = item.optBoolean("multibotWorking"),
                         multibotNeedsAttention = item.optBoolean("multibotNeedsAttention"),
                         multibotArchived = item.optBoolean("multibotArchived"),
+                        multibotSubworkers = item.optJSONArray("multibotSubworkers")?.let { workers ->
+                            (0 until workers.length()).map { workerIndex ->
+                                val worker = workers.getJSONObject(workerIndex)
+                                SessionWorker(
+                                    worker.getLong("pid"), worker.getString("label"),
+                                    worker.optString("ticket").takeIf { !worker.isNull("ticket") },
+                                    worker.optString("cwd").takeIf { !worker.isNull("cwd") },
+                                    worker.optString("runtime").takeIf { !worker.isNull("runtime") },
+                                    worker.optString("model").takeIf { !worker.isNull("model") },
+                                    if (worker.isNull("startedAtMs")) null else worker.getLong("startedAtMs"),
+                                )
+                            }
+                        }.orEmpty(),
                         workspaceName = item.optString("multibotWorkspace"),
                     ),
                 )
@@ -89,6 +103,13 @@ internal object SessionCacheCodec {
                     .put("multibotWorking", session.multibotWorking)
                     .put("multibotNeedsAttention", session.multibotNeedsAttention)
                     .put("multibotArchived", session.multibotArchived)
+                    .put("multibotSubworkers", JSONArray().apply {
+                        session.multibotSubworkers.forEach { worker ->
+                            put(JSONObject().put("pid", worker.pid).put("label", worker.label)
+                                .put("ticket", worker.ticket).put("cwd", worker.cwd).put("runtime", worker.runtime)
+                                .put("model", worker.model).put("startedAtMs", worker.startedAtMs))
+                        }
+                    })
                     .put("multibotWorkspace", session.workspaceName.takeIf { session.isMultibot }.orEmpty()),
             )
         }

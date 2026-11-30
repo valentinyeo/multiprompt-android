@@ -497,6 +497,11 @@ private fun AppScreens(viewModel: MainViewModel) {
             onOpenTerminal = { viewModel.openTerminal(readerSession, userInitiated = true) },
             onFontScaleChanged = { scale -> viewModel.saveReaderFontScale(readerSession, scale) },
             onRename = { name -> viewModel.renameSession(readerSession, name) },
+            onArchiveMultibot = { viewModel.archiveMultibotSession(readerSession) },
+            onRestore = { viewModel.restoreSession(readerSession) },
+            remoteImageLoader = remember(viewModel, readerSession.hostId, readerSession.name) {
+                { path -> viewModel.loadMultibotImage(readerSession, path) }
+            },
             onDissolve = { viewModel.dissolveSession(readerSession) },
             onEnd = { viewModel.endSession(readerSession) },
             onReattach = { viewModel.reattachReader(readerSession) },
@@ -595,6 +600,7 @@ private fun AppScreens(viewModel: MainViewModel) {
                     onOpen = { viewModel.openReader(it, userInitiated = true) },
                     onOpenTerminal = { viewModel.openTerminal(it, userInitiated = true) },
                     onArchive = viewModel::archiveSession,
+                    onArchiveMultibot = viewModel::archiveMultibotSession,
                     onArchiveUntil = viewModel::archiveSessionUntil,
                     onRestore = viewModel::restoreSession,
                     onDissolve = viewModel::dissolveSession,
@@ -1376,6 +1382,7 @@ internal fun SessionsScreen(
     onRestartIdleChats: () -> Unit = {},
     onSetPinned: (TmuxSession, Boolean) -> Unit = { _, _ -> },
     sessionListState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
+    onArchiveMultibot: (TmuxSession) -> Unit = {},
 ) = MultipromptTheme(
     sunlight = when (appTheme) {
         AppTheme.SYSTEM -> !isSystemInDarkTheme()
@@ -1987,8 +1994,11 @@ internal fun SessionsScreen(
         .filterNot { isHiddenAsMuted(it, state.accountLayout, state.accountHosts, state.selectedWorkspaceId, normalizedQuery.isNotBlank()) }
         .filter { session ->
             val key = SessionReadStore.key(session.hostId, session.name)
-            state.sessionBucket != SessionBucket.ARCHIVE &&
-                (key in state.archivedSessionKeys) == (state.sessionBucket == SessionBucket.WAITING) &&
+            (when (state.sessionBucket) {
+                SessionBucket.OPEN -> !session.multibotArchived && key !in state.archivedSessionKeys
+                SessionBucket.WAITING -> !session.multibotArchived && key in state.archivedSessionKeys
+                SessionBucket.ARCHIVE -> session.multibotArchived
+            }) &&
                 (when (state.selectedWorkspaceId) {
                     FAVORITES_SPLIT_ID -> isFavoriteSession(session, state.accountLayout, state.accountHosts)
                     FREQUENT_SPLIT_ID -> true
@@ -2398,7 +2408,7 @@ internal fun SessionsScreen(
                             workspaces = listWorkspaces,
                             unread = key in listUnreadKeys,
                             unreadCount = listUnreadCounts[key] ?: 1,
-                            archived = archived,
+                            archived = archived || session.multibotArchived,
                             pinned = pinned,
                             pinEnabled = pinned || listBucket != SessionBucket.ARCHIVE,
                             onTogglePin = { onSetPinned(session, !pinned) },
@@ -2414,9 +2424,10 @@ internal fun SessionsScreen(
                             onClick = { onOpen(session) },
                             onOpenTerminal = { onOpenTerminal(session) },
                             onArchive = { onArchive(session) },
+                            onArchiveMultibot = { onArchiveMultibot(session) },
                             onRemind = { reminderPromptSession = session },
                             onArchiveToggle = {
-                                if (archived) onRestore(session) else onArchive(session)
+                                if (archived || session.multibotArchived) onRestore(session) else onArchive(session)
                             },
                             onMarkUnread = { onMarkUnread(session) },
                             onMove = { moveSessionTarget = session },
@@ -2632,6 +2643,7 @@ private fun SessionCard(
     onClick: () -> Unit,
     onOpenTerminal: () -> Unit,
     onArchive: () -> Unit,
+    onArchiveMultibot: () -> Unit,
     onRemind: () -> Unit,
     onArchiveToggle: () -> Unit,
     onMarkUnread: () -> Unit,
@@ -2726,6 +2738,12 @@ private fun SessionCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (session.multibotSubworkers.isNotEmpty()) {
+                            Text(
+                                "${session.multibotSubworkers.size} ${if (session.multibotSubworkers.size == 1) "worker" else "workers"}",
+                                style = Kit.Hint, color = Kit.TextMuted,
+                            )
+                        }
                         if (hasDraft) {
                             Text(
                                 "Draft",
@@ -2852,8 +2870,11 @@ private fun SessionCard(
                             onForget()
                         },
                     )
+                    if (session.isMultibot && !session.multibotArchived) {
+                        KitMenuRow(label = "Archive", onClick = { menuExpanded = false; onArchiveMultibot() })
+                    }
                     KitMenuRow(
-                        label = if (archived) "Return to open" else "Waiting",
+                        label = if (session.multibotArchived) "Restore" else if (archived) "Return to open" else "Waiting",
                         onClick = {
                             menuExpanded = false
                             onArchiveToggle()
@@ -2884,13 +2905,15 @@ private fun SessionCard(
                             onOpenTerminal()
                         },
                     )
-                    KitMenuRow(
-                        label = "End tmux session",
-                        onClick = {
-                            menuExpanded = false
-                            onEnd()
-                        },
-                    )
+                    if (!session.isMultibot || session.multibotAgent == "shell") {
+                        KitMenuRow(
+                            label = "End tmux session",
+                            onClick = {
+                                menuExpanded = false
+                                onEnd()
+                            },
+                        )
+                    }
                     KitDivider()
                     KitMenuRow(
                         label = "Delete",
@@ -3014,6 +3037,7 @@ internal fun ReaderTopBar(
     onMenuClick: () -> Unit,
     menuContent: @Composable () -> Unit,
     onBack: () -> Unit = {},
+    onWorkers: (() -> Unit)? = null,
 ) {
     var modelMenuExpanded by remember(session.hostId, session.name) { mutableStateOf(false) }
     if (LocalReaderStyle.current) {
@@ -3042,6 +3066,9 @@ internal fun ReaderTopBar(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                }
+                if (session.multibotSubworkers.isNotEmpty() && onWorkers != null) {
+                    KitSecondaryButton("Workers (${session.multibotSubworkers.size})", onClick = onWorkers)
                 }
                 VersionLabel(onClick = onReleaseNotes)
                 Box {
@@ -3141,6 +3168,9 @@ internal fun ReaderTopBar(
             }
         },
         actions = {
+            if (session.multibotSubworkers.isNotEmpty() && onWorkers != null) {
+                KitSecondaryButton("Workers (${session.multibotSubworkers.size})", onClick = onWorkers)
+            }
             VersionLabel(onClick = onReleaseNotes)
             Box {
                 KitRoundButton(onClick = onMenuClick, modifier = Modifier.minimumInteractiveComponentSize().size(ReaderControlSize), icon = Icons.Default.MoreVert, description = "Session actions")
@@ -3210,6 +3240,9 @@ internal fun ReaderScreen(
     pinned: Boolean = false,
     pinEnabled: Boolean = false,
     onTogglePin: (() -> Unit)? = null,
+    onArchiveMultibot: () -> Unit = {},
+    onRestore: () -> Unit = {},
+    remoteImageLoader: (suspend (String) -> java.io.File?)? = null,
 ) = key(connection) {
     MultipromptTheme(sunlight = sunlightMode, material3 = material3, readerStyle = true) {
     if (TypingProbe.enabled) androidx.compose.runtime.SideEffect { TypingProbe.composed("ReaderScreen") }
@@ -3228,6 +3261,8 @@ internal fun ReaderScreen(
         }
     }
     val aiStopped = AiStopped.stopped(connection.agent, session.paneCommand, reader.aiRestartRequestedAtMillis, aiClockMillis)
+    var workersOpen by remember(session.hostId, session.name) { mutableStateOf(false) }
+    if (workersOpen) ActiveWorkersSheet(session.multibotSubworkers, session.multibotWorking) { workersOpen = false }
     var terminalCommandNotice by remember(session.hostId, session.name) { mutableStateOf<String?>(null) }
     val transcript = reader.transcript.takeUnless { technicalMode }
     val historyAgent = session.isMultibot || ChatHistoryProtocol.supports(session.agent, session.hostSessionId)
@@ -4022,6 +4057,7 @@ internal fun ReaderScreen(
                 onNext = { stepSearch(false) },
                 focusRequester = searchFocus,
             ) else if (!computerOpen) ReaderTopBar(
+                onWorkers = { workersOpen = true },
                 onBack = onBack,
                 session = session,
                 modelLabel = menuRuntimeLabel ?: runtimeDetails.label,
@@ -4218,6 +4254,15 @@ internal fun ReaderScreen(
                                 }
                                 KitDivider()
                                 KitSectionLabel("Session")
+                                if (session.multibotSubworkers.isNotEmpty()) {
+                                    KitMenuRow(label = "Active workers", onClick = { menuExpanded = false; workersOpen = true })
+                                }
+                                if (session.isMultibot) {
+                                    KitMenuRow(
+                                        label = if (session.multibotArchived) "Restore" else "Archive",
+                                        onClick = { menuExpanded = false; if (session.multibotArchived) onRestore() else onArchiveMultibot() },
+                                    )
+                                }
                                 if (session.agent != dev.multiprompt.companion.model.AgentKind.OTHER) {
                                     KitMenuRow(
                                         label = "Rename",
@@ -4299,14 +4344,16 @@ internal fun ReaderScreen(
                                 )
                                 KitDivider()
                                 KitSectionLabel("Danger")
-                                KitMenuRow(
-                                    label = "End tmux session",
-                                    destructive = true,
-                                    onClick = {
-                                        menuExpanded = false
-                                        endDialogVisible = true
-                                    },
-                                )
+                                if (!session.isMultibot || session.multibotAgent == "shell") {
+                                    KitMenuRow(
+                                        label = "End tmux session",
+                                        destructive = true,
+                                        onClick = {
+                                            menuExpanded = false
+                                            endDialogVisible = true
+                                        },
+                                    )
+                                }
                                 KitMenuRow(
                                     label = "Delete",
                                     destructive = true,
@@ -4986,6 +5033,7 @@ internal fun ReaderScreen(
         } else if (historyChat) {
             ChatHistoryView(
                 connection = connection,
+                remoteImageLoader = remoteImageLoader,
                 reader = reader,
                 agent = session.agent,
                 workingDirectory = session.workingDirectory,
