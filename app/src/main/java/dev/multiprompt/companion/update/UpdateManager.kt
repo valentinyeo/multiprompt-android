@@ -29,6 +29,7 @@ class UpdateManager(private val context: Context) {
     val state: StateFlow<UpdateState> = _state.asStateFlow()
     private val _dismissedVersion = MutableStateFlow(preferences.getLong(KEY_BANNER_DISMISSED, 0L))
     val dismissedVersion: StateFlow<Long> = _dismissedVersion.asStateFlow()
+    private val checkInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
 
     fun dismissBanner(versionCode: Long) {
         val next = UpdateBannerPolicy.nextDismissed(_dismissedVersion.value, versionCode)
@@ -36,15 +37,17 @@ class UpdateManager(private val context: Context) {
         _dismissedVersion.value = next
     }
 
-    fun check(force: Boolean = false) {
+    fun check(force: Boolean = false, silent: Boolean = false) {
         if (BuildConfig.DEBUG) {
             _state.value = UpdateState.Current("${BuildConfig.VERSION_NAME} (debug)")
             return
         }
         if (_state.value == UpdateState.Checking || _state.value is UpdateState.Downloading) return
         if (!force && !checkIsDue()) return
+        if (!checkInFlight.compareAndSet(false, true)) return
 
         scope.launch {
+            val previous = _state.value
             _state.value = UpdateState.Checking
             try {
                 val release = fetchManifest()
@@ -55,9 +58,25 @@ class UpdateManager(private val context: Context) {
                     UpdateState.Current(BuildConfig.VERSION_NAME, release.notes, release.history)
                 }
             } catch (throwable: Throwable) {
-                _state.value = UpdateState.Failed(throwable.userMessage())
+                _state.value = if (silent) previous else UpdateState.Failed(throwable.userMessage())
+                if (silent) Log.w(TAG, "Automatic update check failed", throwable)
+            } finally {
+                checkInFlight.set(false)
             }
         }
+    }
+
+    fun checkOnForeground() {
+        if (BuildConfig.DEBUG) return
+        val now = System.currentTimeMillis()
+        val last = maxOf(
+            preferences.getLong(KEY_LAST_CHECK, 0),
+            preferences.getLong(KEY_LAST_FOREGROUND, 0),
+        )
+        val busy = ForegroundUpdateCheck.isBusy(_state.value) || checkInFlight.get()
+        if (!ForegroundUpdateCheck.shouldCheck(last, now, busy = busy)) return
+        preferences.edit().putLong(KEY_LAST_FOREGROUND, now).apply()
+        check(force = true, silent = true)
     }
 
     fun install(release: UpdateRelease) {
@@ -288,6 +307,7 @@ class UpdateManager(private val context: Context) {
     private companion object {
         const val TAG = "MultipromptUpdate"
         const val KEY_LAST_CHECK = "last_check_ms"
+        const val KEY_LAST_FOREGROUND = "last_foreground_check_ms"
         const val KEY_BANNER_DISMISSED = "banner_dismissed_version"
         const val NETWORK_TIMEOUT_MS = 30_000
         const val MAX_MANIFEST_BYTES = 64 * 1024

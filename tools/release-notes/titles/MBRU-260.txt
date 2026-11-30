@@ -1,0 +1,1 @@
+Check for Android app updates when opening the app

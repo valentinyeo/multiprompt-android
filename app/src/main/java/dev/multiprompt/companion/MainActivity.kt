@@ -70,6 +70,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.onResume()
+        viewModel.updates.checkOnForeground()
     }
 
     override fun onPause() {
