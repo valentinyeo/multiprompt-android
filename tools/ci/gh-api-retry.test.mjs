@@ -24,7 +24,7 @@ function run(answers) {
     ].join('\n')
   );
   chmodSync(gh, 0o755);
-  const result = spawnSync('bash', [script, 'release', 'upload', 'android-latest'], {
+  const result = spawnSync('bash', [script, 'gh', 'release', 'upload', 'android-latest'], {
     encoding: 'utf8',
     env: { ...process.env, PATH: `${directory}:${process.env.PATH}`, GH_API_RETRY_DELAY_SECONDS: '0' }
   });
