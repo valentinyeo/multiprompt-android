@@ -69,12 +69,16 @@ object PromptAnswers {
 }
 
 class PromptTapGuard {
+    private val answeredQuestions = HashSet<Int>()
     private val sent = HashSet<String>()
 
     fun submit(key: String, accept: Boolean = true): Boolean {
-        if (!accept || !sent.add(key)) return false
+        if (!accept || !answeredQuestions.add(questionOf(key))) return false
+        sent += key
         return true
     }
 
     fun answered(key: String): Boolean = key in sent
+
+    private fun questionOf(key: String): Int = key.split('-').getOrNull(1)?.toIntOrNull() ?: -1
 }

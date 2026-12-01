@@ -1,13 +1,19 @@
 package dev.multiprompt.companion.ui
 
 import android.app.Application
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import dev.multiprompt.companion.reader.MultibotDiffBlock
 import dev.multiprompt.companion.reader.MultibotMessage
 import dev.multiprompt.companion.reader.MultibotMessageBlock
@@ -64,15 +70,17 @@ class MultibotToolCardTest {
         val long = tool.copy(diff = MultibotDiffBlock("config.json", 10, 0, lines, 0), output = null)
         compose.setContent {
             MaterialTheme {
-                MultibotMessageBlocks(MultibotMessage(id = "m", role = "assistant", text = "", blocks = listOf(long)))
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    MultibotMessageBlocks(MultibotMessage(id = "m", role = "assistant", text = "", blocks = listOf(long)))
+                }
             }
         }
         compose.onNodeWithText("Edit Update config").performClick()
         (1..DiffFoldedRows).forEach { compose.onNodeWithText("+line $it").assertIsDisplayed() }
         compose.onNodeWithText("+line 10").assertDoesNotExist()
         compose.onNodeWithText("… 4 more lines").performClick()
-        (7..10).forEach { compose.onNodeWithText("+line $it").assertIsDisplayed() }
-        compose.onNodeWithText("Show fewer lines").performClick()
+        (7..10).forEach { compose.onNodeWithText("+line $it").performScrollTo().assertIsDisplayed() }
+        compose.onNodeWithText("Show fewer lines").performScrollTo().performClick()
         compose.onNodeWithText("+line 10").assertDoesNotExist()
     }
 

@@ -161,7 +161,13 @@ class InboxSearchKeyboardTest {
         val first = compose.onNodeWithText(newest).getUnclippedBoundsInRoot()
         val viewport = list().getUnclippedBoundsInRoot()
         val split = compose.onNodeWithText("All").getUnclippedBoundsInRoot()
-        assertEquals("Newest session stays just above floating filters", split.top.value - 8f, first.bottom.value + 4f, 1f)
+        assertEquals(
+            "Newest session keeps its control gap above floating filters",
+            split.top.value - 8f - Kit.ControlGap.value,
+            first.bottom.value + 4f,
+            1f,
+        )
+        assertTrue("Newest session stays above floating filters", first.bottom.value <= split.top.value)
         assertTrue("List continues behind floating filters", viewport.bottom > split.bottom)
         val older = compose.onNodeWithText("match older").getUnclippedBoundsInRoot()
         assertTrue("Non-search order must stay reversed", older.bottom <= first.top)

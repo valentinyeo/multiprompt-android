@@ -29,7 +29,10 @@ class MarkdownSessionLinkTest {
         val slot = rendered.mentions.single()
         assertEquals("HT Product Lead", slot.label)
         assertEquals("live-product-5511", slot.session)
-        assertTrue(rendered.marked.getStringAnnotations(0, rendered.marked.length).isEmpty())
+        val annotations = rendered.marked.getStringAnnotations(0, rendered.marked.length)
+        assertEquals(1, annotations.size)
+        assertEquals("androidx.compose.foundation.text.inlineContent", annotations.single().tag)
+        assertEquals(slot.slot, annotations.single().item)
     }
 
     @Test fun inlineCodeReplyLeavesSessionNamesPlain() {

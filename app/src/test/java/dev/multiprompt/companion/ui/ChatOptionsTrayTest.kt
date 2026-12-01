@@ -5,6 +5,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -119,12 +120,14 @@ class ChatOptionsTrayTest {
         compose.onNodeWithText("Queued · 2").assertIsDisplayed()
         compose.onNodeWithText("Please rerun the flaky test").assertIsDisplayed()
         assertEquals(2, compose.onAllNodesWithText("Queued").fetchSemanticsNodes().size)
-        compose.onNodeWithContentDescription("Send now").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Edit queued message").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Delete queued message").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Send now").performClick()
-        compose.onNodeWithContentDescription("Edit queued message").performClick()
-        compose.onNodeWithContentDescription("Delete queued message").performClick()
+        listOf("Send now", "Edit queued message", "Delete queued message").forEach { action ->
+            val nodes = compose.onAllNodesWithContentDescription(action)
+            assertEquals(2, nodes.fetchSemanticsNodes().size)
+            nodes[0].assertIsDisplayed()
+        }
+        compose.onAllNodesWithContentDescription("Send now")[0].performClick()
+        compose.onAllNodesWithContentDescription("Edit queued message")[0].performClick()
+        compose.onAllNodesWithContentDescription("Delete queued message")[0].performClick()
         compose.runOnIdle {
             assertEquals(first, sent)
             assertEquals(first, edited)
@@ -141,9 +144,13 @@ class ChatOptionsTrayTest {
         val session = TmuxSession("host", "verify-session", 1, 0, 0, accountName = "Verify",
             multibotSessionId = "mb-1", multibotAgent = "claude",
             multibotSubworkers = listOf(SessionWorker(1, "One"), SessionWorker(2, "Two")))
-        render {
-            ReaderTopBar(session = session, modelLabel = null, onModelCommand = {}, onOpenTerminal = {},
-                onReleaseNotes = {}, onMenuClick = {}, menuContent = {}, onWorkers = {})
+        compose.setContent {
+            MultipromptTheme(sunlight = false, readerStyle = true) {
+                Surface {
+                    ReaderTopBar(session = session, modelLabel = null, onModelCommand = {}, onOpenTerminal = {},
+                        onReleaseNotes = {}, onMenuClick = {}, menuContent = {}, onWorkers = {})
+                }
+            }
         }
         compose.onNodeWithTag("reader-title-pill", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("Session icon verify-session", useUnmergedTree = true).assertIsDisplayed()
