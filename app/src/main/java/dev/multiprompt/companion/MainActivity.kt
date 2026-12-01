@@ -8,7 +8,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.material3.MaterialTheme
@@ -49,17 +48,12 @@ class MainActivity : ComponentActivity() {
                         isAppearanceLightNavigationBars = sunlight
                     }
                 }
-                LaunchedEffect(Unit) {
-                    if (intent.getBooleanExtra(EXTRA_OPEN_UPDATE, false)) {
-                        viewModel.select(AppSection.UPDATE)
-                        viewModel.updates.check(force = true)
-                    }
-                }
                 MultipromptApp(viewModel)
             }
         }
         handleAuthIntent(intent)
         handleReplyIntent(intent)
+        handleOpenUpdate(intent)
     }
 
     override fun onUserInteraction() {
@@ -86,9 +80,16 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.getBooleanExtra(EXTRA_OPEN_UPDATE, false)) recreate()
         handleAuthIntent(intent)
         handleReplyIntent(intent)
+        handleOpenUpdate(intent)
+    }
+
+    private fun handleOpenUpdate(intent: Intent) {
+        if (!intent.getBooleanExtra(EXTRA_OPEN_UPDATE, false)) return
+        intent.removeExtra(EXTRA_OPEN_UPDATE)
+        viewModel.openReleaseNotes()
+        viewModel.updates.check(force = true)
     }
 
     private fun handleReplyIntent(intent: Intent) {

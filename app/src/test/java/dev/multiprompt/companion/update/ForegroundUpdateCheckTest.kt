@@ -50,7 +50,8 @@ class ForegroundUpdateCheckTest {
     @Test fun runningStatesCountAsBusy() {
         assertTrue(ForegroundUpdateCheck.isBusy(UpdateState.Checking))
         assertTrue(ForegroundUpdateCheck.isBusy(UpdateState.Downloading(release, 0.5f)))
-        assertTrue(ForegroundUpdateCheck.isBusy(UpdateState.Installing))
+        assertTrue(ForegroundUpdateCheck.isBusy(UpdateState.Installing(release)))
+        assertTrue(ForegroundUpdateCheck.isBusy(UpdateState.PermissionRequired(release)))
         assertFalse(ForegroundUpdateCheck.isBusy(UpdateState.Idle))
         assertFalse(ForegroundUpdateCheck.isBusy(UpdateState.Available(release)))
         assertFalse(ForegroundUpdateCheck.isBusy(UpdateState.Current("0.1.1")))

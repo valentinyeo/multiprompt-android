@@ -63,7 +63,7 @@ sealed interface UpdateState {
     data class Available(val release: UpdateRelease) : UpdateState
     data class PermissionRequired(val release: UpdateRelease) : UpdateState
     data class Downloading(val release: UpdateRelease, val progress: Float) : UpdateState
-    data object Installing : UpdateState
+    data class Installing(val release: UpdateRelease) : UpdateState
     data class Failed(val message: String, val release: UpdateRelease? = null) : UpdateState
 }
 

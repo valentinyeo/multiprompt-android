@@ -10,6 +10,7 @@ import android.provider.Settings
 import android.util.Log
 import androidx.core.net.toUri
 import dev.multiprompt.companion.BuildConfig
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,14 +23,20 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
-class UpdateManager(private val context: Context) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+class UpdateManager(
+    private val context: Context,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    apkSourceProvider: ((UpdateRelease) -> File)? = null,
+) {
+    private val apkSource: (UpdateRelease) -> File = apkSourceProvider ?: { download(it) }
+    private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val preferences = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = _state.asStateFlow()
     private val _dismissedVersion = MutableStateFlow(preferences.getLong(KEY_BANNER_DISMISSED, 0L))
     val dismissedVersion: StateFlow<Long> = _dismissedVersion.asStateFlow()
     private val checkInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val installInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
 
     fun dismissBanner(versionCode: Long) {
         val next = UpdateBannerPolicy.nextDismissed(_dismissedVersion.value, versionCode)
@@ -43,6 +50,7 @@ class UpdateManager(private val context: Context) {
             return
         }
         if (_state.value == UpdateState.Checking || _state.value is UpdateState.Downloading) return
+        if (_state.value is UpdateState.Installing || _state.value is UpdateState.PermissionRequired) return
         if (!force && !checkIsDue()) return
         if (!checkInFlight.compareAndSet(false, true)) return
 
@@ -84,16 +92,29 @@ class UpdateManager(private val context: Context) {
             _state.value = UpdateState.PermissionRequired(release)
             return
         }
+        if (!installInFlight.compareAndSet(false, true)) return
+        _state.value = UpdateState.Downloading(release, 0f)
         scope.launch {
             try {
-                val apk = download(release)
+                val apk = apkSource(release)
                 verifyApk(apk, release)
-                _state.value = UpdateState.Installing
-                stageInstall(apk)
+                _state.value = UpdateState.Installing(release)
+                stageInstall(apk, release)
             } catch (throwable: Throwable) {
+                installInFlight.set(false)
                 _state.value = UpdateState.Failed(throwable.userMessage(), release)
             }
         }
+    }
+
+    fun installFailed(release: UpdateRelease, message: String) {
+        installInFlight.set(false)
+        _state.value = UpdateState.Failed(message, release)
+    }
+
+    fun installAborted(release: UpdateRelease) {
+        installInFlight.set(false)
+        _state.value = UpdateState.Available(release)
     }
 
     fun unknownSourcesSettingsIntent(): Intent = Intent(
@@ -218,7 +239,7 @@ class UpdateManager(private val context: Context) {
         }
     }
 
-    private fun stageInstall(apk: File) {
+    private fun stageInstall(apk: File, release: UpdateRelease) {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
@@ -240,6 +261,7 @@ class UpdateManager(private val context: Context) {
             }
             val callback = Intent(context, UpdateInstallReceiver::class.java).apply {
                 action = UpdateInstallReceiver.ACTION_INSTALL_STATUS
+                putExtra(UpdateInstallReceiver.EXTRA_RELEASE, UpdateInstallStatus.encode(release))
             }
             val pendingIntent = PendingIntent.getBroadcast(
                 context,

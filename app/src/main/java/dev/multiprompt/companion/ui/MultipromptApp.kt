@@ -316,6 +316,29 @@ fun MultipromptApp(viewModel: MainViewModel) {
             delay(UPDATE_POLL_INTERVAL_MS)
         }
     }
+    var permissionLaunchVersion by remember { mutableStateOf<Long?>(null) }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        permissionLaunchVersion = null
+        val pending = viewModel.updates.state.value as? UpdateState.PermissionRequired
+        if (pending != null) viewModel.updates.resumeAfterPermission(pending.release)
+    }
+    val openUpdateSettings: () -> Unit = {
+        permissionLaunchVersion = null
+        permissionLauncher.launch(viewModel.updates.unknownSourcesSettingsIntent())
+    }
+    LaunchedEffect(updateState) {
+        val required = updateState as? UpdateState.PermissionRequired
+        if (required == null) {
+            permissionLaunchVersion = null
+            return@LaunchedEffect
+        }
+        if (permissionLaunchVersion != required.release.versionCode) {
+            permissionLaunchVersion = required.release.versionCode
+            permissionLauncher.launch(viewModel.updates.unknownSourcesSettingsIntent())
+        }
+    }
     val onUpdateScreen = state.section == AppSection.UPDATE
     Column(Modifier.fillMaxSize()) {
         UpdateBanner(
@@ -324,9 +347,10 @@ fun MultipromptApp(viewModel: MainViewModel) {
             dismissedVersion = dismissedVersion,
             onInstall = { release -> viewModel.updates.install(release) },
             onLater = { release -> viewModel.updates.dismissBanner(release.versionCode) },
+            onOpenSettings = openUpdateSettings,
         )
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            AppScreens(viewModel)
+            AppScreens(viewModel, openUpdateSettings)
             if (state.signedIn) state.pendingDevice?.let { device ->
                 DeviceApprovalPrompt(
                     device = device,
@@ -347,6 +371,7 @@ private fun UpdateBanner(
     dismissedVersion: Long,
     onInstall: (UpdateRelease) -> Unit,
     onLater: (UpdateRelease) -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     if (!UpdateBannerPolicy.shouldShowBanner(onUpdateScreen, state, dismissedVersion)) return
     val release = UpdateBannerPolicy.bannerRelease(state) ?: return
@@ -374,11 +399,14 @@ private fun UpdateBanner(
             KitSecondaryButton("Later", onClick = { onLater(release) })
             KitPrimaryButton("Update now", onClick = { onInstall(release) })
         }
+        if (state is UpdateState.PermissionRequired) {
+            KitPrimaryButton("Open settings", onClick = onOpenSettings)
+        }
     }
 }
 
 @Composable
-private fun AppScreens(viewModel: MainViewModel) {
+private fun AppScreens(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
     val state by viewModel.state.collectAsState()
     val updateState by viewModel.updates.state.collectAsState()
     val dismissedVersion by viewModel.updates.dismissedVersion.collectAsState()
@@ -396,13 +424,6 @@ private fun AppScreens(viewModel: MainViewModel) {
         AppTheme.DARK -> false
         AppTheme.SUNLIGHT -> true
     }
-    var permissionLaunchVersion by remember { mutableStateOf<Long?>(null) }
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult(),
-    ) {
-        val pending = viewModel.updates.state.value as? UpdateState.PermissionRequired
-        if (pending != null) viewModel.updates.resumeAfterPermission(pending.release)
-    }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { }
@@ -413,14 +434,6 @@ private fun AppScreens(viewModel: MainViewModel) {
             PackageManager.PERMISSION_GRANTED
         ) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-    }
-
-    LaunchedEffect(updateState) {
-        val required = updateState as? UpdateState.PermissionRequired ?: return@LaunchedEffect
-        if (permissionLaunchVersion != required.release.versionCode) {
-            permissionLaunchVersion = required.release.versionCode
-            permissionLauncher.launch(viewModel.updates.unknownSourcesSettingsIntent())
         }
     }
 
@@ -667,6 +680,7 @@ private fun AppScreens(viewModel: MainViewModel) {
                     state = updateState,
                     onCheck = { viewModel.updates.check(force = true) },
                     onInstall = viewModel::installUpdate,
+                    onOpenSettings = onOpenSettings,
                 )
             }
         }
@@ -5756,6 +5770,7 @@ private fun UpdateScreen(
     state: UpdateState,
     onCheck: () -> Unit,
     onInstall: (UpdateRelease) -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -5774,24 +5789,33 @@ private fun UpdateScreen(
                 ChangelogNotes(state.notes)
             }
             is UpdateState.Available -> UpdateAvailableCard(state.release) { onInstall(state.release) }
-            is UpdateState.PermissionRequired -> Text("Waiting for Android's ‘install unknown apps’ permission…")
+            is UpdateState.PermissionRequired -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Allow app installs to update to v${state.release.versionName}.")
+                Text(
+                    "Android must let Multi Bot install updates before it can finish.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                KitPrimaryButton("Open settings", onClick = onOpenSettings)
+            }
             is UpdateState.Downloading -> {
                 Text("Downloading v${state.release.versionName}…")
                 LinearProgressIndicator(progress = { state.progress }, modifier = Modifier.fillMaxWidth())
                 Text("${(state.progress * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
             }
-            UpdateState.Installing -> Text("APK verified. Installing update…", color = MaterialTheme.colorScheme.secondary)
+            is UpdateState.Installing -> Text("APK verified. Installing v${state.release.versionName}…", color = MaterialTheme.colorScheme.secondary)
             is UpdateState.Failed -> {
                 InlineError(state.message)
                 state.release?.let { release -> KitPrimaryButton("Try update again", onClick = { onInstall(release) }) }
             }
         }
-        KitSecondaryButton("Check now", onClick = onCheck, enabled = state !is UpdateState.Checking && state !is UpdateState.Downloading)
+        KitSecondaryButton("Check now", onClick = onCheck, enabled = state !is UpdateState.Checking && state !is UpdateState.Downloading && state !is UpdateState.Installing)
         val history = when (state) {
             is UpdateState.Current -> state.history
             is UpdateState.Available -> state.release.history
             is UpdateState.PermissionRequired -> state.release.history
             is UpdateState.Downloading -> state.release.history
+            is UpdateState.Installing -> state.release.history
             is UpdateState.Failed -> state.release?.history.orEmpty()
             else -> emptyList()
         }

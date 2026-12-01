@@ -17,7 +17,9 @@ object ForegroundUpdateCheck {
     }
 
     fun isBusy(state: UpdateState): Boolean = when (state) {
-        UpdateState.Checking, UpdateState.Installing -> true
+        UpdateState.Checking -> true
+        is UpdateState.Installing -> true
+        is UpdateState.PermissionRequired -> true
         is UpdateState.Downloading -> true
         else -> false
     }

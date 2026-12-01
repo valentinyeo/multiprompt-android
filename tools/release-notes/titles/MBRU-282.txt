@@ -1,0 +1,1 @@
+Fix in-app updater stuck states, double-tap race, and update tap
