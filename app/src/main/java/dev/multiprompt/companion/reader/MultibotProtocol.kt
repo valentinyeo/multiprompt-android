@@ -267,6 +267,7 @@ data class MultibotSessionSummary(
         multibotSessionId = id, multibotAgent = agent, multibotSourcePath = sourcePath,
         multibotWorking = working, multibotNeedsAttention = needsAttention, multibotArchived = archived,
         multibotSubworkers = subworkers.map { SessionWorker(it.pid, it.label, it.ticket, it.cwd, it.runtime, it.model, it.startedAtMs) },
+        multibotModel = model, multibotEffort = effort,
     )
 }
 
@@ -349,6 +350,8 @@ fun TmuxSession.toMultibotSummary(): MultibotSessionSummary = MultibotSessionSum
     archived = multibotArchived,
     workspace = workspaceName.takeIf { it.isNotBlank() },
     subworkers = multibotSubworkers.map { MultibotSubworker(it.pid, it.label, it.ticket, it.cwd, it.runtime, it.model, it.startedAtMs) },
+    model = multibotModel,
+    effort = multibotEffort,
 )
 
 class LineAccumulator(private val maxLineBytes: Int = 8 * 1024 * 1024) {

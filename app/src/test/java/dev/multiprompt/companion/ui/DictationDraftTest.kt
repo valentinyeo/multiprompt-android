@@ -58,10 +58,30 @@ class DictationDraftTest {
             "Fix the failing test buy milk",
             DictationDraft.spokenPrompt(before, "  buy milk  ", DictationStatus.FINISHING, canceled = false),
         )
-        assertNull(DictationDraft.spokenPrompt(before, "buy milk", DictationStatus.IDLE, canceled = false))
         assertNull(DictationDraft.spokenPrompt(before, "buy milk", DictationStatus.FAILED, canceled = false))
         assertNull(DictationDraft.spokenPrompt(before, "buy milk", DictationStatus.LISTENING, canceled = true))
         assertNull(DictationDraft.spokenPrompt(before, "  ", DictationStatus.LISTENING, canceled = false))
+    }
+
+    @Test
+    fun aCleanStopAppliesTheFinalTranscriptAfterOkHttpClosesTheSocket() {
+        val before = DictationDraft.captured("")
+
+        assertEquals(
+            "buy milk and eggs.",
+            DictationDraft.spokenPrompt(before, "buy milk and eggs.", DictationStatus.IDLE, canceled = false),
+        )
+        assertEquals(
+            "Fix the failing test buy milk",
+            DictationDraft.spokenPrompt(
+                DictationDraft.captured("Fix the failing test"),
+                "buy milk",
+                DictationStatus.IDLE,
+                canceled = false,
+            ),
+        )
+        assertNull(DictationDraft.spokenPrompt(before, "buy milk", DictationStatus.IDLE, canceled = true))
+        assertNull(DictationDraft.spokenPrompt(before, "   ", DictationStatus.IDLE, canceled = false))
     }
 
     @Test

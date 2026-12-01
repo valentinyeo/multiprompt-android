@@ -100,6 +100,15 @@ object MultibotOptions {
         MultibotHarnessChoice("cursor", null, "Cursor"),
     )
 
+    fun toggleModel(options: MultibotSessionOptions, id: String): MultibotSessionOptions =
+        options.copy(model = if (options.model == id) null else id)
+
+    fun toggleEffort(options: MultibotSessionOptions, value: String): MultibotSessionOptions =
+        options.copy(effort = if (options.effort == value) null else value)
+
+    fun togglePermission(options: MultibotSessionOptions, value: String?): MultibotSessionOptions =
+        options.copy(permission = if (options.permission == value) null else value)
+
     fun effortLabel(options: MultibotSessionOptions, session: MultibotSessionSummary? = null): String =
         options.effort ?: session?.effort ?: "Medium"
 

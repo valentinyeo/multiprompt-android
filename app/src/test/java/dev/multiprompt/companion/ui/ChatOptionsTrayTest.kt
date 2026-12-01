@@ -17,6 +17,7 @@ import dev.multiprompt.companion.reader.MultibotOptions
 import dev.multiprompt.companion.reader.MultibotQueuedPrompt
 import dev.multiprompt.companion.reader.MultibotSessionOptions
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,6 +54,43 @@ class ChatOptionsTrayTest {
         compose.onNodeWithTag("options-model-pills", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("options-effort-pills", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("options-permission-pills", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test fun tappingASelectedPillAgainResetsThatOptionToDefault() {
+        assertNull(MultibotOptions.toggleModel(MultibotSessionOptions(model = "opus"), "opus").model)
+        assertEquals("sonnet", MultibotOptions.toggleModel(MultibotSessionOptions(model = "opus"), "sonnet").model)
+        assertNull(MultibotOptions.toggleEffort(MultibotSessionOptions(effort = "high"), "high").effort)
+        assertEquals("max", MultibotOptions.toggleEffort(MultibotSessionOptions(effort = "high"), "max").effort)
+        assertNull(MultibotOptions.togglePermission(MultibotSessionOptions(permission = "ask"), "ask").permission)
+        assertEquals("full_access", MultibotOptions.togglePermission(MultibotSessionOptions(permission = "ask"), "full_access").permission)
+        assertEquals(MultibotSessionOptions(), MultibotOptions.togglePermission(MultibotSessionOptions(), "auto").let { MultibotOptions.togglePermission(it, "auto") })
+        val picked = MultibotSessionOptions(model = "opus", effort = "high", permission = "ask")
+        val reset = MultibotOptions.togglePermission(MultibotOptions.toggleEffort(MultibotOptions.toggleModel(picked, "opus"), "high"), "ask")
+        assertEquals(MultibotSessionOptions(), reset)
+        assertEquals(emptyList<String>(), MultibotOptions.summary("claude", reset))
+    }
+
+    @Test fun optionsSheetResetsTheSelectedModelPillBackToDefault() {
+        var selected = MultibotSessionOptions(model = "opus", effort = "high")
+        render {
+            MultibotOptionsSheet(
+                agent = "claude",
+                options = selected,
+                harnesses = emptyList(),
+                workers = 0,
+                onSelect = { selected = it },
+                onAttach = {},
+                onSwitchAi = {},
+                onWorkers = {},
+                onDismiss = {},
+            )
+        }
+        compose.onNodeWithText("Opus").performClick()
+        compose.runOnIdle { assertNull(selected.model) }
+        compose.onNodeWithText("High").performClick()
+        compose.runOnIdle { assertNull(selected.effort) }
+        compose.onNodeWithText("Sonnet").performClick()
+        compose.runOnIdle { assertEquals("sonnet", selected.model) }
     }
 
     @Test fun optionsSheetKeepsAttachSwitchAiAndWorkersReachable() {

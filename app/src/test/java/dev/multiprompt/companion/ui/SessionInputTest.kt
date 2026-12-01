@@ -6,6 +6,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -176,6 +178,24 @@ class SessionInputTest {
         compose.onNodeWithText("Message ${if (switched) "two" else f.session.displayName}").performTextInput("only for two")
         compose.onNodeWithContentDescription("Send prompt").performClick()
         compose.runOnIdle { assertEquals(listOf("only for two"), other.state.value.sentPrompts) }
+    }
+
+    @Test fun aCleanStopPutsTheFinalTranscriptIntoTheDraft() {
+        render()
+        val dictation = f.field<MutableStateFlow<DictationState>>(f.app.deepgramDictation, "_state")
+        compose.runOnIdle { dictation.value = DictationState(DictationStatus.LISTENING, "buy", true, sessionKey = "${f.host.id}::one") }
+        compose.onNode(hasSetTextAction()).assertTextEquals("buy")
+        compose.runOnIdle { dictation.value = DictationState(DictationStatus.IDLE, "buy milk and eggs.", true, sessionKey = "${f.host.id}::one") }
+        compose.onNode(hasSetTextAction()).assertTextEquals("buy milk and eggs.")
+    }
+
+    @Test fun aCanceledStopNeverAppliesTheFinalTranscript() {
+        render()
+        val dictation = f.field<MutableStateFlow<DictationState>>(f.app.deepgramDictation, "_state")
+        compose.runOnIdle { dictation.value = DictationState(DictationStatus.LISTENING, "buy", true, sessionKey = "${f.host.id}::one") }
+        compose.onNodeWithContentDescription("Cancel dictation").performClick()
+        compose.runOnIdle { dictation.value = DictationState(DictationStatus.IDLE, "buy milk", true, sessionKey = "${f.host.id}::one") }
+        compose.onNodeWithText("buy milk").assertDoesNotExist()
     }
 
     @Test fun terminalKeystrokesStampInputNotVisitsAndQueriesDoNot() {

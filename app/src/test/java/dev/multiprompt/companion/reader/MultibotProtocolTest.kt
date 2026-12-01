@@ -296,6 +296,18 @@ class MultibotProtocolTest {
         assertTrue(summary.copy(multibotWorking = true).toMultibotSummary().toTmuxSession("h").multibotWorking)
     }
 
+    @Test fun sessionDefaultsRoundTripThroughThePhoneSession() {
+        val summary = MultibotSessionSummary("s1", "claude", "My chat", "/repo", "/p.jsonl", 1000, false, model = "opus", effort = "high")
+        val session = summary.toTmuxSession("h")
+        assertEquals("opus", session.multibotModel)
+        assertEquals("high", session.multibotEffort)
+        assertEquals("opus", session.toMultibotSummary().model)
+        assertEquals("high", session.toMultibotSummary().effort)
+        val undecided = MultibotSessionSummary("s2", "shell", "Sh", null, "", 0, false).toTmuxSession("h")
+        assertNull(undecided.multibotModel)
+        assertNull(undecided.multibotEffort)
+    }
+
     @Test fun daemonErrorsStayDistinctFromTransportFailures() {
         val rejection = MultibotProtocol.DaemonError("send_failed", "Session is archived; unarchive it before sending")
         assertTrue(rejection is Exception)

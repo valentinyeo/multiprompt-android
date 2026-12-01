@@ -13,7 +13,8 @@ internal object DictationDraft {
 
     fun spokenPrompt(before: Before, transcript: String, status: DictationStatus, canceled: Boolean): String? {
         val spoken = transcript.trim()
-        if (canceled || !status.active || spoken.isBlank()) return null
+        if (canceled || spoken.isBlank()) return null
+        if (status != DictationStatus.IDLE && !status.active) return null
         return before.withSpoken(spoken)
     }
 }

@@ -3503,7 +3503,12 @@ internal fun ReaderScreen(
     }
     val previewRuntimeDetails = remember(session.preview) { TmuxText.runtimeDetails(session.preview) }
     val streamRuntime = ModelMenu.displayRuntime(reader.runtimeDetails, reader.output)
-    val runtimeDetails = streamRuntime.takeIf { it.model != null } ?: previewRuntimeDetails
+    val sessionRuntime = TmuxText.RuntimeDetails(session.multibotModel, session.multibotEffort)
+    val runtimeDetails = when {
+        session.isMultibot && sessionRuntime.model != null -> sessionRuntime
+        streamRuntime.model != null -> streamRuntime
+        else -> previewRuntimeDetails
+    }
     val hostSettingsNow = connection.hostSettings()
     val settingsProviderKey = HostChange.providerOf(session.agent) ?: "claude"
     val menuRuntimeLabel = ModelMenu.menuRuntimeLabel(
@@ -3762,7 +3767,7 @@ internal fun ReaderScreen(
             sentDraft = null
         }
     }
-    LaunchedEffect(dictationState.transcript) {
+    LaunchedEffect(dictationState.transcript, dictationState.status) {
         val live = dictation.state.value.takeIf { it.sessionKey == sessionKey }?.status
             ?: DictationStatus.IDLE
         val next = DictationDraft.spokenPrompt(dictationBefore, dictationState.transcript, live, dictationCanceled)
@@ -3807,8 +3812,8 @@ internal fun ReaderScreen(
             else -> null
         }
         if (pickerSection != null) {
-            val piModelSection = session.agent == AgentKind.PI && pickerSection == PiModels.SECTION
-            if (piModelSection || HostChange.sections(connection.hostSettings() != null).any { it.first == pickerSection }) {
+            val piModelSection = !session.isMultibot && session.agent == AgentKind.PI && pickerSection == PiModels.SECTION
+            if (piModelSection || (!session.isMultibot && HostChange.sections(connection.hostSettings() != null).any { it.first == pickerSection })) {
                 attachMenuSection = pickerSection
                 attachMenuExpanded = true
             } else {
@@ -4812,11 +4817,11 @@ internal fun ReaderScreen(
                                 null
                             },
                         ) {
-                            val settingsProvider = HostChange.providerOf(session.agent)
+                            val settingsProvider = if (session.isMultibot) null else HostChange.providerOf(session.agent)
                             val openSection = if (settingsProvider != null) {
                                 HostChange.sections(connection.hostSettings() != null, settingsProvider).firstOrNull { it.first == attachMenuSection }
                             } else null
-                            val piModelMenu = session.agent == AgentKind.PI && attachMenuSection == PiModels.SECTION
+                            val piModelMenu = !session.isMultibot && session.agent == AgentKind.PI && attachMenuSection == PiModels.SECTION
                             if (attachMenuSection == "Snippets") {
                                 KitMenuRow(
                                     label = "Snippets",
@@ -4884,7 +4889,7 @@ internal fun ReaderScreen(
                             } else if (piModelMenu) {
                                 val currentModel = runtimeDetails.model
                                     ?: connection.hostSettings()?.model?.takeIf { it.isNotEmpty() }
-                                LaunchedEffect(connection) { connection.loadPiModels() }
+                                LaunchedEffect(connection) { if (!session.isMultibot) connection.loadPiModels() }
                                 KitMenuRow(
                                     label = PiModels.SECTION,
                                     icon = Icons.AutoMirrored.Filled.ArrowBack,
@@ -4993,7 +4998,7 @@ internal fun ReaderScreen(
                                         attachMenuSection = "Snippets"
                                     },
                                 )
-                                if (session.agent == AgentKind.PI) {
+                                if (session.agent == AgentKind.PI && !session.isMultibot) {
                                     KitDivider()
                                     KitMenuRow(
                                         label = PiModels.SECTION,
@@ -6435,7 +6440,7 @@ internal fun MultibotOptionsSheet(
                         KitOptionPill(
                             text = model.label,
                             selected = options.model == model.id,
-                            onClick = { onSelect(options.copy(model = model.id)) },
+                            onClick = { onSelect(MultibotOptions.toggleModel(options, model.id)) },
                         )
                     }
                 }
@@ -6447,7 +6452,7 @@ internal fun MultibotOptionsSheet(
                         KitOptionPill(
                             text = choice.label,
                             selected = options.effort == choice.value,
-                            onClick = { onSelect(options.copy(effort = choice.value)) },
+                            onClick = { onSelect(MultibotOptions.toggleEffort(options, choice.value)) },
                         )
                     }
                 }
@@ -6459,7 +6464,7 @@ internal fun MultibotOptionsSheet(
                         KitOptionPill(
                             text = choice.label,
                             selected = options.permission == choice.value,
-                            onClick = { onSelect(options.copy(permission = choice.value)) },
+                            onClick = { onSelect(MultibotOptions.togglePermission(options, choice.value)) },
                         )
                     }
                 }
