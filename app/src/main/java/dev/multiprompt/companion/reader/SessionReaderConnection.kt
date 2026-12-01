@@ -747,7 +747,7 @@ class SessionReaderConnection(
     }
 
     fun scrollBackPage() {
-        if (rejectMutation()) return
+        if (multibot) return
         requests.trySend(Request.Action(TmuxAction.SCROLL_UP))
     }
 
@@ -798,7 +798,7 @@ class SessionReaderConnection(
     }
 
     fun scrollLive() {
-        if (rejectMutation()) return
+        if (multibot) return
         if (_state.value.alternateOn) {
             requests.trySend(Request.Action(TmuxAction.SCROLL_BOTTOM))
         }

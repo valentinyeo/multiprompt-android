@@ -4,6 +4,7 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -188,9 +189,11 @@ class DesignKitTest {
     fun splitPillIsCompactAndReachesTheTouchTargetThroughPadding() {
         var clicks = 0
         compose.setContent {
-            Page {
-                KitSplitPill("Favorites", selected = true, onClick = { clicks++ }, modifier = Modifier.testTag("split-selected"))
-                KitSplitPill("Frequent", selected = false, onClick = { clicks++ }, modifier = Modifier.testTag("split-plain"))
+            Box(Modifier.background(Kit.Page)) {
+                Page {
+                    KitSplitPill("Favorites", selected = true, onClick = { clicks++ }, modifier = Modifier.testTag("split-selected"))
+                    KitSplitPill("Frequent", selected = false, onClick = { clicks++ }, modifier = Modifier.testTag("split-plain"))
+                }
             }
         }
         assertEquals(36f, Kit.SplitPillHeight.value, 0.01f)
@@ -200,10 +203,13 @@ class DesignKitTest {
             assertEquals("$tag keeps its 48dp touch target", Kit.ControlHeight.value, node.boundsInRoot.height, 0.01f)
             val bitmap = capture(tag)
             val column = bitmap.width / 2
-            val painted = (0 until bitmap.height).count { bitmap.getPixel(column, it) != 0 }
-            assertEquals("$tag paints a compact 36dp pill", Kit.SplitPillHeight.value.toInt(), painted)
+            val paintedRows = (0 until bitmap.height).filter { bitmap.getPixel(column, it) != night.page.toArgb() }
+            assertEquals("$tag paints a compact 36dp pill", Kit.SplitPillHeight.value.toInt(), paintedRows.last() - paintedRows.first() + 1)
+            assertPixel(bitmap, column, 0, night.page, "$tag top padding")
+            assertPixel(bitmap, column, bitmap.height - 1, night.page, "$tag bottom padding")
             val expected = if (tag == "split-selected") night.text else night.surface
-            assertPixel(bitmap, column, bitmap.height / 2, expected, "$tag pill fill")
+            val inset = (bitmap.height - Kit.SplitPillHeight.value.toInt()) / 2
+            assertPixel(bitmap, column, inset + 3, expected, "$tag pill fill")
         }
         compose.onNodeWithText("Favorites").performClick()
         compose.runOnIdle { assertEquals(1, clicks) }

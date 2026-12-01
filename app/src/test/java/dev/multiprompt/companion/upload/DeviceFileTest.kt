@@ -33,6 +33,9 @@ class DeviceFileTest {
         assertEquals("1000000039", DeviceFile.displayName("1000000039", "", null))
         assertEquals("1000000039", DeviceFile.displayName("1000000039", "", ""))
         assertEquals("1000000039", DeviceFile.displayName("1000000039", "", "application/octet-stream"))
+        assertEquals("1000000039", DeviceFile.displayName("", "1000000039", "APPLICATION/OCTET-STREAM; charset=binary"))
+        assertEquals("file", DeviceFile.displayName("", "", "application/octet-stream"))
+        assertNull(DeviceFile.extensionFor("application/octet-stream"))
         assertEquals("file", DeviceFile.displayName("", "", null))
     }
 
