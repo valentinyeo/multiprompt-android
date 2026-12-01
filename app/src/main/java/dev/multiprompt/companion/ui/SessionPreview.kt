@@ -23,6 +23,20 @@ internal object SessionPreview {
     private val questionMark = Regex("\\?\\s*$")
     private val userPrompt = Regex("^(?:User|You):", RegexOption.IGNORE_CASE)
     private val whitespace = Regex("\\s+")
+    private val markdownLink = Regex("!?\\[([^\\]]*)]\\([^)\\s]*\\)")
+    private val cutMarkdownLink = Regex("!?\\[([^\\]]+)]\\([^)\\s]*$")
+    private val lineMarker = Regex("(?m)^[ \\t]*(?:#{1,6}[ \\t]+|>[ \\t]*|[-*+][ \\t]+)+")
+    private val strongMarker = Regex("(?:\\*\\*|~~)(?=\\S)|(?<=\\S)(?:\\*\\*|~~)|(?<![\\p{L}\\p{N}_])__(?=\\S)|(?<=\\S)__(?![\\p{L}\\p{N}_])")
+    private val starMarker = Regex("(?<![\\p{L}\\p{N}_*])\\*(?=[^\\s*])|(?<=[^\\s*])\\*(?![\\p{L}\\p{N}_*])")
+    private val underscoreMarker = Regex("(?<![\\p{L}\\p{N}_])_(?=[^\\s_])|(?<=[^\\s_])_(?![\\p{L}\\p{N}_])")
+
+    fun plainText(text: String): String {
+        val linked = cutMarkdownLink.replace(markdownLink.replace(lineMarker.replace(text, ""), "\$1"), "\$1")
+        val parts = linked.split('`').mapIndexed { index, part ->
+            if (index % 2 == 1) part else underscoreMarker.replace(starMarker.replace(strongMarker.replace(part, ""), ""), "")
+        }
+        return collapseWhitespace(parts.joinToString(""))
+    }
 
     private fun isReply(line: String): Boolean =
         (line.startsWith("⏺ ") || line.startsWith("● ") || line.startsWith("• ")) && !toolCall.matches(line)

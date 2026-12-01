@@ -192,4 +192,60 @@ class SessionPreviewTest {
         assertEquals("", SessionPreview.line(""))
         assertEquals("", SessionPreview.line("╭──╮\n│  │\n╰──╯"))
     }
+
+    @Test
+    fun plainTextDropsCutOffBoldFromTruncatedPreviews() {
+        assertEquals(
+            "No change since the last check, so there's nothing for me to ...",
+            SessionPreview.plainText("**No change since the last check, so there's nothing for me to ..."),
+        )
+        assertEquals(
+            "Android Deep Work alignment is live...",
+            SessionPreview.plainText("*Android Deep Work alignment is live..."),
+        )
+    }
+
+    @Test
+    fun plainTextDropsBoldAndInlineCodeMarkers() {
+        assertEquals(
+            "Running valentin-mode v132 (latest). Found why the cursor ...",
+            SessionPreview.plainText("**Running `valentin-mode v132 (latest)`. Found why the cursor ..."),
+        )
+        assertEquals(
+            "You are seeing that screen because you are signed in as val...",
+            SessionPreview.plainText("**You are seeing that screen because you are signed in as `val..."),
+        )
+        assertEquals("Kept **kwargs literal", SessionPreview.plainText("Kept `**kwargs` literal"))
+    }
+
+    @Test
+    fun plainTextKeepsLinkAndImageLabels() {
+        assertEquals("Fix Inbox", SessionPreview.plainText("[Fix Inbox](https://app.hypertask.ai/detail/project-14063/302)"))
+        assertEquals("Screenshot attached", SessionPreview.plainText("![Screenshot](https://example.com/a.png) attached"))
+        assertEquals("See the ticket", SessionPreview.plainText("See [the ticket](https://app.hypertask.ai/detail/proj"))
+    }
+
+    @Test
+    fun plainTextDropsLineMarkers() {
+        assertEquals("Summary", SessionPreview.plainText("## Summary"))
+        assertEquals("Quoted", SessionPreview.plainText("> Quoted"))
+        assertEquals("First item", SessionPreview.plainText("- First item"))
+        assertEquals("Star item", SessionPreview.plainText("* Star item"))
+        assertEquals("Done Shipped it now", SessionPreview.plainText("## Done\n\n> **Shipped** it   now"))
+    }
+
+    @Test
+    fun plainTextDropsEveryEmphasisWrapper() {
+        assertEquals(
+            "Both and italic and strong and gone",
+            SessionPreview.plainText("***Both*** and _italic_ and __strong__ and ~~gone~~"),
+        )
+    }
+
+    @Test
+    fun plainTextLeavesOrdinaryTextAlone() {
+        for (text in listOf("snake_case_name · 2 * 3 · 2*3 · foo__bar · café_bar", "New chat", "#123 stays", "1. Numbered")) {
+            assertEquals(text, SessionPreview.plainText(text))
+        }
+    }
 }

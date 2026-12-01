@@ -3001,11 +3001,15 @@ private fun SessionCard(
                             )
                         }
                     }
-                    val previewLine = if (session.isMultibot) session.preview.ifBlank { "New chat" } else SessionPreview.line(
-                        session.preview,
-                        agent = session.agent,
-                        replyWaiting = session.replyWaiting,
-                    )
+                    val previewLine = remember(session.isMultibot, session.preview, session.agent, session.replyWaiting) {
+                        SessionPreview.plainText(
+                            if (session.isMultibot) session.preview.ifBlank { "New chat" } else SessionPreview.line(
+                                session.preview,
+                                agent = session.agent,
+                                replyWaiting = session.replyWaiting,
+                            ),
+                        )
+                    }
                     if (hasDraft || previewLine.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (hasDraft) {
                             Text(

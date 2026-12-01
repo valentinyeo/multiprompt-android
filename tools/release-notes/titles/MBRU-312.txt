@@ -1,0 +1,1 @@
+Strip markdown stars and code ticks from Inbox previews
