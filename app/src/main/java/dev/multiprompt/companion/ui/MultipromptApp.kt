@@ -4761,379 +4761,372 @@ internal fun ReaderScreen(
                         harnesses = multibotHarnesses,
                     )
                 }
-                if (dictationActive) {
-                    replyTo?.let { quoted ->
-                        ReplyQuoteBar(message = quoted, sunlight = sunlightMode, onCancel = { replyTo = null })
-                    }
-                }
-                {
-                    val fills = composerFills()
-                    KitComposerPill(Modifier.testTag("composer-pill"), fill = MaterialTheme.colorScheme.surfaceContainer) {
-                        Box {
-                            if (imageUploading) {
-                                CircularProgressIndicator(Modifier.size(Kit.ControlInnerSize), strokeWidth = 2.dp)
-                            } else {
-                                KitInnerButton(
-                                    onClick = {
-                                        if (session.isMultibot) {
-                                            connection.loadHarnesses()
-                                            multibotOptionsOpen = true
-                                        } else {
-                                            attachMenuSection = null
-                                            attachMenuExpanded = true
-                                        }
-                                    },
-                                    enabled = !reader.sending,
-                                    icon = Icons.Default.Add,
-                                    description = if (session.isMultibot) "Chat options" else "Attach",
-                                    fill = fills.soft,
-                                    tint = fills.softInk,
-                                )
-                            }
-                            KitMenu(
-                                expanded = attachMenuExpanded,
-                                onDismissRequest = { attachMenuExpanded = false },
-                                contentResetKey = attachMenuSection.orEmpty(),
-                                footer = if (savedToken > 0 && attachMenuExpanded) {
-                                    {
-                                        Box(Modifier.fillMaxWidth().padding(top = Kit.ControlGap), contentAlignment = Alignment.Center) {
-                                            key(savedToken) { KitSavedNote(onFinished = { savedToken = 0 }) }
-                                        }
-                                    }
-                                } else {
-                                    null
-                                },
-                            ) {
-                                val settingsProvider = HostChange.providerOf(session.agent)
-                                val openSection = if (settingsProvider != null) {
-                                    HostChange.sections(connection.hostSettings() != null, settingsProvider).firstOrNull { it.first == attachMenuSection }
-                                } else null
-                                val piModelMenu = session.agent == AgentKind.PI && attachMenuSection == PiModels.SECTION
-                                if (attachMenuSection == "Snippets") {
-                                    KitMenuRow(
-                                        label = "Snippets",
-                                        icon = Icons.AutoMirrored.Filled.ArrowBack,
-                                        onClick = { attachMenuSection = null },
-                                    )
-                                    KitDivider()
-                                    KitMenuRow(
-                                        label = "Save current text",
-                                        enabled = prompt.isNotBlank(),
-                                        onClick = {
-                                            val next = Snippets.add(snippets, prompt)
-                                            val stored = prompt.trim().take(Snippets.TEXT_LIMIT)
-                                            if (stored.isNotEmpty() && next.any { it.text == stored }) {
-                                                if (next != snippets) {
-                                                    snippetStore.write(next)
-                                                    snippets = next
-                                                }
-                                                savedToken += 1
-                                            }
-                                        },
-                                    )
-                                    if (snippets.isEmpty()) {
-                                        Text(
-                                            "No snippets yet",
-                                            modifier = Modifier.fillMaxWidth().padding(horizontal = Kit.SideChange, vertical = 14.dp),
-                                            style = Kit.Body,
-                                            color = Kit.TextMuted,
-                                        )
-                                    } else {
-                                        KitDivider()
-                                        snippets.forEach { snippet ->
-                                            key(snippet.text) {
-                                                Row(
-                                                    Modifier.fillMaxWidth().heightIn(min = Kit.RowHeight),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                ) {
-                                                    KitListRow(
-                                                        label = snippet.name,
-                                                        modifier = Modifier.weight(1f),
-                                                        onClick = {
-                                                            setPrompt(snippet.text)
-                                                            attachMenuSection = null
-                                                            attachMenuExpanded = false
-                                                            promptFocusRequester.requestFocus()
-                                                        },
-                                                    )
-                                                    Box(
-                                                        Modifier
-                                                            .heightIn(min = Kit.RowHeight)
-                                                            .clickable(role = Role.Button) {
-                                                                val next = Snippets.delete(snippets, snippet.text)
-                                                                snippetStore.write(next)
-                                                                snippets = next
-                                                            }
-                                                            .padding(end = Kit.SideChange),
-                                                        contentAlignment = Alignment.Center,
-                                                    ) {
-                                                        Text("Delete", style = Kit.Hint, color = Kit.Danger)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                } else if (piModelMenu) {
-                                    val currentModel = runtimeDetails.model
-                                        ?: connection.hostSettings()?.model?.takeIf { it.isNotEmpty() }
-                                    LaunchedEffect(connection) { connection.loadPiModels() }
-                                    KitMenuRow(
-                                        label = PiModels.SECTION,
-                                        icon = Icons.AutoMirrored.Filled.ArrowBack,
-                                        onClick = { attachMenuSection = null },
-                                    )
-                                    KitDivider()
-                                    when {
-                                        piModels.models.isNotEmpty() -> piModels.models.forEach { model ->
-                                            KitMenuRow(
-                                                label = model.name,
-                                                trailingText = PiModels.trailing(model, currentModel),
-                                                onClick = {
-                                                    attachMenuExpanded = false
-                                                    applyPiModel(model)
-                                                },
-                                            )
-                                        }
-                                        piModels.loading || piModels.error == null -> KitMenuRow(
-                                            label = PiModels.LOADING,
-                                            enabled = false,
-                                            onClick = {},
-                                        )
-                                        else -> KitMenuRow(
-                                            label = piModels.error ?: PiModels.FAILED,
-                                            onClick = { connection.loadPiModels() },
-                                        )
-                                    }
-                                } else if (openSection != null) {
-                                    val hostSettings = connection.hostSettings()
-                                    KitMenuRow(
-                                        label = openSection.first,
-                                        icon = Icons.AutoMirrored.Filled.ArrowBack,
-                                        onClick = { attachMenuSection = null },
-                                    )
-                                    KitDivider()
-                                    openSection.second.forEach { change ->
-                                        KitMenuRow(
-                                            label = change.label,
-                                            trailingText = if (change.active(hostSettings, runtimeDetails.model, runtimeDetails.effort)) "✓" else null,
-                                            onClick = {
-                                                attachMenuExpanded = false
-                                                if (hostSettings == null) change.command?.let(sendModelCommand)
-                                                else readerScope.launch {
-                                                    if (change.key == "model") connection.markModelPick(change.value)
-                                                    val applied = connection.changeHost(change) == MessageActionResult.Applied
-                                                    if (applied) onSessionInteraction()
-                                                    else if (change.key == "model") connection.markModelPickFailed(change.failure)
-                                                    android.widget.Toast.makeText(context, if (applied) change.notice else change.failure, android.widget.Toast.LENGTH_SHORT).show()
-                                                }
-                                            },
-                                        )
-                                    }
-                                } else {
-                                    if (session.isMultibot) {
-                                        KitMenuRow(
-                                            label = "Chat options",
-                                            trailingText = "›",
-                                            onClick = {
-                                                attachMenuExpanded = false
-                                                connection.loadHarnesses()
-                                                multibotOptionsOpen = true
-                                            },
-                                        )
-                                        KitDivider()
-                                    }
-                                    KitMenuRow(
-                                        label = "Add image",
-                                        icon = Icons.Outlined.OutlinedImage,
-                                        onClick = {
-                                            attachMenuExpanded = false
-                                            readerScope.launch {
-                                                imageUploading = true
-                                                try {
-                                                    if (screencast.prepare()) imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                                                    else imageKeyDialogVisible = true
-                                                } finally {
-                                                    imageUploading = false
-                                                }
-                                            }
-                                        },
-                                    )
-                                    KitMenuRow(
-                                        label = "Add file",
-                                        icon = Icons.Outlined.AttachFile,
-                                        onClick = {
-                                            attachMenuExpanded = false
-                                            filePicker.launch(arrayOf("*/*"))
-                                        },
-                                    )
-                                    if (session.agent == AgentKind.CLAUDE) {
-                                        KitMenuRow(
-                                            label = "Skill",
-                                            icon = Icons.Outlined.AutoAwesome,
-                                            onClick = {
-                                                attachMenuExpanded = false
-                                                promptField.value = TextFieldValue(NativeSkills.open(prompt), selection = TextRange(1))
-                                                promptFocusRequester.requestFocus()
-                                            },
-                                        )
-                                    }
-                                    KitMenuRow(
-                                        label = "Snippets",
-                                        trailingText = "›",
-                                        onClick = {
-                                            snippets = snippetStore.load()
-                                            attachMenuSection = "Snippets"
-                                        },
-                                    )
-                                    if (session.agent == AgentKind.PI) {
-                                        KitDivider()
-                                        KitMenuRow(
-                                            label = PiModels.SECTION,
-                                            trailingText = "›",
-                                            onClick = { attachMenuSection = PiModels.SECTION },
-                                        )
-                                    }
-                                    if (settingsProvider != null) {
-                                        val hostSettings = connection.hostSettings()
-                                        val sections = HostChange.sections(hostSettings != null, settingsProvider)
-                                        if (sections.isNotEmpty()) KitDivider()
-                                        sections.forEach { (title, changes) ->
-                                            val current = if (title == "Model") {
-                                                ModelMenu.modelRowLabel(
-                                                    hostSettings,
-                                                    runtimeDetails,
-                                                    reader.pendingModelFamily,
-                                                    settingsProviderKey,
-                                                )
-                                            } else {
-                                                changes.firstOrNull { it.active(hostSettings, runtimeDetails.model, runtimeDetails.effort) }?.label
-                                            }
-                                            KitMenuRow(
-                                                label = title,
-                                                trailingText = listOfNotNull(current, "›").joinToString(" "),
-                                                onClick = { attachMenuSection = title },
-                                            )
-                                        }
-                                        ModelMenu.switchFailureLine(reader.modelSwitchFailure)?.let { failure ->
-                                            KitMenuRow(label = failure, enabled = false, onClick = {})
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        val sendEnabled = !reader.sending &&
-                            pendingPromptAction == null &&
-                            !sendAfterDictation &&
-                            (prompt.isNotBlank() || imageAttachments.isNotEmpty() || dictationActive)
-                        val stopShown = composerSlot(
-                            working = working,
-                            busy = reader.sending || sendAfterDictation || pendingPromptAction != null || recordingPrompt,
-                            draftEmpty = prompt.isEmpty() && imageAttachments.isEmpty() && !dictationActive,
-                        ) == ComposerSlot.STOP
-                        val composerText = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
-                        val skillSpans = remember(prompt, pillSkills) { TypingProbe.measure("skillSpans") { NativeSkills.spans(prompt, pillSkills) } }
-                        val latestLayout = remember { arrayOfNulls<TextLayoutResult>(1) }
-                        var skillLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
-                        val laidOut = if (skillSpans.isEmpty()) null else skillLayout ?: latestLayout[0]
-                        val pillsDrawn = laidOut != null && !laidOut.scrollsInsideComposer()
-                        val kitColors = kit()
-                        val skillText = remember(skillSpans, pillsDrawn, kitColors.text) {
-                            if (skillSpans.isEmpty() || !pillsDrawn) VisualTransformation.None else SkillPillText(skillSpans, kitColors.text)
-                        }
-                        if (TypingProbe.enabled) androidx.compose.runtime.SideEffect { TypingProbe.composed("Composer") }
-                        BasicTextField(
-                            value = promptField.value,
-                            onValueChange = {
-                                if (TypingProbe.enabled && it.text != promptField.value.text) TypingProbe.edited()
-                                if (it.text != promptField.value.text) terminalCommandNotice = null
-                                promptField.value = it
-                            },
-                            modifier = Modifier.weight(1f).heightIn(min = Kit.ControlInnerSize).focusRequester(promptFocusRequester)
-                                .drawWithContent {
-                                    drawContent()
-                                    if (sendMarkPending && prompt.isEmpty()) {
-                                        SendTiming.mark("box_cleared_frame")
-                                        sendMarkPending = false
-                                    }
-                                },
-                            textStyle = composerText,
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            visualTransformation = skillText,
-                            onTextLayout = {
-                                TypingProbe.laidOut("ComposerText")
-                                latestLayout[0] = it
-                                if (skillSpans.isNotEmpty()) {
-                                    skillLayout = it
-                                } else if (skillLayout != null) {
-                                    skillLayout = null
-                                }
-                            },
-                            minLines = 1,
-                            maxLines = ReaderComposerMaxLines,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                            keyboardActions = KeyboardActions(onSend = { submitPrompt() }),
-                            readOnly = false,
-                            decorationBox = { inner ->
-                                Column(Modifier.padding(horizontal = Kit.InnerInset)) {
-                                    replyTo?.let { quoted ->
-                                        ReplyQuoteBar(
-                                            message = quoted,
-                                            sunlight = sunlightMode,
-                                            onCancel = { replyTo = null },
-                                            modifier = Modifier.padding(top = Kit.InnerInset),
-                                        )
-                                    }
-                                    Box(Modifier.fillMaxWidth().heightIn(min = Kit.ControlInnerSize).padding(vertical = Kit.ControlTextInset).skillPills(skillSpans, laidOut, kitColors)) {
-                                        if (prompt.isEmpty()) {
-                                            Text(
-                                                "Message ${session.displayName}",
-                                                style = composerText,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                        inner()
-                                    }
-                                }
-                            },
-                        )
-                        if (dictationState.status in listOf(DictationStatus.CONNECTING, DictationStatus.FINISHING)) {
+                val fills = composerFills()
+                KitComposerPill(Modifier.testTag("composer-pill"), fill = MaterialTheme.colorScheme.surfaceContainer) {
+                    Box {
+                        if (imageUploading) {
                             CircularProgressIndicator(Modifier.size(Kit.ControlInnerSize), strokeWidth = 2.dp)
-                        } else if (dictationActive) {
-                            DictationPill(
-                                level = dictation.level,
-                                enabled = !reader.sending && !sendAfterDictation && pendingPromptAction == null && !recordingPrompt,
-                                onCancel = cancelDictation,
-                                onStop = { dictation.stop() },
-                            )
                         } else {
-                            KitInnerButton(onClick = {
-                                    if (dictationState.configured) startDictation()
-                                    else apiKeyDialogVisible = true
-                                }, enabled = !reader.sending, icon = Icons.Default.Mic, description = "Start dictation", fill = fills.soft, tint = fills.softInk)
+                            KitInnerButton(
+                                onClick = {
+                                    if (session.isMultibot) {
+                                        connection.loadHarnesses()
+                                        multibotOptionsOpen = true
+                                    } else {
+                                        attachMenuSection = null
+                                        attachMenuExpanded = true
+                                    }
+                                },
+                                enabled = !reader.sending,
+                                icon = Icons.Default.Add,
+                                description = if (session.isMultibot) "Chat options" else "Attach",
+                                fill = fills.soft,
+                                tint = fills.softInk,
+                            )
                         }
-                        KitInnerControl(
-                            modifier = Modifier.semantics { contentDescription = if (stopShown) "Stop" else "Send prompt" },
-                            fill = fills.strong,
-                            outlined = false,
-                            enabled = stopShown || sendEnabled,
-                            onClick = {
-                                if (stopShown) {
-                                    onSessionInteraction()
-                                    if (!connection.interruptHost()) connection.interrupt()
-                                } else {
-                                    submitPrompt()
+                        KitMenu(
+                            expanded = attachMenuExpanded,
+                            onDismissRequest = { attachMenuExpanded = false },
+                            contentResetKey = attachMenuSection.orEmpty(),
+                            footer = if (savedToken > 0 && attachMenuExpanded) {
+                                {
+                                    Box(Modifier.fillMaxWidth().padding(top = Kit.ControlGap), contentAlignment = Alignment.Center) {
+                                        key(savedToken) { KitSavedNote(onFinished = { savedToken = 0 }) }
+                                    }
                                 }
+                            } else {
+                                null
                             },
                         ) {
-                            if (stopShown) {
-                                Icon(Icons.Default.Stop, null, Modifier.size(Kit.ControlIconSize), tint = fills.strongInk)
-                            } else if (reader.sending || sendAfterDictation) {
-                                CircularProgressIndicator(Modifier.size(Kit.ControlIconSize), strokeWidth = 2.dp, color = fills.strongInk)
+                            val settingsProvider = HostChange.providerOf(session.agent)
+                            val openSection = if (settingsProvider != null) {
+                                HostChange.sections(connection.hostSettings() != null, settingsProvider).firstOrNull { it.first == attachMenuSection }
+                            } else null
+                            val piModelMenu = session.agent == AgentKind.PI && attachMenuSection == PiModels.SECTION
+                            if (attachMenuSection == "Snippets") {
+                                KitMenuRow(
+                                    label = "Snippets",
+                                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                                    onClick = { attachMenuSection = null },
+                                )
+                                KitDivider()
+                                KitMenuRow(
+                                    label = "Save current text",
+                                    enabled = prompt.isNotBlank(),
+                                    onClick = {
+                                        val next = Snippets.add(snippets, prompt)
+                                        val stored = prompt.trim().take(Snippets.TEXT_LIMIT)
+                                        if (stored.isNotEmpty() && next.any { it.text == stored }) {
+                                            if (next != snippets) {
+                                                snippetStore.write(next)
+                                                snippets = next
+                                            }
+                                            savedToken += 1
+                                        }
+                                    },
+                                )
+                                if (snippets.isEmpty()) {
+                                    Text(
+                                        "No snippets yet",
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = Kit.SideChange, vertical = 14.dp),
+                                        style = Kit.Body,
+                                        color = Kit.TextMuted,
+                                    )
+                                } else {
+                                    KitDivider()
+                                    snippets.forEach { snippet ->
+                                        key(snippet.text) {
+                                            Row(
+                                                Modifier.fillMaxWidth().heightIn(min = Kit.RowHeight),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                KitListRow(
+                                                    label = snippet.name,
+                                                    modifier = Modifier.weight(1f),
+                                                    onClick = {
+                                                        setPrompt(snippet.text)
+                                                        attachMenuSection = null
+                                                        attachMenuExpanded = false
+                                                        promptFocusRequester.requestFocus()
+                                                    },
+                                                )
+                                                Box(
+                                                    Modifier
+                                                        .heightIn(min = Kit.RowHeight)
+                                                        .clickable(role = Role.Button) {
+                                                            val next = Snippets.delete(snippets, snippet.text)
+                                                            snippetStore.write(next)
+                                                            snippets = next
+                                                        }
+                                                        .padding(end = Kit.SideChange),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Text("Delete", style = Kit.Hint, color = Kit.Danger)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if (piModelMenu) {
+                                val currentModel = runtimeDetails.model
+                                    ?: connection.hostSettings()?.model?.takeIf { it.isNotEmpty() }
+                                LaunchedEffect(connection) { connection.loadPiModels() }
+                                KitMenuRow(
+                                    label = PiModels.SECTION,
+                                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                                    onClick = { attachMenuSection = null },
+                                )
+                                KitDivider()
+                                when {
+                                    piModels.models.isNotEmpty() -> piModels.models.forEach { model ->
+                                        KitMenuRow(
+                                            label = model.name,
+                                            trailingText = PiModels.trailing(model, currentModel),
+                                            onClick = {
+                                                attachMenuExpanded = false
+                                                applyPiModel(model)
+                                            },
+                                        )
+                                    }
+                                    piModels.loading || piModels.error == null -> KitMenuRow(
+                                        label = PiModels.LOADING,
+                                        enabled = false,
+                                        onClick = {},
+                                    )
+                                    else -> KitMenuRow(
+                                        label = piModels.error ?: PiModels.FAILED,
+                                        onClick = { connection.loadPiModels() },
+                                    )
+                                }
+                            } else if (openSection != null) {
+                                val hostSettings = connection.hostSettings()
+                                KitMenuRow(
+                                    label = openSection.first,
+                                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                                    onClick = { attachMenuSection = null },
+                                )
+                                KitDivider()
+                                openSection.second.forEach { change ->
+                                    KitMenuRow(
+                                        label = change.label,
+                                        trailingText = if (change.active(hostSettings, runtimeDetails.model, runtimeDetails.effort)) "✓" else null,
+                                        onClick = {
+                                            attachMenuExpanded = false
+                                            if (hostSettings == null) change.command?.let(sendModelCommand)
+                                            else readerScope.launch {
+                                                if (change.key == "model") connection.markModelPick(change.value)
+                                                val applied = connection.changeHost(change) == MessageActionResult.Applied
+                                                if (applied) onSessionInteraction()
+                                                else if (change.key == "model") connection.markModelPickFailed(change.failure)
+                                                android.widget.Toast.makeText(context, if (applied) change.notice else change.failure, android.widget.Toast.LENGTH_SHORT).show()
+                                            }
+                                        },
+                                    )
+                                }
                             } else {
-                                Icon(Icons.AutoMirrored.Filled.Send, null, Modifier.size(Kit.ControlIconSize), tint = fills.strongInk)
+                                if (session.isMultibot) {
+                                    KitMenuRow(
+                                        label = "Chat options",
+                                        trailingText = "›",
+                                        onClick = {
+                                            attachMenuExpanded = false
+                                            connection.loadHarnesses()
+                                            multibotOptionsOpen = true
+                                        },
+                                    )
+                                    KitDivider()
+                                }
+                                KitMenuRow(
+                                    label = "Add image",
+                                    icon = Icons.Outlined.OutlinedImage,
+                                    onClick = {
+                                        attachMenuExpanded = false
+                                        readerScope.launch {
+                                            imageUploading = true
+                                            try {
+                                                if (screencast.prepare()) imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                                else imageKeyDialogVisible = true
+                                            } finally {
+                                                imageUploading = false
+                                            }
+                                        }
+                                    },
+                                )
+                                KitMenuRow(
+                                    label = "Add file",
+                                    icon = Icons.Outlined.AttachFile,
+                                    onClick = {
+                                        attachMenuExpanded = false
+                                        filePicker.launch(arrayOf("*/*"))
+                                    },
+                                )
+                                if (session.agent == AgentKind.CLAUDE) {
+                                    KitMenuRow(
+                                        label = "Skill",
+                                        icon = Icons.Outlined.AutoAwesome,
+                                        onClick = {
+                                            attachMenuExpanded = false
+                                            promptField.value = TextFieldValue(NativeSkills.open(prompt), selection = TextRange(1))
+                                            promptFocusRequester.requestFocus()
+                                        },
+                                    )
+                                }
+                                KitMenuRow(
+                                    label = "Snippets",
+                                    trailingText = "›",
+                                    onClick = {
+                                        snippets = snippetStore.load()
+                                        attachMenuSection = "Snippets"
+                                    },
+                                )
+                                if (session.agent == AgentKind.PI) {
+                                    KitDivider()
+                                    KitMenuRow(
+                                        label = PiModels.SECTION,
+                                        trailingText = "›",
+                                        onClick = { attachMenuSection = PiModels.SECTION },
+                                    )
+                                }
+                                if (settingsProvider != null) {
+                                    val hostSettings = connection.hostSettings()
+                                    val sections = HostChange.sections(hostSettings != null, settingsProvider)
+                                    if (sections.isNotEmpty()) KitDivider()
+                                    sections.forEach { (title, changes) ->
+                                        val current = if (title == "Model") {
+                                            ModelMenu.modelRowLabel(
+                                                hostSettings,
+                                                runtimeDetails,
+                                                reader.pendingModelFamily,
+                                                settingsProviderKey,
+                                            )
+                                        } else {
+                                            changes.firstOrNull { it.active(hostSettings, runtimeDetails.model, runtimeDetails.effort) }?.label
+                                        }
+                                        KitMenuRow(
+                                            label = title,
+                                            trailingText = listOfNotNull(current, "›").joinToString(" "),
+                                            onClick = { attachMenuSection = title },
+                                        )
+                                    }
+                                    ModelMenu.switchFailureLine(reader.modelSwitchFailure)?.let { failure ->
+                                        KitMenuRow(label = failure, enabled = false, onClick = {})
+                                    }
+                                }
                             }
+                        }
+                    }
+                    val sendEnabled = !reader.sending &&
+                        pendingPromptAction == null &&
+                        !sendAfterDictation &&
+                        (prompt.isNotBlank() || imageAttachments.isNotEmpty() || dictationActive)
+                    val stopShown = composerSlot(
+                        working = working,
+                        busy = reader.sending || sendAfterDictation || pendingPromptAction != null || recordingPrompt,
+                        draftEmpty = prompt.isEmpty() && imageAttachments.isEmpty() && !dictationActive,
+                    ) == ComposerSlot.STOP
+                    val composerText = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
+                    val skillSpans = remember(prompt, pillSkills) { TypingProbe.measure("skillSpans") { NativeSkills.spans(prompt, pillSkills) } }
+                    val latestLayout = remember { arrayOfNulls<TextLayoutResult>(1) }
+                    var skillLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+                    val laidOut = if (skillSpans.isEmpty()) null else skillLayout ?: latestLayout[0]
+                    val pillsDrawn = laidOut != null && !laidOut.scrollsInsideComposer()
+                    val kitColors = kit()
+                    val skillText = remember(skillSpans, pillsDrawn, kitColors.text) {
+                        if (skillSpans.isEmpty() || !pillsDrawn) VisualTransformation.None else SkillPillText(skillSpans, kitColors.text)
+                    }
+                    if (TypingProbe.enabled) androidx.compose.runtime.SideEffect { TypingProbe.composed("Composer") }
+                    BasicTextField(
+                        value = promptField.value,
+                        onValueChange = {
+                            if (TypingProbe.enabled && it.text != promptField.value.text) TypingProbe.edited()
+                            if (it.text != promptField.value.text) terminalCommandNotice = null
+                            promptField.value = it
+                        },
+                        modifier = Modifier.weight(1f).heightIn(min = Kit.ControlInnerSize).focusRequester(promptFocusRequester)
+                            .drawWithContent {
+                                drawContent()
+                                if (sendMarkPending && prompt.isEmpty()) {
+                                    SendTiming.mark("box_cleared_frame")
+                                    sendMarkPending = false
+                                }
+                            },
+                        textStyle = composerText,
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        visualTransformation = skillText,
+                        onTextLayout = {
+                            TypingProbe.laidOut("ComposerText")
+                            latestLayout[0] = it
+                            if (skillSpans.isNotEmpty()) {
+                                skillLayout = it
+                            } else if (skillLayout != null) {
+                                skillLayout = null
+                            }
+                        },
+                        minLines = 1,
+                        maxLines = ReaderComposerMaxLines,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(onSend = { submitPrompt() }),
+                        readOnly = false,
+                        decorationBox = { inner ->
+                            Column(Modifier.padding(horizontal = Kit.InnerInset)) {
+                                replyTo?.let { quoted ->
+                                    ReplyQuoteBar(
+                                        message = quoted,
+                                        sunlight = sunlightMode,
+                                        onCancel = { replyTo = null },
+                                        modifier = Modifier.padding(top = Kit.InnerInset),
+                                    )
+                                }
+                                Box(Modifier.fillMaxWidth().heightIn(min = Kit.ControlInnerSize).padding(vertical = Kit.ControlTextInset).skillPills(skillSpans, laidOut, kitColors)) {
+                                    if (prompt.isEmpty()) {
+                                        Text(
+                                            "Message ${session.displayName}",
+                                            style = composerText,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    inner()
+                                }
+                            }
+                        },
+                    )
+                    if (dictationState.status in listOf(DictationStatus.CONNECTING, DictationStatus.FINISHING)) {
+                        CircularProgressIndicator(Modifier.size(Kit.ControlInnerSize), strokeWidth = 2.dp)
+                    } else if (dictationActive) {
+                        DictationPill(
+                            level = dictation.level,
+                            enabled = !reader.sending && !sendAfterDictation && pendingPromptAction == null && !recordingPrompt,
+                            onCancel = cancelDictation,
+                            onStop = { dictation.stop() },
+                        )
+                    } else {
+                        KitInnerButton(onClick = {
+                                if (dictationState.configured) startDictation()
+                                else apiKeyDialogVisible = true
+                            }, enabled = !reader.sending, icon = Icons.Default.Mic, description = "Start dictation", fill = fills.soft, tint = fills.softInk)
+                    }
+                    KitInnerControl(
+                        modifier = Modifier.semantics { contentDescription = if (stopShown) "Stop" else "Send prompt" },
+                        fill = fills.strong,
+                        outlined = false,
+                        enabled = stopShown || sendEnabled,
+                        onClick = {
+                            if (stopShown) {
+                                onSessionInteraction()
+                                if (!connection.interruptHost()) connection.interrupt()
+                            } else {
+                                submitPrompt()
+                            }
+                        },
+                    ) {
+                        if (stopShown) {
+                            Icon(Icons.Default.Stop, null, Modifier.size(Kit.ControlIconSize), tint = fills.strongInk)
+                        } else if (reader.sending || sendAfterDictation) {
+                            CircularProgressIndicator(Modifier.size(Kit.ControlIconSize), strokeWidth = 2.dp, color = fills.strongInk)
+                        } else {
+                            Icon(Icons.AutoMirrored.Filled.Send, null, Modifier.size(Kit.ControlIconSize), tint = fills.strongInk)
                         }
                     }
                 }
