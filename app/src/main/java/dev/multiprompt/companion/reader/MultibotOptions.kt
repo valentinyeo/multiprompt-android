@@ -76,6 +76,22 @@ object MultibotOptions {
         Choice("Full access", "full_access"),
     )
 
+    val composerPermissionChoices: List<Choice<String>> = listOf(
+        Choice("Ask", "ask"),
+        Choice("Auto", "auto"),
+        Choice("Full access", "full_access"),
+    )
+
+    fun summary(agent: String, options: MultibotSessionOptions, harnesses: List<MultibotHarnessChoice> = emptyList()): List<String> {
+        val caps = capabilities(agent)
+        val model = options.model?.let { id -> modelChoices(agent, harnesses).firstOrNull { it.id == id }?.label ?: id }
+        return listOfNotNull(
+            model.takeIf { caps.model },
+            options.effort?.takeIf { caps.effort }?.replaceFirstChar { it.uppercase() },
+            options.permission?.takeIf { caps.permission }?.let { value -> permissionChoices.firstOrNull { it.value == value }?.label ?: value },
+        )
+    }
+
     val defaultHarnesses = listOf(
         MultibotHarnessChoice("claude", null, "Claude"),
         MultibotHarnessChoice("codex", null, "Codex"),

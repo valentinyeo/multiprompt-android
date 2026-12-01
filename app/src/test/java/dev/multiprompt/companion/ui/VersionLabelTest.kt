@@ -36,6 +36,7 @@ import dev.multiprompt.companion.MainViewModel
 import dev.multiprompt.companion.MultipromptApplication
 import dev.multiprompt.companion.SessionBucket
 import dev.multiprompt.companion.model.HostProfile
+import dev.multiprompt.companion.model.SessionWorker
 import dev.multiprompt.companion.model.TmuxSession
 import dev.multiprompt.companion.reader.SessionReaderConnection
 import dev.multiprompt.companion.terminal.TerminalConnection
@@ -238,9 +239,69 @@ class VersionLabelTest {
     }
 
     @Test
-    fun readerStyleVersionSitsBesideSessionActionsAndOpensReleaseNotes() {
+    fun readerChatBarShowsBackTitleAndMenuWithoutAVersionLabel() {
         compose.setContent {
             MultipromptTheme(sunlight = sunlight.value, readerStyle = true) {
+                Surface(Modifier.fillMaxSize()) {
+                    ReaderTopBar(
+                        session = session,
+                        modelLabel = "Claude Opus · high",
+                        statusLabel = null,
+                        onModelCommand = {},
+                        onOpenTerminal = {},
+                        onReleaseNotes = { clicks++ },
+                        onMenuClick = {},
+                        menuContent = {},
+                    )
+                }
+            }
+        }
+        listOf(false, true).forEach { light ->
+            compose.runOnIdle { sunlight.value = light }
+            compose.onNodeWithTag("app-version").assertDoesNotExist()
+            compose.onNodeWithText(session.displayName).assertIsDisplayed()
+            compose.onNodeWithTag("reader-title-pill", useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithContentDescription("Back").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Session actions").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Session icon ${session.name}", useUnmergedTree = true).assertIsDisplayed()
+            screenshot(if (light) "reader-bar-sunlight" else "reader-bar")
+            compose.runOnIdle { assertEquals(0, clicks) }
+        }
+    }
+
+    @Test
+    fun readerChatBarShowsWorkersInsideTheTitlePill() {
+        var opened = 0
+        compose.setContent {
+            MultipromptTheme(sunlight = sunlight.value, readerStyle = true) {
+                Surface(Modifier.fillMaxSize()) {
+                    ReaderTopBar(
+                        session = session.copy(multibotSubworkers = listOf(
+                            SessionWorker(42, "Verifier", "MBRU-243"),
+                            SessionWorker(43, "Builder"),
+                        )),
+                        modelLabel = "Claude Opus · high",
+                        onModelCommand = {},
+                        onOpenTerminal = {},
+                        onReleaseNotes = {},
+                        onMenuClick = {},
+                        menuContent = {},
+                        onWorkers = { opened++ },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Workers (2)").assertDoesNotExist()
+        compose.onNodeWithTag("reader-workers-count", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("2", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("reader-title-pill", useUnmergedTree = true).performClick()
+        compose.runOnIdle { assertEquals(1, opened) }
+    }
+
+    @Test
+    fun readerStyleVersionSitsBesideSessionActionsAndOpensReleaseNotes() {
+        compose.setContent {
+            MultipromptTheme(sunlight = sunlight.value, readerStyle = false) {
                 Surface(Modifier.fillMaxSize()) {
                     ReaderTopBar(
                         session = session,

@@ -1,0 +1,154 @@
+package dev.multiprompt.companion.ui
+
+import android.app.Application
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import dev.multiprompt.companion.model.SessionWorker
+import dev.multiprompt.companion.model.TmuxSession
+import dev.multiprompt.companion.reader.MultibotOptions
+import dev.multiprompt.companion.reader.MultibotQueuedPrompt
+import dev.multiprompt.companion.reader.MultibotSessionOptions
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class, qualifiers = "w390dp-h844dp-mdpi")
+class ChatOptionsTrayTest {
+    @get:Rule val compose = createComposeRule()
+
+    private fun render(content: @Composable () -> Unit) {
+        compose.setContent { MultipromptTheme(sunlight = false) { Surface { content() } } }
+    }
+
+    @Test fun optionsSheetShowsModelEffortAndPermissionPills() {
+        var selected = MultibotSessionOptions()
+        render {
+            MultibotOptionsSheet(
+                agent = "claude",
+                options = selected,
+                harnesses = emptyList(),
+                workers = 0,
+                onSelect = { selected = it },
+                onAttach = {},
+                onSwitchAi = {},
+                onWorkers = {},
+                onDismiss = {},
+            )
+        }
+        listOf("Opus", "Sonnet", "Fable").forEach { compose.onNodeWithText(it).assertIsDisplayed() }
+        listOf("Low", "Medium", "High", "Max").forEach { compose.onNodeWithText(it).assertIsDisplayed() }
+        listOf("Ask", "Auto", "Full access").forEach { compose.onNodeWithText(it).assertIsDisplayed() }
+        compose.onNodeWithTag("options-model-pills", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("options-effort-pills", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("options-permission-pills", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test fun optionsSheetKeepsAttachSwitchAiAndWorkersReachable() {
+        var attached = 0
+        var switched = 0
+        var workers = 0
+        render {
+            MultibotOptionsSheet(
+                agent = "claude",
+                options = MultibotSessionOptions(),
+                harnesses = emptyList(),
+                workers = 3,
+                onSelect = {},
+                onAttach = { attached++ },
+                onSwitchAi = { switched++ },
+                onWorkers = { workers++ },
+                onDismiss = {},
+            )
+        }
+        compose.onNodeWithTag("options-quick-actions", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Attach file").performClick()
+        compose.onNodeWithText("Switch AI").performClick()
+        compose.onNodeWithText("Workers (3)").performClick()
+        compose.runOnIdle {
+            assertEquals(1, attached)
+            assertEquals(1, switched)
+            assertEquals(1, workers)
+        }
+    }
+
+    @Test fun optionsSummaryNamesOnlyTheOptionsThatDifferFromDefault() {
+        assertEquals(emptyList<String>(), MultibotOptions.summary("claude", MultibotSessionOptions()))
+        assertEquals(listOf("Opus", "Max", "Full access"), MultibotOptions.summary("claude", MultibotSessionOptions("opus", "max", "full_access")))
+        assertEquals(emptyList<String>(), MultibotOptions.summary("shell", MultibotSessionOptions("opus", "max", "full_access")))
+    }
+
+    @Test fun summaryPillRendersOnlyNonDefaultOptions() {
+        render {
+            MultibotOptionsSummary(agent = "claude", options = MultibotSessionOptions(model = "sonnet", effort = "high"), harnesses = emptyList())
+        }
+        compose.onNodeWithTag("options-summary", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Sonnet").assertIsDisplayed()
+        compose.onNodeWithText("High").assertIsDisplayed()
+    }
+
+    @Test fun emptyOptionsRenderNoSummary() {
+        render { MultibotOptionsSummary(agent = "claude", options = MultibotSessionOptions(), harnesses = emptyList()) }
+        compose.onNodeWithTag("options-summary", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test fun queuedTrayShowsCountPreviewAndThreeActions() {
+        var sent: MultibotQueuedPrompt? = null
+        var edited: MultibotQueuedPrompt? = null
+        var deleted: MultibotQueuedPrompt? = null
+        val first = MultibotQueuedPrompt("q1", "Please rerun the flaky test")
+        val second = MultibotQueuedPrompt("q2", "And then ship it")
+        render {
+            QueuedPromptTray(
+                prompts = listOf(first, second),
+                onSendNow = { sent = it },
+                onEdit = { edited = it },
+                onDelete = { deleted = it },
+            )
+        }
+        compose.onNodeWithText("Queued · 2").assertIsDisplayed()
+        compose.onNodeWithText("Please rerun the flaky test").assertIsDisplayed()
+        assertEquals(2, compose.onAllNodesWithText("Queued").fetchSemanticsNodes().size)
+        compose.onNodeWithContentDescription("Send now").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Edit queued message").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Delete queued message").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Send now").performClick()
+        compose.onNodeWithContentDescription("Edit queued message").performClick()
+        compose.onNodeWithContentDescription("Delete queued message").performClick()
+        compose.runOnIdle {
+            assertEquals(first, sent)
+            assertEquals(first, edited)
+            assertEquals(first, deleted)
+        }
+    }
+
+    @Test fun queuedTrayStaysEmptyWithoutQueuedMessages() {
+        render { QueuedPromptTray(prompts = emptyList(), onSendNow = {}, onEdit = {}, onDelete = {}) }
+        compose.onNodeWithTag("queued-tray", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test fun sessionTitlePillCarriesSessionIconAndWorkerCount() {
+        val session = TmuxSession("host", "verify-session", 1, 0, 0, accountName = "Verify",
+            multibotSessionId = "mb-1", multibotAgent = "claude",
+            multibotSubworkers = listOf(SessionWorker(1, "One"), SessionWorker(2, "Two")))
+        render {
+            ReaderTopBar(session = session, modelLabel = null, onModelCommand = {}, onOpenTerminal = {},
+                onReleaseNotes = {}, onMenuClick = {}, menuContent = {}, onWorkers = {})
+        }
+        compose.onNodeWithTag("reader-title-pill", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Session icon verify-session", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("reader-workers-count", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Workers (2)").assertDoesNotExist()
+        compose.onNodeWithTag("app-version").assertDoesNotExist()
+    }
+}

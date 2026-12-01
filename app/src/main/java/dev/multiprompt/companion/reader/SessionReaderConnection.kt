@@ -71,6 +71,7 @@ data class ReaderState(
     val pendingModelFamily: String? = null,
     val modelSwitchFailure: String? = null,
     val multibotOptions: MultibotSessionOptions = MultibotSessionOptions(),
+    val queued: List<MultibotQueuedPrompt> = emptyList(),
 )
 
 internal fun transcriptAfterUpdate(
@@ -514,11 +515,43 @@ class SessionReaderConnection(
     }
 
     fun cancelQueued(messageId: String, held: List<QueuedMessages.SentPrompt> = emptyList()): Boolean {
+        queuedPrompt(messageId)?.let { return forceCancelQueued(it) }
         if (multibot) return cancelMultibotQueued(messageId)
         if (rejectMutation()) return false
         val record = (_state.value.sentRecord + held).firstOrNull { it.messageId == messageId } ?: return false
         return requests.trySend(Request.Cancel(record)).isSuccess
     }
+
+    fun forceCancelQueued(prompt: MultibotQueuedPrompt): Boolean = if (multibot) cancelMultibotQueued(prompt.queueId) else false
+
+    fun forceSendQueued(prompt: MultibotQueuedPrompt): Boolean {
+        if (!multibot || prompt.text.isBlank()) return false
+        val connection = multibotConnection ?: return false
+        val session = multibotSession ?: return false
+        multibotHistory?.clearQueued(prompt.queueId)
+        _state.update { it.copy(sending = true, actionError = null) }
+        scope.launch {
+            try {
+                val options = _state.value.multibotOptions.takeUnless { it.isEmpty }
+                connection.steerSession(session, prompt.text, options)
+                _state.update { it.copy(completedActions = it.completedActions + 1) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (rejected: MultibotProtocol.DaemonError) {
+                _state.update { it.copy(failedActions = it.failedActions + 1, actionError = rejected.message) }
+            } catch (failure: Exception) {
+                _state.update { it.copy(failedActions = it.failedActions + 1, actionError = failure.message ?: MultibotProtocol.UNKNOWN_DELIVERY) }
+            } finally {
+                _state.update { it.copy(sending = false) }
+            }
+        }
+        return true
+    }
+
+    private fun queuedPrompt(queueId: String): MultibotQueuedPrompt? =
+        if (multibot) _state.value.queued.firstOrNull { it.queueId == queueId } else null
+
+    fun cancelQueuedPrompt(prompt: MultibotQueuedPrompt): Boolean = forceCancelQueued(prompt)
 
     private fun cancelMultibotQueued(queueId: String): Boolean {
         val connection = multibotConnection ?: return false
@@ -610,6 +643,11 @@ class SessionReaderConnection(
     fun setMultibotOptions(options: MultibotSessionOptions) {
         if (!multibotWritable) return
         _state.update { it.copy(multibotOptions = options) }
+    }
+
+    fun publishQueued(prompts: List<MultibotQueuedPrompt>) {
+        if (!multibot) return
+        _state.update { if (it.queued == prompts) it else it.copy(queued = prompts) }
     }
 
     fun carryMultibotOptions(targetAgent: String) {

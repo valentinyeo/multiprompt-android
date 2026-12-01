@@ -1397,7 +1397,7 @@
     },
     "multibot-reader.md": {
       "name": "Read Multibot daemon chats",
-      "description": "Pinned SSH daemon listing, Antigravity and Claude history, live append, older pages, background leases, daemon send, queue cancel, interrupt truth, archive rejection and new-chat spawn. Expand tool output, diffs and todos, rename a chat, read its server-archived history and restore it to Inbox.",
+      "description": "Pinned SSH daemon listing, the chat bar with its title pill and worker count, Antigravity and Claude history, live append, older pages, background leases, daemon send, queue cancel, interrupt truth, archive rejection and new-chat spawn. Expand tool output, diffs and todos, rename a chat, read its server-archived history and restore it to Inbox.",
       "runner": {
         "kind": "debug",
         "workflow": "verify.yml",
@@ -1414,7 +1414,8 @@
         ]
       },
       "outcomes": [
-        "reader.multibot"
+        "reader.multibot",
+        "reader.chat-bar"
       ],
       "evidence": {
         "multibot-host-proof.json": 4000,
@@ -1429,6 +1430,25 @@
     }
   },
   "outcomes": {
+    "reader.chat-bar": {
+      "description": "The chat top bar holds a circular Back button, a centred title pill with the 16dp session icon, the session name and a bare robot icon with the active worker count when workers exist, and a circular Session actions button. It carries no version label and no boxed worker button. Tapping the title pill while workers exist opens Active workers.",
+      "journey": "multibot-reader.md",
+      "sideEffect": false,
+      "match": [
+        "reader-title-pill",
+        "reader-workers-count"
+      ],
+      "citations": {
+        "action": {
+          "file": "driver-transcript.txt",
+          "quote": "reader title pill"
+        },
+        "result": {
+          "file": "multibot-result.txt",
+          "quote": "MULTIBOT_READER_PROVEN"
+        }
+      }
+    },
     "app-name.journey": {
       "description": "published signed Android in-app update proof.",
       "journey": "app-name.md",

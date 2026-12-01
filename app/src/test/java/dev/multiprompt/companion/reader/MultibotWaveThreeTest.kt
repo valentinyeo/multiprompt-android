@@ -80,6 +80,21 @@ class MultibotWaveThreeTest {
         assertEquals(listOf("Default", "Ask", "Auto", "Full access"), MultibotOptions.permissionChoices.map { it.label })
         assertEquals(listOf(null, "ask", "auto", "full_access"), MultibotOptions.permissionChoices.map { it.value })
         assertEquals(listOf("low", "medium", "high", "max"), MultibotOptions.effortChoices.map { it.value })
+        assertEquals(listOf("Ask", "Auto", "Full access"), MultibotOptions.composerPermissionChoices.map { it.label })
+        assertEquals(listOf("ask", "auto", "full_access"), MultibotOptions.composerPermissionChoices.map { it.value })
+    }
+
+    @Test fun composerSummaryNamesOnlyPickedOptionsForCapableAgents(): Unit {
+        assertEquals(emptyList<String>(), MultibotOptions.summary("claude", MultibotSessionOptions()))
+        assertEquals(listOf("Opus"), MultibotOptions.summary("claude", MultibotSessionOptions(model = "opus")))
+        assertEquals(listOf("Max"), MultibotOptions.summary("claude", MultibotSessionOptions(effort = "max")))
+        assertEquals(
+            listOf("Sonnet", "High", "Ask"),
+            MultibotOptions.summary("claude", MultibotSessionOptions("sonnet", "high", "ask")),
+        )
+        assertEquals(emptyList<String>(), MultibotOptions.summary("cursor", MultibotSessionOptions("opus", "max")))
+        assertEquals(listOf("Full access"), MultibotOptions.summary("cursor", MultibotSessionOptions(permission = "full_access")))
+        assertEquals(emptyList<String>(), MultibotOptions.summary("shell", MultibotSessionOptions("opus", "max", "full_access")))
     }
 
     @Test fun modelChoicesMatchTheDesktopComposerAndDiscoverPiModels(): Unit {

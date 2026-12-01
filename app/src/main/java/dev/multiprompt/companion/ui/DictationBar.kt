@@ -5,19 +5,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,65 +27,49 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.multiprompt.companion.dictation.AudioLevel
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 
-private const val LevelDots = 14
+private const val LevelBars = 9
 
 @Composable
-internal fun DictationBar(
+internal fun DictationPill(
     level: StateFlow<Float>,
-    sending: Boolean,
+    enabled: Boolean,
     onCancel: () -> Unit,
     onStop: () -> Unit,
-    onSend: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val dark = Color(0xFF2B2B2B)
-    val onDark = Color.White
     Row(
-        Modifier.fillMaxWidth().minimumInteractiveComponentSize(),
+        modifier.height(Kit.ControlInnerSize).kitSurface(Kit.PillShape, Kit.SurfaceRaised)
+            .padding(start = 4.dp, end = 8.dp)
+            .testTag("dictation-pill"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(ReaderControlSpacing),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        KitRoundButton(
-            onClick = onCancel,
-            icon = Icons.Default.Close,
-            description = "Cancel dictation",
-            modifier = Modifier.testTag("dictation-cancel"),
-            enabled = !sending,
-        )
         Box(
-            Modifier.weight(1f).height(ReaderControlSize).clip(ReaderComposerShape).background(dark)
-                .clickable(enabled = !sending, onClick = onStop)
+            Modifier.size(28.dp).clip(CircleShape).background(Kit.Text)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onStop)
                 .semantics { contentDescription = "Stop dictation" }
                 .testTag("dictation-stop"),
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Default.Stop, null, Modifier.size(24.dp), tint = onDark) }
-        Row(
-            Modifier.weight(1.4f).height(ReaderControlSize).clip(ReaderComposerShape).background(dark)
-                .padding(horizontal = 12.dp).testTag("dictation-meter"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            DictationClock(onDark)
-            LevelDotsRow(level, onDark)
-        }
+        ) { Icon(Icons.Default.Stop, null, Modifier.size(14.dp), tint = Kit.Page) }
+        LevelMark(level, Kit.Text)
+        DictationClock(Kit.TextSecondary)
         Box(
-            Modifier.size(ReaderControlSize).clip(CircleShape).background(Color(0xFFF2F2F2))
-                .clickable(enabled = !sending, onClick = onSend)
-                .semantics { contentDescription = "Send prompt" }
-                .testTag("dictation-send"),
+            Modifier.size(24.dp).clip(CircleShape).background(Kit.Outline)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onCancel)
+                .semantics { contentDescription = "Cancel dictation" }
+                .testTag("dictation-cancel"),
             contentAlignment = Alignment.Center,
-        ) {
-            if (sending) CircularProgressIndicator(Modifier.size(ReaderBadgeSize), strokeWidth = 2.dp, color = Color.Black)
-            else Icon(Icons.Default.ArrowUpward, null, Modifier.size(ReaderBadgeSize), tint = Color.Black)
-        }
+        ) { Icon(Icons.Default.Close, null, Modifier.size(14.dp), tint = Kit.TextSecondary) }
     }
 }
 
@@ -105,26 +86,35 @@ private fun DictationClock(color: Color) {
     Text(
         AudioLevel.timer(elapsed),
         color = color,
-        fontSize = 18.sp,
+        fontSize = 12.sp,
         fontWeight = FontWeight.Medium,
+        maxLines = 1,
         modifier = Modifier.testTag("dictation-timer"),
     )
 }
 
 @Composable
-private fun LevelDotsRow(level: StateFlow<Float>, color: Color) {
+private fun LevelMark(level: StateFlow<Float>, color: Color) {
     val history = remember { mutableStateListOf<Float>() }
     LaunchedEffect(level) {
         while (true) {
             history.add(level.value)
-            while (history.size > LevelDots) history.removeAt(0)
+            while (history.size > LevelBars) history.removeAt(0)
             delay(80)
         }
     }
-    val lit = AudioLevel.litDots(history, LevelDots)
-    Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+    val lit = AudioLevel.litDots(history, LevelBars)
+    Row(
+        Modifier.width(32.dp).testTag("dictation-meter"),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         lit.forEach { on ->
-            Box(Modifier.size(if (on) 4.dp else 2.dp).background(if (on) color else color.copy(alpha = 0.45f), CircleShape))
+            Box(
+                Modifier
+                    .size(width = 2.dp, height = if (on) 14.dp else 4.dp)
+                    .background(if (on) color else color.copy(alpha = 0.4f), CircleShape),
+            )
         }
     }
 }

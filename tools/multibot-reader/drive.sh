@@ -124,6 +124,21 @@ tap_desc Back
 wait_for_text Inbox
 tap_text 'Android claude'
 wait_for_text NEWEST_ANDROID_215_claude
+dump_ui
+python3 "$scripts/ui.py" "$EVIDENCE/current.xml" desc 'Session actions' > /dev/null
+python3 - "$EVIDENCE/current.xml" "$package" <<'CHATBAR'
+import sys
+import xml.etree.ElementTree as ET
+nodes = list(ET.parse(sys.argv[1]).getroot().iter('node'))
+package = sys.argv[2]
+texts = [node.get('text') or '' for node in nodes if node.get('package') == package]
+descriptions = [node.get('content-desc') or '' for node in nodes if node.get('package') == package]
+assert texts.count('Android claude') == 1, texts.count('Android claude')
+assert 'Session actions' in descriptions, descriptions
+assert not any(description.startswith('Version ') for description in descriptions), descriptions
+assert 'Workers (0)' not in texts and not any(text.startswith('Workers (') for text in texts), texts
+print('reader title pill')
+CHATBAR
 fill 'Message Android claude' '/'
 wait_for_text 'android-wave'
 tap_text '/android-wave'
@@ -136,9 +151,9 @@ tap_desc 'Send prompt'
 wait_for_text 'open the terminal to run it'
 shot multibot-terminal-command
 clear_field 'Message Android claude'
-tap_desc 'Session actions'
-tap_text 'Model & options'
-wait_for_text 'Model & options'
+tap_desc 'Chat options'
+wait_for_text 'Options'
+wait_for_text 'High'
 tap_text 'High'
 if ! select_node text Ask >/dev/null 2>&1; then
     adb shell input swipe 540 1400 540 400 300

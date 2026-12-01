@@ -150,7 +150,7 @@ class ReaderChromeTest {
         compose.onNodeWithText("Current: $modelLabel · waiting for input").assertDoesNotExist()
     }
 
-    @Test fun dictatingKeepsTheMessageBoxHeight() {
+    @Test fun dictatingKeepsTheMessageVisibleInsideTheComposer() {
         render()
         compose.onNodeWithContentDescription("Start dictation").assertIsDisplayed()
         compose.onNodeWithTag("dictation-stop").assertDoesNotExist()
@@ -162,24 +162,21 @@ class ReaderChromeTest {
             dictationState.value = DictationState(status = DictationStatus.LISTENING, configured = true, sessionKey = "${f.host.id}::${f.session.name}")
             dictationLevel.value = 0.7f
         }
-        compose.onNodeWithText("Message ${f.session.displayName}").assertDoesNotExist()
+        compose.onNodeWithText("Message ${f.session.displayName}").assertIsDisplayed()
         compose.onNodeWithContentDescription("Start dictation").assertDoesNotExist()
+        compose.onNodeWithTag("dictation-pill").assertIsDisplayed()
         compose.onNodeWithTag("dictation-stop").assertIsDisplayed()
-        compose.onNodeWithTag("dictation-send").assertIsDisplayed()
         compose.onNodeWithTag("dictation-timer").assertIsDisplayed()
         compose.onNodeWithText(f.session.displayName, useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Messaging", substring = true).assertDoesNotExist()
         val stop = compose.onNodeWithTag("dictation-stop").getUnclippedBoundsInRoot()
         val meter = compose.onNodeWithTag("dictation-meter").getUnclippedBoundsInRoot()
-        val send = compose.onNodeWithTag("dictation-send").getUnclippedBoundsInRoot()
-        assertTrue("stop, meter, send read left to right on one row: $stop $meter $send",
-            stop.right <= meter.left && meter.right <= send.left && stop.top == meter.top && meter.top == send.top)
+        val timer = compose.onNodeWithTag("dictation-timer").getUnclippedBoundsInRoot()
+        assertTrue("stop, meter, timer read left to right on one row: $stop $meter $timer",
+            stop.right <= meter.left && meter.right <= timer.left && stop.top < meter.bottom && meter.top < timer.bottom)
         screenshot("dictation-during")
-        listOf(stop, meter, send).forEach { control ->
-            assertEquals("dictation control matches message box height", before.bottom - before.top, control.bottom - control.top)
-            assertEquals("bottom bar must not jump", before.top, control.top)
-            assertEquals("bottom bar stays anchored", before.bottom, control.bottom)
-        }
+        val during = compose.onNodeWithTag("composer-pill").getUnclippedBoundsInRoot()
+        assertEquals("dictation never hides the composer", before, during)
         compose.onNodeWithTag("dictation-stop").performClick()
         compose.runOnIdle {
             assertTrue("stop button stops dictation", f.app.deepgramDictation.state.value.status == DictationStatus.IDLE)
@@ -189,9 +186,9 @@ class ReaderChromeTest {
         val after = compose.onNodeWithTag("composer-pill").getUnclippedBoundsInRoot()
         assertEquals("message box returns at the same bounds", before, after)
         screenshot("dictation-after")
-        println("DICTATION_GEOMETRY before=$before during=$stop meter=$meter send=$send after=$after")
+        println("DICTATION_GEOMETRY before=$before during=$during stop=$stop meter=$meter timer=$timer after=$after")
         compose.runOnIdle { dictationState.value = DictationState(status = DictationStatus.LISTENING, configured = true, sessionKey = "${f.host.id}::${f.session.name}") }
-        compose.onNodeWithTag("dictation-send").performClick()
+        compose.onNodeWithContentDescription("Send prompt").performClick()
         compose.runOnIdle {
             assertTrue("send button stops dictation", f.app.deepgramDictation.state.value.status == DictationStatus.IDLE)
         }

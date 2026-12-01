@@ -29,6 +29,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.OpenInFull
@@ -89,6 +90,8 @@ internal object Kit {
         @Composable get() = kit().textMuted
     val AccentUnread: Color
         @Composable get() = kit().accentUnread
+    val AccentQueued: Color
+        @Composable get() = kit().accentQueued
     val Danger: Color
         @Composable get() = kit().danger
 
@@ -107,6 +110,8 @@ internal object Kit {
     val ComposerShape = RoundedCornerShape(ControlHeight / 2)
     val ControlInnerSize = 36.dp
     val ControlIconSize = 20.dp
+    val MiniControlSize = 32.dp
+    val MiniIconSize = 16.dp
     val InnerInset = (ControlHeight - ControlInnerSize) / 2
     val ControlTextInset = 5.dp
 
@@ -125,6 +130,66 @@ internal fun Modifier.kitSurface(
     val colors = kit()
     val paint = fill ?: colors.surface
     return background(paint, shape).border(Kit.OutlineWidth, colors.outline, shape).clip(shape)
+}
+
+@Composable
+internal fun KitMiniButton(
+    onClick: () -> Unit,
+    icon: ImageVector,
+    description: String,
+    modifier: Modifier = Modifier,
+    tint: Color? = null,
+    enabled: Boolean = true,
+) {
+    val colors = kit()
+    Box(
+        modifier
+            .size(Kit.MiniControlSize)
+            .alpha(if (enabled) 1f else 0.45f)
+            .kitSurface(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, description, Modifier.size(Kit.MiniIconSize), tint = tint ?: colors.text)
+    }
+}
+
+@Composable
+internal fun KitRowPills(
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Row(
+        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+@Composable
+internal fun KitOptionPill(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier
+            .height(Kit.MiniControlSize)
+            .kitSurface(Kit.PillShape, if (selected) Kit.SurfaceRaised else Kit.Surface)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            style = Kit.Hint.copy(fontWeight = FontWeight.Medium),
+            color = if (selected) Kit.Text else Kit.TextMuted,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
 }
 
 @Composable
@@ -363,6 +428,32 @@ internal fun KitListRow(
 @Composable
 internal fun KitListGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(modifier.fillMaxWidth().kitSurface(Kit.CardShape), content = content)
+}
+
+@Composable
+internal fun KitQueuedTray(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier.fillMaxWidth().kitSurface(Kit.CardShape, Kit.Surface)
+            .heightIn(max = 168.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        content = content,
+    )
+}
+
+@Composable
+internal fun KitQueuedTag(text: String = "Queued") {
+    Text(
+        text,
+        style = Kit.Label.copy(letterSpacing = 0.5.sp),
+        color = Kit.AccentQueued,
+        maxLines = 1,
+        softWrap = false,
+    )
 }
 
 @Composable

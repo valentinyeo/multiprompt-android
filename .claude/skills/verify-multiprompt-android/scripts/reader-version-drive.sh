@@ -13,6 +13,8 @@ description = f"Version {version}, open release notes"
 xml = sorted(root.glob("[0-9][0-9]-reader-version.xml"))[-1]
 nodes = list(ET.parse(xml).getroot().iter("node"))
 assert any(node.get("text") == version and node.get("content-desc") == description for node in nodes), description
+bar = [node for node in nodes if node.get("text") == version and node.get("content-desc") == description]
+assert len(bar) == 1, "the chat bar must carry exactly one version label"
 (root / "reader-version.json").write_text(json.dumps({"contentDescription": description, "text": version, "xml": xml.name}) + "\n")
 PY
 printf 'reader version label tap\n'

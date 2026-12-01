@@ -54,6 +54,7 @@ internal val ReaderForeground = Color(0xFFF2F2F2)
 internal val ReaderTextSecondary = Color(0xFFB4B4B4)
 internal val ReaderHint = Color(0xFF828282)
 internal val ReaderChoiceBlue = Color(0xFF60A5FA)
+internal val ReaderQueuedAmber = Color(0xFFE9B36A)
 internal val ReaderChoiceBackground = Color(0xFF156FD1)
 internal val ReaderBadgeForeground = Color(0xFFFFFFFF)
 internal val ReaderBadgeShape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)
@@ -273,6 +274,7 @@ internal data class KitPalette(
     val textSecondary: Color,
     val textMuted: Color,
     val accentUnread: Color,
+    val accentQueued: Color,
     val danger: Color,
 )
 
@@ -288,6 +290,7 @@ internal fun kitPalette(sunlight: Boolean) = if (sunlight) {
         textSecondary = ChatHintLight,
         textMuted = ChatHintLight,
         accentUnread = ReaderChoiceBlue,
+        accentQueued = Color(0xFF9A6414),
         danger = Color(0xFFA2191F),
     )
 } else {
@@ -302,6 +305,7 @@ internal fun kitPalette(sunlight: Boolean) = if (sunlight) {
         textSecondary = ReaderTextSecondary,
         textMuted = ReaderHint,
         accentUnread = ReaderChoiceBlue,
+        accentQueued = ReaderQueuedAmber,
         danger = ReaderDanger,
     )
 }

@@ -146,6 +146,8 @@ internal fun ChatHistoryView(
     val context = LocalContext.current
     val toast: (String) -> Unit = { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show() }
     val hostClosed by history.hostClosed.collectAsState()
+    val queuedPrompts = state.history.multibotQueued
+    SideEffect { connection.publishQueued(queuedPrompts) }
     val hostError by history.hostError.collectAsState()
     val hostRequest = state.replica?.host?.request
     val hostCards = hostRequest?.takeIf { it.id !in hostClosed }?.cards()?.filter { "${it.callId}#${it.index}" !in hostClosed }.orEmpty()
