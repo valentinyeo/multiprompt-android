@@ -82,7 +82,7 @@ class Material3LookTest(private val screen: M3Screen, private val sunlight: Bool
             val row = compose.onNodeWithText("claude-reader").fetchSemanticsNode()
             assertTrue("tab=${tab.boundsInRoot} row=${row.boundsInRoot}", tab.boundsInRoot.bottom <= row.boundsInRoot.top)
             val title = compose.onNodeWithText("claude-reader", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-            assertEquals("avatar and preview row=${row.boundsInRoot}", 68f, row.boundsInRoot.height, 0.01f)
+            assertTrue("compact avatar and preview row=${row.boundsInRoot}", row.boundsInRoot.height in 48f..62f)
             val dotNode = compose.onNodeWithContentDescription("1 unread messages", useUnmergedTree = true).fetchSemanticsNode()
             val dot = dotNode.boundsInRoot
             val time = compose.onAllNodesWithTag("Session activity", useUnmergedTree = true).fetchSemanticsNodes()

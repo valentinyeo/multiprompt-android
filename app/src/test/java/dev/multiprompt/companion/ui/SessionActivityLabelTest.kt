@@ -16,4 +16,23 @@ class SessionActivityLabelTest {
         assertEquals("2d", sessionActivityLabel(now - 48 * 3600, now, zone))
         assertEquals("Yesterday", sessionActivityLabel(now - 2 * 3600, now, ZoneId.of("Australia/Sydney")))
     }
+
+    @Test fun missingOrPre2000TimestampsShowNoAge() {
+        val now = Instant.parse("2026-12-01T12:00:00Z").epochSecond
+        val zone = ZoneId.of("UTC")
+        assertEquals("", sessionActivityLabel(0L, now, zone))
+        assertEquals("", sessionActivityLabel(-1L, now, zone))
+        assertEquals("", sessionActivityLabel(-86_400L * 365, now, zone))
+        assertEquals("", sessionActivityLabel(946_684_799L, now, zone))
+        assertEquals("", sessionActivityLabel(20L, now, zone))
+    }
+
+    @Test fun firstValidTimestampStillFormats() {
+        val now = Instant.parse("2026-12-01T12:00:00Z").epochSecond
+        val zone = ZoneId.of("UTC")
+        assertEquals("9831d", sessionActivityLabel(946_684_800L, now, zone))
+        assertEquals("4m", sessionActivityLabel(now - 4 * 60, now, zone))
+        assertEquals("Now", sessionActivityLabel(now, now, zone))
+        assertEquals("Yesterday", sessionActivityLabel(now - 86_400, now, zone))
+    }
 }

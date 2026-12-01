@@ -197,7 +197,7 @@ class SessionRowsTest {
             val next = compose.onNodeWithText(sessions[firstIndex + 1].name, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             val density = compose.activity.resources.displayMetrics.density
             val pitch = (next.top - title.top) / density
-            if (pitch > 69f || pitch < 68f) problems += "$label row pitch=$pitch"
+            if (pitch > 62f || pitch < 48f) problems += "$label row pitch=$pitch"
             val previews = compose.onAllNodesWithTag("Session preview", useUnmergedTree = true).fetchSemanticsNodes()
             if (previews.isEmpty()) problems += "$label is missing message previews"
             val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()

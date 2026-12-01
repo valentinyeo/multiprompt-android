@@ -3,7 +3,10 @@ package dev.multiprompt.companion.ui
 import java.time.Instant
 import java.time.ZoneId
 
+internal const val EARLIEST_ACTIVITY_EPOCH_SECONDS = 946_684_800L
+
 internal fun sessionActivityLabel(activitySeconds: Long, nowSeconds: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+    if (activitySeconds < EARLIEST_ACTIVITY_EPOCH_SECONDS) return ""
     val elapsed = (nowSeconds - activitySeconds).coerceAtLeast(0)
     val today = Instant.ofEpochSecond(nowSeconds).atZone(zone).toLocalDate()
     val day = Instant.ofEpochSecond(activitySeconds).atZone(zone).toLocalDate()

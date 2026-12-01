@@ -2833,7 +2833,7 @@ private fun SessionCard(
                         onLongClick = { menuExpanded = true },
                     )
                     .semantics { contentDescription = "Session row ${session.name}" }
-                    .heightIn(min = 68.dp)
+                    .heightIn(min = 48.dp)
                     .padding(horizontal = 10.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -2851,9 +2851,9 @@ private fun SessionCard(
                             session.displayName,
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.bodyLarge,
-                            fontSize = 16.sp,
+                            fontSize = 15.sp,
                             lineHeight = 20.sp,
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = FontWeight.SemiBold,
                             color = Kit.Text,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -2892,17 +2892,25 @@ private fun SessionCard(
                                     .testTag("Session unread badge"),
                             )
                         }
-                        Text(
-                            sessionActivityLabel(session.lastActivityEpochSeconds, System.currentTimeMillis() / 1000),
-                            modifier = Modifier.testTag("Session activity"),
-                            color = Kit.TextMuted,
-                            fontSize = 13.sp,
-                            lineHeight = 16.sp,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
+                        val activityLabel = sessionActivityLabel(session.lastActivityEpochSeconds, System.currentTimeMillis() / 1000)
+                        if (activityLabel.isNotEmpty()) {
+                            Text(
+                                activityLabel,
+                                modifier = Modifier.testTag("Session activity"),
+                                color = Kit.TextMuted,
+                                fontSize = 13.sp,
+                                lineHeight = 16.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val previewLine = SessionPreview.line(
+                        session.preview,
+                        agent = session.agent,
+                        replyWaiting = session.replyWaiting,
+                    )
+                    if (hasDraft || previewLine.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (hasDraft) {
                             Text(
                                 "Draft",
@@ -2913,14 +2921,10 @@ private fun SessionCard(
                             )
                         }
                         Text(
-                            SessionPreview.line(
-                                session.preview,
-                                agent = session.agent,
-                                replyWaiting = session.replyWaiting,
-                            ),
+                            previewLine,
                             modifier = Modifier.weight(1f).testTag("Session preview"),
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
                             color = if (unread) Kit.TextSecondary else Kit.TextMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
