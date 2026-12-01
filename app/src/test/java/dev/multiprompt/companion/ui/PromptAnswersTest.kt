@@ -4,10 +4,12 @@ import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import dev.multiprompt.companion.reader.ChatHistoryMessage
 import dev.multiprompt.companion.reader.MultibotMessage
 import dev.multiprompt.companion.reader.MultibotMessageBlock
 import dev.multiprompt.companion.reader.MultibotPromptOption
@@ -49,7 +51,7 @@ class PromptAnswersTest {
         options = arrayOf("Create" to "Keep work separate", "Keep" to "Current setup"),
     )
 
-    private fun render(promptBlock: MultibotMessageBlock.QuestionPrompt, onSelect: (String) -> Unit) {
+    private fun render(promptBlock: MultibotMessageBlock.QuestionPrompt, onSelect: PromptOptionSender) {
         compose.setContent {
             MaterialTheme {
                 MultibotMessageBlocks(
@@ -100,19 +102,74 @@ class PromptAnswersTest {
         assertNull(PromptAnswers.prompt(block(choiceQuestion.copy(options = listOf(MultibotPromptOption(" ", ""))))))
     }
 
-    @Test fun secondTapOnTheSameChoiceCannotSendTwice() {
+    @Test fun secondTapOnTheSameQuestionCannotSendTwice() {
         val guard = PromptTapGuard()
-        assertTrue(guard.submit("opt-0-0"))
-        assertFalse(guard.submit("opt-0-0"))
-        assertFalse(guard.submit("opt-0-1"))
-        assertFalse(guard.submit("opt-0-2", accept = false))
-        assertTrue(guard.answered("opt-0-0"))
-        assertFalse(guard.answered("opt-0-1"))
+        val questionLock = PromptAnswers.questionKey("prompt-1", 0)
+        assertTrue(guard.submit(questionLock))
+        assertFalse(guard.submit(questionLock))
+        assertFalse(guard.submit(questionLock, accept = false))
+        assertTrue(guard.answered(questionLock))
+        assertFalse(guard.answered(PromptAnswers.questionKey("prompt-1", 1)))
+        guard.unmark(questionLock)
+        assertFalse(guard.answered(questionLock))
+        assertTrue(guard.submit(questionLock))
+    }
+
+    @Test fun aFailedSendLeavesTheQuestionOpenForAnotherTry() {
+        val sent = mutableListOf<String>()
+        render(block(choiceQuestion)) { reply, onResult -> sent += reply; onResult(sent.size > 1) }
+        compose.onNodeWithText("Create").performClick()
+        compose.runOnIdle { assertEquals(listOf("1: Create"), sent) }
+        compose.onNodeWithText("Create").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(listOf("1: Create", "1: Create"), sent) }
+        compose.onNodeWithText("Answer sent").assertIsDisplayed()
+        compose.onNodeWithText("Keep").assertHasNoClickAction()
+    }
+
+    @Test fun secondQuestionStaysOpenWhileTheFirstIsAnswered() {
+        val route = question("Which route?", header = "Mode", options = arrayOf("Create" to "Keep work separate", "Keep" to "Current setup"))
+        val size = question("Which size?", header = "Size", options = arrayOf("Small" to "One job", "Large" to "Two jobs"))
+        val sent = mutableListOf<String>()
+        render(block(route, size)) { reply, onResult -> sent += reply; onResult(true) }
+        compose.onNodeWithText("Create").performClick()
+        compose.runOnIdle { assertEquals(listOf("1: Create"), sent) }
+        compose.onNodeWithText("Keep").assertHasNoClickAction()
+        compose.onNodeWithText("Small").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(listOf("1: Create", "1: Small"), sent) }
+        compose.onNodeWithText("Large").assertHasNoClickAction()
+    }
+
+    @Test fun everyDistinctApprovalOptionIsAClickableButton() {
+        val threeWay = question(
+            "Claude wants to run `rm -rf build`",
+            header = "Permission",
+            options = arrayOf("Allow" to "Run this command once", "Always allow" to "Run without asking again", "Deny" to "Do not run it"),
+        )
+        val sent = mutableListOf<String>()
+        render(block(threeWay)) { reply, onResult -> sent += reply; onResult(true) }
+        compose.onNodeWithText("Allow").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithText("Always allow").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithText("Deny").assertIsDisplayed()
+        compose.onNodeWithText("Always allow").performClick()
+        compose.runOnIdle { assertEquals(listOf("2: Always allow"), sent) }
+        compose.onNodeWithText("Allow").assertIsNotEnabled()
+        compose.onNodeWithText("Deny").assertIsNotEnabled()
+    }
+
+    @Test fun onlyThePromptAfterTheLastUserMessageStaysLive() {
+        val prompt = MultibotMessage("m1", "assistant", "", blocks = listOf(block(choiceQuestion)))
+        val answer = ChatHistoryMessage("a1", "assistant", "picked", "", 0, 0, multibot = MultibotMessage("m2", "assistant", "picked"))
+        val latest = ChatHistoryMessage("a2", "assistant", "", "", 0, 0, multibot = prompt)
+        assertEquals(prompt, LatestPrompt.liveMultibotMessage(listOf(latest)))
+        assertEquals(prompt, LatestPrompt.liveMultibotMessage(listOf(ChatHistoryMessage("u", "user", "hi", "", 0, 0), latest)))
+        assertNull(LatestPrompt.liveMultibotMessage(listOf(latest, ChatHistoryMessage("u", "user", "next", "", 0, 0))))
+        assertNull(LatestPrompt.liveMultibotMessage(listOf(latest, answer)))
+        assertNull(LatestPrompt.liveMultibotMessage(emptyList()))
     }
 
     @Test fun approvalKeepsAllowAndDenyAsSeparateButtons() {
         val sent = mutableListOf<String>()
-        render(block(approvalQuestion)) { sent += it }
+        render(block(approvalQuestion)) { reply, onResult -> sent += reply; onResult(true) }
         compose.onNodeWithText("Allow").assertIsDisplayed().performClick()
         compose.onNodeWithText("Allow").assertIsNotEnabled()
         compose.onNodeWithText("Deny").assertIsNotEnabled()
@@ -121,7 +178,7 @@ class PromptAnswersTest {
 
     @Test fun denySendsTheDenyOptionAndLocksTheCard() {
         val sent = mutableListOf<String>()
-        render(block(approvalQuestion)) { sent += it }
+        render(block(approvalQuestion)) { reply, onResult -> sent += reply; onResult(true) }
         compose.onNodeWithText("Deny").performClick()
         compose.onNodeWithText("Deny").assertIsNotEnabled()
         compose.runOnIdle { assertEquals(listOf("2: Deny"), sent) }
@@ -129,7 +186,7 @@ class PromptAnswersTest {
 
     @Test fun tappingAChoiceSendsTheAnswerOnceAndLocksTheCard() {
         val sent = mutableListOf<String>()
-        render(block(choiceQuestion)) { sent += it }
+        render(block(choiceQuestion)) { reply, onResult -> sent += reply; onResult(true) }
         compose.onNodeWithText("Create").assertIsDisplayed().performClick()
         compose.onNodeWithText("Answer sent").assertIsDisplayed()
         compose.onNodeWithText("Keep").assertHasNoClickAction()

@@ -56,12 +56,14 @@ internal val DiffAddedForegroundLight = Color(0xFF14532D)
 internal val DiffRemovedBackgroundLight = Color(0xFFFEE2E2)
 internal val DiffRemovedForegroundLight = Color(0xFF7F1D1D)
 
+internal typealias PromptOptionSender = (reply: String, onResult: (Boolean) -> Unit) -> Unit
+
 @Composable
 internal fun MultibotMessageBlocks(
     message: MultibotMessage,
     remoteImageLoader: (suspend (String) -> File?)? = null,
     sunlight: Boolean = false,
-    onSelectPromptOption: ((String) -> Unit)? = null,
+    onSelectPromptOption: PromptOptionSender? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         message.blocks.forEach { block ->
@@ -77,7 +79,7 @@ internal fun MultibotMessageBlocks(
 }
 
 @Composable
-private fun MultibotPromptCard(block: MultibotMessageBlock.QuestionPrompt, onSelect: ((String) -> Unit)?) {
+private fun MultibotPromptCard(block: MultibotMessageBlock.QuestionPrompt, onSelect: PromptOptionSender?) {
     val prompt = PromptAnswers.prompt(block)
     if (prompt == null) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -93,35 +95,59 @@ private fun MultibotPromptCard(block: MultibotMessageBlock.QuestionPrompt, onSel
     }
     val guard = remember(prompt.promptId) { PromptTapGuard() }
     var answered by remember(prompt.promptId) { mutableStateOf(emptySet<Int>()) }
+    var asked by remember(prompt.promptId) { mutableStateOf(emptySet<Int>()) }
     var picked by remember(prompt.promptId) { mutableStateOf(emptyMap<Int, Set<Int>>()) }
     val live = onSelect != null && answered.size < prompt.questions.size
-    val submit: (String, String?, Int) -> Unit = { key, reply, index ->
-        if (reply != null && guard.submit(key)) {
-            onSelect?.invoke(reply)
-            answered = answered + index
+    val submit: (Int, String?) -> Unit = { index, reply ->
+        val questionLock = PromptAnswers.questionKey(prompt.promptId, index)
+        if (reply != null && live && index !in asked && guard.submit(questionLock)) {
+            asked = asked + index
+            onSelect?.invoke(reply) { sent ->
+                if (sent) {
+                    answered = answered + index
+                } else {
+                    asked = asked - index
+                    guard.unmark(questionLock)
+                }
+            }
         }
     }
     Column(Modifier.fillMaxWidth().testTag("prompt-${prompt.promptId}"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         prompt.questions.forEachIndexed { index, question ->
             val done = index in answered
+            val open = live && !done && index !in asked
             Column(Modifier.fillMaxWidth().kitSurface(Kit.CardShape).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (question.header.isNotBlank()) Text(question.header, style = Kit.Label, color = Kit.TextMuted)
                 Text(question.question, style = Kit.BodyStrong, color = Kit.Text)
                 if (prompt.kind == PromptAnswers.Kind.Approval) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (question.options.any { PromptAnswers.allowVerdict(it.label, it.description) }) {
-                            KitPrimaryButton("Allow", {
-                                submit("allow-$index", PromptAnswers.approvalReply(question, true), index)
-                            }, enabled = live, modifier = Modifier.weight(1f))
+                    val allows = question.options.filter { PromptAnswers.allowVerdict(it.label, it.description) }
+                    val denies = question.options.filter { PromptAnswers.denyVerdict(it.label, it.description) }
+                    if (allows.size == 1 && denies.size == 1) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            KitPrimaryButton(allows.single().label, {
+                                submit(index, PromptAnswers.singleOptionReply(allows.single()))
+                            }, enabled = open, modifier = Modifier.weight(1f))
+                            KitSecondaryButton(denies.single().label, {
+                                submit(index, PromptAnswers.singleOptionReply(denies.single()))
+                            }, enabled = open, modifier = Modifier.weight(1f))
                         }
-                        if (question.options.any { PromptAnswers.denyVerdict(it.label, it.description) }) {
-                            KitSecondaryButton("Deny", {
-                                submit("deny-$index", PromptAnswers.approvalReply(question, false), index)
-                            }, enabled = live, modifier = Modifier.weight(1f))
+                    } else {
+                        (allows.map { it to true } + denies.map { it to false }).forEach { (option, allow) ->
+                            val onClick = { submit(index, PromptAnswers.singleOptionReply(option)) }
+                            if (allow) KitPrimaryButton(option.label, onClick, Modifier.fillMaxWidth(), enabled = open)
+                            else KitSecondaryButton(option.label, onClick, Modifier.fillMaxWidth(), enabled = open)
                         }
                     }
-                    question.options.filter { !PromptAnswers.isApproval(it) }.forEach { option ->
-                        Text(listOf(option.label, option.description).filter { it.isNotBlank() }.joinToString(" · "), style = Kit.Hint, color = Kit.TextMuted)
+                    question.options.filterNot { PromptAnswers.isApproval(it) }.forEach { option ->
+                        KitAnswerOption(
+                            letter = "${option.index + 1}",
+                            title = option.label,
+                            detail = option.description,
+                            state = if (done) KitOptionState.Dimmed else KitOptionState.Idle,
+                            onClick = if (open) {
+                                { submit(index, PromptAnswers.singleOptionReply(option)) }
+                            } else null,
+                        )
                     }
                 } else {
                     val pickedHere = picked[index].orEmpty()
@@ -135,12 +161,12 @@ private fun MultibotPromptCard(block: MultibotMessageBlock.QuestionPrompt, onSel
                                 done -> KitOptionState.Dimmed
                                 else -> KitOptionState.Idle
                             },
-                            onClick = if (live) {
+                            onClick = if (open) {
                                 {
                                     if (question.multiSelect) {
                                         picked = picked + (index to if (option.index in pickedHere) pickedHere - option.index else pickedHere + option.index)
                                     } else {
-                                        submit("opt-$index-${option.index}", PromptAnswers.singleOptionReply(option), index)
+                                        submit(index, PromptAnswers.singleOptionReply(option))
                                     }
                                 }
                             } else null,
@@ -148,8 +174,8 @@ private fun MultibotPromptCard(block: MultibotMessageBlock.QuestionPrompt, onSel
                     }
                     if (question.multiSelect && !done) {
                         KitPrimaryButton("Submit", {
-                            submit("multi-$index", PromptAnswers.multiOptionReply(question.options.filter { it.index in pickedHere }), index)
-                        }, enabled = live && pickedHere.isNotEmpty(), modifier = Modifier.fillMaxWidth())
+                            submit(index, PromptAnswers.multiOptionReply(question.options.filter { it.index in pickedHere }))
+                        }, enabled = open && pickedHere.isNotEmpty(), modifier = Modifier.fillMaxWidth())
                     }
                 }
                 if (done) Text("Answer sent", style = Kit.Hint, color = Kit.TextMuted)
@@ -209,7 +235,7 @@ private fun MultibotToolCard(tool: MultibotMessageBlock.ToolUse, sunlight: Boole
                 Modifier.fillMaxWidth().background(Kit.Surface, Kit.OptionShape).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (tool.detail.isNotBlank() && tool.summary.isNotBlank()) {
+                if (tool.detail.isNotBlank()) {
                     Text(tool.detail, style = Kit.Hint, color = Kit.TextMuted)
                 }
                 diff?.let { MultibotDiff(it, sunlight) }
@@ -287,9 +313,9 @@ private fun MultibotDiff(diff: MultibotDiffBlock, sunlight: Boolean) {
 }
 
 @Composable
-internal fun MultibotTodos(todos: List<MultibotTodoItem>) {
+internal fun MultibotTodos(todos: List<MultibotTodoItem>, identity: String = "") {
     if (todos.isEmpty()) return
-    var open by remember(todos) { mutableStateOf(false) }
+    var open by remember(identity) { mutableStateOf(false) }
     val verified = todos.count { it.status == "completed" }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(

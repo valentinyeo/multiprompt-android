@@ -108,7 +108,7 @@ internal fun ChatHistoryView(
     mentionChats: List<MentionChat> = emptyList(),
     onSessionLink: ((String) -> Unit)? = null,
     remoteImageLoader: (suspend (String) -> java.io.File?)? = null,
-    onSelectPromptOption: ((String) -> Unit)? = null,
+    onSelectPromptOption: PromptOptionSender? = null,
 ) {
     if (TypingProbe.enabled) SideEffect { TypingProbe.composed("ChatHistoryView") }
     val history = remember(connection, agent, workingDirectory) { connection.chatHistory(agent, workingDirectory) }
@@ -220,7 +220,7 @@ internal fun ChatHistoryView(
                 }
             } else null,
             collapsePendingReactions = reader.actionError == null,
-            working = reader.sending || state.replica?.host?.running == true,
+            working = reader.sending || reader.working || state.replica?.host?.running == true,
             onNearTop = history::nearTop,
             listState = listState,
             followRequest = followRequest,
@@ -279,13 +279,14 @@ internal fun ChatHistoryList(
     mentionChats: List<MentionChat> = emptyList(),
     onSessionLink: ((String) -> Unit)? = null,
     remoteImageLoader: (suspend (String) -> java.io.File?)? = null,
-    onSelectPromptOption: ((String) -> Unit)? = null,
+    onSelectPromptOption: PromptOptionSender? = null,
 ) {
     if (TypingProbe.enabled) SideEffect { TypingProbe.composed("ChatHistoryList") }
     val presentation = remember(messages, agent, collapsePendingReactions) {
         if (agent == AgentKind.CLAUDE) ChatReactions.present(messages, collapsePendingReactions)
         else ChatReactions.Presentation(messages, emptyMap())
     }
+    val livePrompt = remember(messages) { LatestPrompt.liveMultibotMessage(messages) }
     val pillSkills = remember(skills, agent) {
         if (agent == AgentKind.CLAUDE) NativeSkills.catalogue(skills) else skills
     }
@@ -427,7 +428,8 @@ internal fun ChatHistoryList(
                 val messageIndex = presentation.messages.lastIndex - index
                 HistoryBubble(if (message.role == "user") ChatMention.visible(message.text) else message.text, message.role, message.pending, fontScale, sunlight, replyGate, onReply, pillSkills,
                     mentionChats = mentionChats, onSessionLink = onSessionLink,
-                    multibotMessage = message.multibot, remoteImageLoader = remoteImageLoader, onSelectPromptOption = onSelectPromptOption,
+                    multibotMessage = message.multibot, remoteImageLoader = remoteImageLoader,
+                    onSelectPromptOption = onSelectPromptOption.takeIf { message.multibot == livePrompt },
                     sessionTodos = multibotTodos.takeIf { message.key == presentation.messages.lastOrNull { it.multibot != null }?.key && it != message.multibot?.todos }.orEmpty(),
                     piLogin = piLogin?.takeIf { it.index == messageIndex }?.prompt,
                     messageId = message.requestId, sessionName = sessionName, onMarkUnread = { openHold = false; onMarkUnread(message.key) },
@@ -495,7 +497,7 @@ private fun HistoryBubble(
     activeHit: ChatFind.Hit? = null,
     multibotMessage: MultibotMessage? = null,
     sessionTodos: List<MultibotTodoItem> = emptyList(),
-    onSelectPromptOption: ((String) -> Unit)? = null,
+    onSelectPromptOption: PromptOptionSender? = null,
 ) {
     val fontSize = chatFontSize((14f * fontScale).sp, fontScale)
     val isUser = role == "user"
@@ -580,7 +582,7 @@ private fun HistoryBubble(
                 )
             }
             multibotMessage?.let { MultibotMessageBlocks(it, remoteImageLoader, sunlight, onSelectPromptOption) }
-            MultibotTodos(sessionTodos)
+            MultibotTodos(sessionTodos, key)
         }
         if (piLogin != null) PiLoginPromptCard(piLogin)
     }

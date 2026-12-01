@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
@@ -89,6 +90,34 @@ class MultibotToolCardTest {
         compose.onNodeWithText("Tasks · 1 of 2 verified").assertIsDisplayed().assertHasClickAction()
         compose.onNodeWithText("✓ Read ticket").assertDoesNotExist()
         compose.onNodeWithText("Tasks · 1 of 2 verified").performClick()
+        compose.onNodeWithText("✓ Read ticket").assertIsDisplayed()
+        compose.onNodeWithText("◐ Ship fix").assertIsDisplayed()
+    }
+
+    @Test fun expandingASummaryLessCardShowsItsDetailInsteadOfAnEmptyBox() {
+        val detailOnly = tool.copy(summary = "", detail = "first line\nsecond line", diff = null, output = null)
+        compose.setContent {
+            MaterialTheme {
+                MultibotMessageBlocks(MultibotMessage(id = "m", role = "assistant", text = "", blocks = listOf(detailOnly)))
+            }
+        }
+        compose.onNodeWithText("Edit first line").performClick()
+        compose.onNodeWithText("first line\nsecond line").assertIsDisplayed()
+    }
+
+    @Test fun openTodosStayOpenWhenAStatusUpdateArrives() {
+        val todos = mutableStateOf(listOf(MultibotTodoItem("Read ticket", "in_progress"), MultibotTodoItem("Ship fix", "pending")))
+        compose.setContent {
+            MaterialTheme {
+                MultibotMessageBlocks(
+                    MultibotMessage(id = "m", role = "assistant", text = "", blocks = listOf(tool), todos = todos.value),
+                )
+            }
+        }
+        compose.onNodeWithText("Tasks · 0 of 2 verified").performClick()
+        compose.onNodeWithText("◐ Read ticket").assertIsDisplayed()
+        compose.runOnIdle { todos.value = listOf(MultibotTodoItem("Read ticket", "completed"), MultibotTodoItem("Ship fix", "in_progress")) }
+        compose.onNodeWithText("Tasks · 1 of 2 verified").assertIsDisplayed()
         compose.onNodeWithText("✓ Read ticket").assertIsDisplayed()
         compose.onNodeWithText("◐ Ship fix").assertIsDisplayed()
     }

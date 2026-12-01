@@ -5232,15 +5232,24 @@ internal fun ReaderScreen(
                         }
                     }
                 },
-                onSelectPromptOption = answerPromptChoice@{ reply ->
-                    if (reply.isBlank() || reader.sending) return@answerPromptChoice
+                onSelectPromptOption = answerPromptChoice@{ reply, onResult ->
+                    if (reply.isBlank() || reader.sending) {
+                        onResult(false)
+                        return@answerPromptChoice
+                    }
                     readerScope.launch {
                         val admission = connection.sendPrompt(reply)
-                        if (admission is dev.multiprompt.companion.reader.PromptAdmission.Rejected) {
-                            android.widget.Toast.makeText(context, admission.reason, android.widget.Toast.LENGTH_SHORT).show()
-                        } else {
-                            onSessionInteraction()
-                            onSessionInput()
+                        when (admission) {
+                            is dev.multiprompt.companion.reader.PromptAdmission.Rejected -> {
+                                onResult(false)
+                                android.widget.Toast.makeText(context, admission.reason, android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                            is dev.multiprompt.companion.reader.PromptAdmission.WaitingForConnection -> onResult(false)
+                            else -> {
+                                onResult(true)
+                                onSessionInteraction()
+                                onSessionInput()
+                            }
                         }
                     }
                 },

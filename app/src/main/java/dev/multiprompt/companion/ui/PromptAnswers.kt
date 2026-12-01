@@ -1,5 +1,7 @@
 package dev.multiprompt.companion.ui
 
+import dev.multiprompt.companion.reader.ChatHistoryMessage
+import dev.multiprompt.companion.reader.MultibotMessage
 import dev.multiprompt.companion.reader.MultibotMessageBlock
 import dev.multiprompt.companion.reader.MultibotPromptOption
 import dev.multiprompt.companion.reader.MultibotPromptQuestion
@@ -66,19 +68,30 @@ object PromptAnswers {
     fun approvalReply(question: Question, allow: Boolean): String? = question.options
         .firstOrNull { if (allow) allowVerdict(it.label, it.description) else denyVerdict(it.label, it.description) }
         ?.let { singleOptionReply(it) }
+
+    fun questionKey(promptId: String, index: Int): String = "$promptId#$index"
+}
+
+object LatestPrompt {
+    fun liveMultibotMessage(messages: List<ChatHistoryMessage>): MultibotMessage? {
+        val lastUser = messages.indexOfLast { it.role == "user" }
+        return messages.drop(lastUser + 1).lastOrNull { message ->
+            message.multibot?.blocks?.any { it is MultibotMessageBlock.QuestionPrompt } == true
+        }?.multibot
+    }
 }
 
 class PromptTapGuard {
-    private val answeredQuestions = HashSet<Int>()
     private val sent = HashSet<String>()
 
     fun submit(key: String, accept: Boolean = true): Boolean {
-        if (!accept || !answeredQuestions.add(questionOf(key))) return false
-        sent += key
+        if (!accept || !sent.add(key)) return false
         return true
     }
 
     fun answered(key: String): Boolean = key in sent
 
-    private fun questionOf(key: String): Int = key.split('-').getOrNull(1)?.toIntOrNull() ?: -1
+    fun unmark(key: String) {
+        sent.remove(key)
+    }
 }
