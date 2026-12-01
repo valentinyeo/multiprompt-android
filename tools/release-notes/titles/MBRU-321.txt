@@ -1,0 +1,1 @@
+Inbox reorders itself every 30 seconds and bot pings show as quiet one-line rows

@@ -529,6 +529,7 @@ private fun HistoryBubble(
     val isUser = role == "user"
     val note = remember(text, isUser, pending, key) { if (isUser && !pending && !MessageIdentity.unsaved(key)) SessionNote.parse(text) else null }
     val reply = remember(text, isUser, note) { if (isUser && note == null) ReplyQuote.parse(text) else null }
+    val incoming = remember(text, isUser, pending, note) { if (isUser && !pending && note == null) classifyIncoming(text) else null }
     val start = remember { BringIntoViewRequester() }
     val currentFind = activeHit
     val activeHere = currentFind != null && findHits.any { it.start == currentFind.start && it.end == currentFind.end }
@@ -559,6 +560,10 @@ private fun HistoryBubble(
                 activeHit = activeHit,
                 findOrigin = origin.coerceAtLeast(0),
             )
+            return@Column
+        }
+        if (incoming != null) {
+            IncomingMessageRow(incoming, key, sunlight, revealed = activeHere)
             return@Column
         }
         ReplyableBubble(isUser = isUser, sunlight = sunlight, text = text,
