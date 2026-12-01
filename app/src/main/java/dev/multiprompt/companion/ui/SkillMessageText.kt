@@ -1,8 +1,6 @@
 package dev.multiprompt.companion.ui
 
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.InlineTextContent
-import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -14,16 +12,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.Placeholder
-import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import dev.multiprompt.companion.skills.NativeSkill
@@ -113,50 +109,45 @@ internal fun SkillMessageText(
         )
         return
     }
-    val measurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    val fontFamily = chatFontFamily()
-    val pillStyle = TextStyle(fontFamily = fontFamily, fontSize = fontSize, lineHeight = fontSize, color = colors.text)
-    val annotated = remember(text, spans, sunlight, linkColor, matchBase, matchHits, activeHit, colors) {
-        skillAnnotated(text, spans, sunlight, linkColor).marking(matchBase, matchHits, activeHit, colors)
+    val marked = remember(text, spans, sunlight, linkColor, matchBase, matchHits, activeHit, colors) {
+        skillAnnotated(text, spans, sunlight, linkColor) { start, end ->
+            skillStyle(sunlight, skillHitPaint(start, end, matchBase, matchHits, activeHit))
+        }.marking(matchBase, matchHits, activeHit, colors)
     }
-    val padX = with(density) { 8.dp.roundToPx() }
-    val padY = with(density) { 1.dp.roundToPx() }
-    val inline = spans.mapIndexed { index, span ->
-        val label = text.substring(span.start, span.end)
-        val paint = skillHitPaint(span.start, span.end, matchBase, matchHits, activeHit)
-        val measured = measurer.measure(AnnotatedString(label), style = pillStyle).size
-        val width = with(density) { (measured.width + padX * 2).toSp() }
-        val height = with(density) { (measured.height + padY * 2).coerceAtLeast(1).toSp() }
-        "skill$index" to InlineTextContent(
-            Placeholder(width, height, PlaceholderVerticalAlign.TextCenter),
-        ) { _ ->
-            KitSkillPill(
-                label,
-                style = pillStyle,
-                current = paint == SkillHitPaint.Current,
-                marked = paint == SkillHitPaint.Other,
-            )
-        }
-    }.toMap()
     BasicText(
-        text = annotated,
+        text = marked,
         modifier = modifier,
-        style = TextStyle(color = color, fontSize = fontSize, lineHeight = lineHeight, fontFamily = fontFamily),
-        inlineContent = inline,
+        style = TextStyle(color = color, fontSize = fontSize, lineHeight = lineHeight, fontFamily = chatFontFamily()),
     )
 }
+
+internal fun skillAccent(sunlight: Boolean): Color = if (sunlight) SlateAccentBlueLight else SlateAccentBlue
+
+internal fun skillStyle(sunlight: Boolean, hit: SkillHitPaint): SpanStyle = SpanStyle(
+    color = when (hit) {
+        SkillHitPaint.None -> skillAccent(sunlight)
+        SkillHitPaint.Other -> skillAccent(sunlight)
+        SkillHitPaint.Current -> if (sunlight) Color(0xFF0B3E7A) else Color(0xFFBFDBFE)
+    },
+    fontWeight = FontWeight.SemiBold,
+    background = when (hit) {
+        SkillHitPaint.None -> Color.Unspecified
+        SkillHitPaint.Other -> skillAccent(sunlight).copy(alpha = 0.22f)
+        SkillHitPaint.Current -> skillAccent(sunlight).copy(alpha = 0.38f)
+    },
+)
 
 internal fun skillAnnotated(
     text: String,
     spans: List<SkillSpan>,
     sunlight: Boolean,
     linkColor: Color?,
+    hitStyle: (Int, Int) -> SpanStyle = { _, _ -> skillStyle(sunlight, SkillHitPaint.None) },
 ): AnnotatedString = buildAnnotatedString {
     var from = 0
-    spans.forEachIndexed { index, span ->
+    spans.forEach { span ->
         if (span.start > from) appendLinked(text.substring(from, span.start), sunlight, linkColor)
-        appendInlineContent("skill$index", text.substring(span.start, span.end.coerceAtMost(text.length)))
+        withStyle(hitStyle(span.start, span.end)) { append(text.substring(span.start, span.end.coerceAtMost(text.length))) }
         from = span.end
     }
     if (from < text.length) appendLinked(text.substring(from), sunlight, linkColor)

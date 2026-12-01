@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Tag
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalConfiguration
 import dev.multiprompt.companion.BuildConfig
@@ -36,12 +37,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -305,9 +306,10 @@ internal fun ReplyReference(
     onJump: () -> Unit,
 ) {
     val hint = chatHintColor(sunlight)
+    val accent = if (sunlight) SlateAccentBlueLight else SlateAccentBlue
     val reference = remember(reply.quoted) { reply.reference }
-    val quoted = remember(reference, hint) {
-        markdownAnnotated(reference.runs, hint, hint.copy(alpha = 0.10f))
+    val quoted = remember(reference, hint, accent) {
+        markdownChatAnnotated(reference.runs, hint, hint, hint.copy(alpha = 0.10f), FontFamily.Monospace, emptyList(), null, null).marked
     }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         Row(
@@ -315,9 +317,9 @@ internal fun ReplyReference(
                 .semantics { contentDescription = "Jump to original message" }
                 .clickable(onClick = onJump).padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(Icons.Default.Reply, contentDescription = null, tint = hint, modifier = Modifier.size(14.dp))
+            Box(Modifier.width(2.dp).height(20.dp).background(accent, RoundedCornerShape(1.dp)))
             Text(
                 quoted,
                 modifier = Modifier.weight(1f, fill = false).testTag("reply-reference-text"),

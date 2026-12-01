@@ -7,10 +7,13 @@ import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Text
@@ -23,10 +26,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -38,6 +45,16 @@ import dev.multiprompt.companion.reader.MultibotMessage
 import dev.multiprompt.companion.reader.MultibotMessageBlock
 import dev.multiprompt.companion.reader.MultibotTodoItem
 import java.io.File
+
+internal const val DiffFoldedRows = 6
+internal val DiffAddedBackground = Color(0xFF1C4028)
+internal val DiffAddedForeground = Color(0xFF86EFAC)
+internal val DiffRemovedBackground = Color(0xFF4A2024)
+internal val DiffRemovedForeground = Color(0xFFFCA5A5)
+internal val DiffAddedBackgroundLight = Color(0xFFDCFCE7)
+internal val DiffAddedForegroundLight = Color(0xFF14532D)
+internal val DiffRemovedBackgroundLight = Color(0xFFFEE2E2)
+internal val DiffRemovedForegroundLight = Color(0xFF7F1D1D)
 
 @Composable
 internal fun MultibotMessageBlocks(
@@ -66,65 +83,169 @@ internal fun MultibotMessageBlocks(
     }
 }
 
+internal fun toolRowLabel(tool: MultibotMessageBlock.ToolUse): String {
+    val text = listOf(tool.summary, tool.detail)
+        .firstOrNull { it.isNotBlank() }
+        ?.trim()
+        ?.lineSequence()
+        ?.firstOrNull()
+        ?.take(72)
+        .orEmpty()
+    return if (text.isEmpty()) tool.name else "${tool.name} $text"
+}
+
+private fun toolDotColor(tool: MultibotMessageBlock.ToolUse, sunlight: Boolean): Color = when (tool.status) {
+    "running", "in_progress", "pending" -> Kit.AccentUnread
+    "error", "failed" -> Kit.Danger
+    else -> terminalGreen(sunlight)
+}
+
 @Composable
 private fun MultibotToolCard(tool: MultibotMessageBlock.ToolUse, sunlight: Boolean) {
     var expanded by remember(tool.callId, tool.name) { mutableStateOf(false) }
-    val status = when (tool.status) {
-        "running", "in_progress", "pending" -> "Running"
-        "error", "failed" -> "Error"
-        else -> "Done"
-    }
-    Column(
-        Modifier.fillMaxWidth().kitSurface(Kit.CardShape).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Column(
+    val diff = tool.diff
+    Column(Modifier.fillMaxWidth().testTag("tool-${tool.callId}"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
             Modifier.fillMaxWidth()
-                .clickable(onClickLabel = if (expanded) "Hide tool details" else "Show tool details") { expanded = !expanded },
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+                .clip(Kit.OptionShape)
+                .clickable(onClickLabel = if (expanded) "Hide tool details" else "Show tool details") { expanded = !expanded }
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(tool.name, style = Kit.BodyStrong, color = Kit.Text)
-            if (tool.summary.isNotBlank()) Text(tool.summary, style = Kit.Hint, color = Kit.Text)
-            Text(status, style = Kit.Hint, color = Kit.TextMuted)
+            Box(Modifier.size(6.dp).background(toolDotColor(tool, sunlight), RoundedCornerShape(percent = 50)))
+            Text(
+                toolRowLabel(tool),
+                style = Kit.Hint,
+                color = if (tool.status == "error" || tool.status == "failed") Kit.Danger else Kit.Text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (diff != null) {
+                Text("+${diff.added}", style = Kit.Hint, color = if (sunlight) DiffAddedForegroundLight else DiffAddedForeground)
+                Text("-${diff.removed}", style = Kit.Hint, color = if (sunlight) DiffRemovedForegroundLight else DiffRemovedForeground)
+            }
+            Text(if (expanded) "⌄" else "›", style = Kit.Hint, color = Kit.TextMuted)
         }
         if (expanded) {
-            if (tool.detail.isNotBlank()) Text(tool.detail, style = Kit.Hint, color = Kit.Text, fontFamily = FontFamily.Monospace)
-            tool.output?.takeIf { it.isNotBlank() }?.let { Text(it, style = Kit.Hint, color = Kit.Text, fontFamily = FontFamily.Monospace) }
-            tool.diff?.let { MultibotDiff(it, sunlight) }
+            Column(
+                Modifier.fillMaxWidth().background(Kit.Surface, Kit.OptionShape).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (tool.detail.isNotBlank() && tool.summary.isNotBlank()) {
+                    Text(tool.detail, style = Kit.Hint, color = Kit.TextMuted)
+                }
+                diff?.let { MultibotDiff(it, sunlight) }
+                tool.output?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, style = Kit.Hint, color = Kit.Text, fontFamily = FontFamily.Monospace)
+                }
+            }
         }
     }
 }
 
 @Composable
 private fun MultibotDiff(diff: MultibotDiffBlock, sunlight: Boolean) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        diff.path?.let { Text(it, style = Kit.Hint, color = Kit.Text, fontFamily = FontFamily.Monospace) }
-        Text("+${diff.added} -${diff.removed}", style = Kit.Hint, color = Kit.TextMuted, fontFamily = FontFamily.Monospace)
-        diff.lines.forEach { line ->
+    var showAll by remember(diff.path, diff.added, diff.removed, diff.lines.size) { mutableStateOf(false) }
+    val folded = if (showAll) diff.lines else diff.lines.take(DiffFoldedRows)
+    val remaining = diff.lines.size - folded.size
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))) {
+        diff.path?.let {
             Text(
-                line, style = Kit.Hint, fontFamily = FontFamily.Monospace,
-                color = when {
-                    line.startsWith("+") -> terminalGreen(sunlight)
-                    line.startsWith("-") -> terminalRed(sunlight)
-                    else -> Kit.Text
-                },
+                it,
+                style = Kit.Hint,
+                color = Kit.TextMuted,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             )
         }
-        if (diff.truncatedLines > 0) Text("${diff.truncatedLines} more lines", style = Kit.Hint, color = Kit.TextMuted)
+        folded.forEach { line ->
+            val added = line.startsWith("+")
+            val removed = line.startsWith("-")
+            Box(
+                Modifier.fillMaxWidth()
+                    .background(
+                        when {
+                            added -> if (sunlight) DiffAddedBackgroundLight else DiffAddedBackground
+                            removed -> if (sunlight) DiffRemovedBackgroundLight else DiffRemovedBackground
+                            else -> Color.Transparent
+                        },
+                    )
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    line,
+                    style = Kit.Hint,
+                    fontFamily = FontFamily.Monospace,
+                    color = when {
+                        added -> if (sunlight) DiffAddedForegroundLight else DiffAddedForeground
+                        removed -> if (sunlight) DiffRemovedForegroundLight else DiffRemovedForeground
+                        else -> Kit.TextMuted
+                    },
+                )
+            }
+        }
+        if (remaining > 0 || showAll) {
+            Text(
+                if (showAll) "Show fewer lines" else "… $remaining more lines",
+                style = Kit.Hint,
+                color = Kit.AccentUnread,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClickLabel = if (showAll) "Show fewer lines" else "Show all diff lines") { showAll = !showAll }
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
+        if (diff.truncatedLines > 0) {
+            Text(
+                "… ${diff.truncatedLines} more lines not shown",
+                style = Kit.Hint,
+                color = Kit.TextMuted,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+        }
     }
 }
 
 @Composable
 internal fun MultibotTodos(todos: List<MultibotTodoItem>) {
     if (todos.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        todos.forEach { todo ->
-            val mark = when (todo.status) {
-                "completed" -> "✓"
-                "in_progress" -> "◐"
-                else -> "☐"
+    var open by remember(todos) { mutableStateOf(false) }
+    val verified = todos.count { it.status == "completed" }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            Modifier.fillMaxWidth()
+                .clip(Kit.OptionShape)
+                .clickable(onClickLabel = if (open) "Hide tasks" else "Show tasks") { open = !open }
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text("Tasks · $verified of ${todos.size} verified", style = Kit.Hint, color = Kit.TextMuted, modifier = Modifier.weight(1f))
+            Text(if (open) "⌄" else "›", style = Kit.Hint, color = Kit.TextMuted)
+        }
+        if (open) {
+            Column(
+                Modifier.fillMaxWidth().background(Kit.Surface, Kit.OptionShape).padding(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                todos.forEach { todo ->
+                    val mark = when (todo.status) {
+                        "completed" -> "✓"
+                        "in_progress" -> "◐"
+                        else -> "☐"
+                    }
+                    Text(
+                        "$mark ${todo.content}",
+                        style = Kit.Hint,
+                        color = if (todo.status == "completed") Kit.TextMuted else Kit.Text,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                }
             }
-            Text("$mark ${todo.content}", style = Kit.Hint, color = Kit.Text)
         }
     }
 }

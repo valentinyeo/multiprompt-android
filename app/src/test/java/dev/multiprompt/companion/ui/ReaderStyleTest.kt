@@ -73,7 +73,7 @@ class ReaderStyleTest {
         }
     }
 
-    @Test fun markdownKeepsSystemFontAndThemeSizesWhenZoomed() {
+    @Test fun markdownKeepsSystemProseFontAndMonospaceCodeWhenZoomed() {
         compose.setContent {
             MultipromptTheme(readerStyle = true) {
                 MarkdownText("# Heading\n\nInline `code`\n\n```\ncode sample\n```", ReaderTextSize * 1.5f, ReaderForeground, ReaderChoiceBlue)
@@ -83,10 +83,13 @@ class ReaderStyleTest {
             val layouts = mutableListOf<TextLayoutResult>()
             compose.onNodeWithText(text).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             val layout = layouts.single()
-            assertEquals(FontFamily.SansSerif, layout.layoutInput.style.fontFamily)
             assertEquals(size, layout.layoutInput.style.fontSize.value)
             assertEquals(height, layout.layoutInput.style.lineHeight.value)
-            if (text == "Inline code") assertTrue(layout.layoutInput.text.spanStyles.any { it.item.fontFamily == FontFamily.SansSerif })
+            when (text) {
+                "Heading" -> assertEquals(FontFamily.SansSerif, layout.layoutInput.style.fontFamily)
+                "Inline code" -> assertTrue(layout.layoutInput.text.spanStyles.any { it.item.fontFamily == FontFamily.Monospace })
+                else -> assertEquals(FontFamily.Monospace, layout.layoutInput.style.fontFamily)
+            }
         }
     }
 

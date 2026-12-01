@@ -10,6 +10,8 @@ internal object ReplyQuote {
         val reference: Reference get() = ReplyQuote.reference(quoted)
     }
 
+    private val CHEVRON = Regex("(?m)^(?:[ \\t]*> ?)")
+
     data class Reference(val runs: List<InlineRun>, val longer: Boolean) {
         val text: String get() = runs.joinToString("") { it.text }
     }
@@ -47,6 +49,8 @@ internal object ReplyQuote {
         message.isBlank() -> ""
         else -> quote(quoted) + "\n\n" + message
     }
+
+    fun rendered(quoted: String): String = CHEVRON.replace(quoted, "")
 
     fun preview(message: String, limit: Int = PREVIEW_LIMIT): String = cut(
         message.lineSequence().filter { it.isNotBlank() }.take(2).joinToString(" "),

@@ -11,6 +11,9 @@ import androidx.compose.ui.test.performClick
 import dev.multiprompt.companion.reader.MultibotDiffBlock
 import dev.multiprompt.companion.reader.MultibotMessage
 import dev.multiprompt.companion.reader.MultibotMessageBlock
+import dev.multiprompt.companion.reader.MultibotTodoItem
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,22 +35,60 @@ class MultibotToolCardTest {
         output = "TOOL_OUTPUT_218",
     )
 
-    private fun render() {
+    private fun render(todos: List<MultibotTodoItem> = emptyList()) {
         compose.setContent {
             MaterialTheme {
-                MultibotMessageBlocks(MultibotMessage(id = "m", role = "assistant", text = "", blocks = listOf(tool)))
+                MultibotMessageBlocks(
+                    MultibotMessage(id = "m", role = "assistant", text = "", blocks = listOf(tool), todos = todos),
+                )
             }
         }
     }
 
-    @Test fun headerTogglesDetailsAndExpandedOutputKeepsNoClickAction() {
+    @Test fun collapsedRowIsOneQuietLineAndTogglesDetails() {
         render()
-        compose.onNodeWithText("Edit").assertIsDisplayed().assertHasClickAction()
-        compose.onNodeWithText("Edit").performClick()
+        compose.onNodeWithText("Edit Update config").assertIsDisplayed().assertHasClickAction()
+        compose.onNodeWithText("+1").assertIsDisplayed()
+        compose.onNodeWithText("-1").assertIsDisplayed()
+        compose.onNodeWithText("TOOL_OUTPUT_218").assertDoesNotExist()
+        compose.onNodeWithText("Edit Update config").performClick()
         compose.onNodeWithText("TOOL_OUTPUT_218").assertIsDisplayed().assertHasNoClickAction()
         compose.onNodeWithText("+added").assertIsDisplayed().assertHasNoClickAction()
         compose.onNodeWithText("-removed").assertIsDisplayed()
-        compose.onNodeWithText("Edit").performClick()
+        compose.onNodeWithText("Edit Update config").performClick()
         compose.onNodeWithText("TOOL_OUTPUT_218").assertDoesNotExist()
+    }
+
+    @Test fun longDiffsFoldAtSixLinesAndExpandOnDemand() {
+        val lines = (1..10).map { "+line $it" }
+        val long = tool.copy(diff = MultibotDiffBlock("config.json", 10, 0, lines, 0), output = null)
+        compose.setContent {
+            MaterialTheme {
+                MultibotMessageBlocks(MultibotMessage(id = "m", role = "assistant", text = "", blocks = listOf(long)))
+            }
+        }
+        compose.onNodeWithText("Edit Update config").performClick()
+        (1..DiffFoldedRows).forEach { compose.onNodeWithText("+line $it").assertIsDisplayed() }
+        compose.onNodeWithText("+line 10").assertDoesNotExist()
+        compose.onNodeWithText("… 4 more lines").performClick()
+        (7..10).forEach { compose.onNodeWithText("+line $it").assertIsDisplayed() }
+        compose.onNodeWithText("Show fewer lines").performClick()
+        compose.onNodeWithText("+line 10").assertDoesNotExist()
+    }
+
+    @Test fun todosCollapseToAVerifiedCount() {
+        render(todos = listOf(MultibotTodoItem("Read ticket", "completed"), MultibotTodoItem("Ship fix", "in_progress")))
+        compose.onNodeWithText("Tasks · 1 of 2 verified").assertIsDisplayed().assertHasClickAction()
+        compose.onNodeWithText("✓ Read ticket").assertDoesNotExist()
+        compose.onNodeWithText("Tasks · 1 of 2 verified").performClick()
+        compose.onNodeWithText("✓ Read ticket").assertIsDisplayed()
+        compose.onNodeWithText("◐ Ship fix").assertIsDisplayed()
+    }
+
+    @Test fun toolRowLabelPrefersSummaryThenDetail() {
+        assertEquals("Edit Update config", toolRowLabel(tool))
+        assertEquals("Edit config.json", toolRowLabel(tool.copy(summary = "")))
+        assertEquals("Edit", toolRowLabel(tool.copy(summary = "", detail = "")))
+        assertTrue(toolRowLabel(tool.copy(summary = "a".repeat(200))).length <= 77)
     }
 }

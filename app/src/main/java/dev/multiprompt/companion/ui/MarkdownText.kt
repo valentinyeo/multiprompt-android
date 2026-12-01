@@ -1,7 +1,10 @@
 package dev.multiprompt.companion.ui
 
 import android.widget.Toast
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -41,10 +45,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.LinkInteractionListener
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
@@ -52,6 +59,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
@@ -63,8 +71,20 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.multiprompt.companion.reader.ChatSessionLink
 import dev.multiprompt.companion.reader.MentionChat
+
+internal val SlateInlineCode = Color(0xFF93B8E8)
+internal val SlateInlineCodeBackground = Color(0xFF242830)
+internal val SlateCodeBlockText = Color(0xFFB4C6DF)
+internal val SlateCodeBlockBackground = Color(0xFF111111)
+internal val SlateCodeBlockBorder = Color(0xFF2A2A2A)
+internal val SlateInlineCodeLight = Color(0xFF1B4A7A)
+internal val SlateInlineCodeBackgroundLight = Color(0xFFE3EAF4)
+internal val SlateCodeBlockTextLight = Color(0xFF1B3350)
+internal val SlateCodeBlockBackgroundLight = Color(0xFFF2F5F9)
+internal val SlateCodeBlockBorderLight = Color(0xFFD3DDE9)
+internal val SlateAccentBlue = Color(0xFF60A5FA)
+internal val SlateAccentBlueLight = Color(0xFF1565C0)
 
 @Composable
 fun MarkdownText(
@@ -81,11 +101,13 @@ fun MarkdownText(
 ) {
     val blocks = remember(text) { MarkdownParser.parse(LiveMention.visible(text)) }
     val kitColors = kit()
+    val sunlight = LocalSunlight.current
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     var heading: String? = null
-    val codeBg = color.copy(alpha = 0.10f)
-    val codeFontFamily = if (LocalReaderStyle.current) FontFamily.SansSerif else FontFamily.Monospace
+    val codeColor = if (sunlight) SlateInlineCodeLight else SlateInlineCode
+    val codeBg = if (sunlight) SlateInlineCodeBackgroundLight else SlateInlineCodeBackground
+    val codeFontFamily = FontFamily.Monospace
     val scale = if (LocalReaderStyle.current) fontSize.value / ReaderTextSize.value else if (LocalMaterial3.current) fontSize.value / 15f else 1f
     val lineHeight = chatLineHeight((fontSize.value * 1.5f).sp, scale)
     val bringMatch = remember { BringIntoViewRequester() }
@@ -98,9 +120,10 @@ fun MarkdownText(
     fun mark(value: AnnotatedString, at: Int) = value.marking(at, matchHits, activeHit, kitColors)
     val defaultFontSize = fontSize
     val defaultLineHeight = lineHeight
-    fun runsAnnotated(runs: List<InlineRun>) = markdownAnnotated(
+    fun runsAnnotated(runs: List<InlineRun>) = markdownChatAnnotated(
         runs,
         linkColor,
+        codeColor,
         codeBg,
         codeFontFamily,
         mentionChats,
@@ -108,7 +131,8 @@ fun MarkdownText(
     ) { openMarkdownUrl(context, it) }
     @Composable
     fun MarkdownLineText(
-        annotated: AnnotatedString,
+        rendered: ChatInlineText,
+        base: Int,
         modifier: Modifier = Modifier,
         textFontSize: TextUnit = defaultFontSize,
         textLineHeight: TextUnit = defaultLineHeight,
@@ -116,7 +140,16 @@ fun MarkdownText(
         fontWeight: FontWeight? = null,
         fontStyle: FontStyle? = null,
     ) {
-        MarkdownLinkedText(annotated, textFontSize, textLineHeight, textColor, modifier, fontWeight, fontStyle)
+        MarkdownLinkedText(
+            rendered.marked(base, matchHits, activeHit, kitColors),
+            textFontSize,
+            textLineHeight,
+            textColor,
+            modifier,
+            fontWeight,
+            fontStyle,
+            mentionInlineContent(rendered, textFontSize, onSessionLink),
+        )
     }
     @Composable
     fun Modifier.pin(at: Int, length: Int): Modifier {
@@ -137,10 +170,10 @@ fun MarkdownText(
                 is MdBlock.Paragraph -> if (matchHits.isEmpty()) {
                     if (imagePreviews) {
                         ChatImageRuns(block.runs) { runs ->
-                            MarkdownLineText(runsAnnotated(runs))
+                            MarkdownLineText(runsAnnotated(runs), base)
                         }
                     } else {
-                        MarkdownLineText(runsAnnotated(block.runs))
+                        MarkdownLineText(runsAnnotated(block.runs), base)
                     }
                 } else {
                     val lines = if (imagePreviews) inlineMatchLines(block.runs) else listOf(0 to block.runs)
@@ -148,7 +181,8 @@ fun MarkdownText(
                         lines.forEach { (offset, line) ->
                             val length = line.sumOf { it.text.length }
                             MarkdownLineText(
-                                mark(runsAnnotated(line), base + offset),
+                                runsAnnotated(line),
+                                base + offset,
                                 modifier = Modifier.pin(base + offset, length),
                             )
                             if (imagePreviews) ChatImagePreviews(line)
@@ -156,7 +190,8 @@ fun MarkdownText(
                     }
                 }
                 is MdBlock.Heading -> MarkdownLineText(
-                    mark(runsAnnotated(block.runs), base),
+                    runsAnnotated(block.runs),
+                    base,
                     textFontSize = if (LocalReaderStyle.current) ReaderHeadingTextSize * scale else if (LocalMaterial3.current) MaterialTheme.typography.titleMedium.fontSize * scale else (fontSize.value * headingScale(block.level)).sp,
                     textLineHeight = if (LocalReaderStyle.current) ReaderHeadingLineHeight * scale else if (LocalMaterial3.current) MaterialTheme.typography.titleMedium.lineHeight * scale else (fontSize.value * headingScale(block.level) * 1.35f).sp,
                     fontWeight = FontWeight.Bold,
@@ -173,16 +208,18 @@ fun MarkdownText(
                             modifier = Modifier.width(if (block.marker.length > 2) 28.dp else 18.dp).pin(base, block.marker.length),
                         )
                         MarkdownLineText(
-                            mark(runsAnnotated(block.runs), runsAt),
+                            runsAnnotated(block.runs),
+                            runsAt,
                             modifier = Modifier.weight(1f).pin(runsAt, piece.length - block.marker.length),
                         )
                     }
                 }
                 is MdBlock.Quote -> Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)
                     .then(if (LocalMaterial3.current) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f), RoundedCornerShape(topEnd = 8.dp, bottomEnd = 8.dp)) else Modifier)) {
-                    Box(Modifier.width(3.dp).fillMaxHeight().background(if (LocalMaterial3.current) MaterialTheme.colorScheme.primary else color.copy(alpha = 0.4f)))
+                    Box(Modifier.width(if (LocalMaterial3.current) 3.dp else 2.dp).fillMaxHeight().background(if (LocalMaterial3.current) MaterialTheme.colorScheme.primary else quoteAccent(sunlight)))
                     MarkdownLineText(
-                        mark(runsAnnotated(block.runs), base),
+                        runsAnnotated(block.runs),
+                        base,
                         textFontSize = if (LocalMaterial3.current && !LocalReaderStyle.current) 13.sp else fontSize,
                         textColor = if (LocalMaterial3.current) MaterialTheme.colorScheme.onSurfaceVariant else color.copy(alpha = 0.85f),
                         fontStyle = if (LocalMaterial3.current) FontStyle.Normal else FontStyle.Italic,
@@ -196,11 +233,13 @@ fun MarkdownText(
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .background(codeBg, chromeShape(RoundedCornerShape(4.dp)))
+                            .background(if (sunlight) SlateCodeBlockBackgroundLight else SlateCodeBlockBackground, chromeShape(RoundedCornerShape(4.dp)))
+                            .border(1.dp, if (sunlight) SlateCodeBlockBorderLight else SlateCodeBlockBorder, chromeShape(RoundedCornerShape(4.dp)))
                             .padding(10.dp)
                             .pin(base, piece.length),
                     ) {
                         val marked = mark(AnnotatedString(block.text), base)
+                        val codeTextColor = if (sunlight) SlateCodeBlockTextLight else SlateCodeBlockText
                         val codeFontSize = if (readerStyle) ReaderCodeTextSize * scale else (fontSize.value * 0.88f).sp
                         val codeLineHeight = if (readerStyle) ReaderCodeLineHeight * scale else (fontSize.value * 1.35f).sp
                         if (scrollWide) {
@@ -209,7 +248,7 @@ fun MarkdownText(
                                 fontFamily = codeFontFamily,
                                 fontSize = codeFontSize,
                                 lineHeight = codeLineHeight,
-                                color = color,
+                                color = codeTextColor,
                                 softWrap = false,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -222,7 +261,7 @@ fun MarkdownText(
                                 fontFamily = codeFontFamily,
                                 fontSize = codeFontSize,
                                 lineHeight = codeLineHeight,
-                                color = color,
+                                color = codeTextColor,
                                 modifier = Modifier.fillMaxWidth().testTag("md-code"),
                             )
                         }
@@ -434,8 +473,11 @@ private fun MarkdownTable(
     onSessionLink: ((String) -> Unit)? = null,
 ) {
     val material3 = LocalMaterial3.current
+    val sunlight = LocalSunlight.current
     val context = LocalContext.current
     val kitColors = kit()
+    val cellCodeColor = if (sunlight) SlateInlineCodeLight else SlateInlineCode
+    val cellCodeBg = if (sunlight) SlateInlineCodeBackgroundLight else SlateInlineCodeBackground
     val columns = maxOf(table.header.size, table.rows.maxOfOrNull { it.size } ?: 0)
     val rows = listOf(table.header) + table.rows
     val cellCount = rows.size * columns
@@ -456,14 +498,15 @@ private fun MarkdownTable(
                     cellAt += length
                     if (c < columns - 1) cellAt += 1
                     MarkdownLinkedText(
-                        markdownAnnotated(
+                        markdownChatAnnotated(
                             runs,
                             linkColor,
-                            codeBg,
-                            if (LocalReaderStyle.current) FontFamily.SansSerif else FontFamily.Monospace,
+                            cellCodeColor,
+                            cellCodeBg,
+                            FontFamily.Monospace,
                             mentionChats,
                             onSessionLink,
-                        ) { openMarkdownUrl(context, it) }.marking(at, matchHits, activeHit, kitColors),
+                        ) { openMarkdownUrl(context, it) }.marked.marking(at, matchHits, activeHit, kitColors),
                         fontSize = if (LocalReaderStyle.current) ReaderCodeTextSize * (fontSize.value / ReaderTextSize.value) else if (LocalMaterial3.current) MaterialTheme.typography.bodyMedium.fontSize * (fontSize.value / 15f) else (fontSize.value * 0.92f).sp,
                         lineHeight = if (LocalReaderStyle.current) ReaderCodeLineHeight * (fontSize.value / ReaderTextSize.value) else TextUnit.Unspecified,
                         color = color,
@@ -510,6 +553,8 @@ private fun MarkdownTable(
     }
 }
 
+private fun quoteAccent(sunlight: Boolean): Color = if (sunlight) SlateAccentBlueLight else SlateAccentBlue
+
 private fun headingScale(level: Int): Float = when (level) {
     1 -> 1.35f
     2 -> 1.22f
@@ -517,66 +562,119 @@ private fun headingScale(level: Int): Float = when (level) {
     else -> 1.0f
 }
 
-internal fun markdownAnnotated(
+internal data class ChatMentionSlot(val slot: String, val label: String, val session: String)
+internal data class ChatInlineText(val marked: AnnotatedString, val mentions: List<ChatMentionSlot>)
+
+internal fun markdownChatAnnotated(
     runs: List<InlineRun>,
     linkColor: Color,
+    codeColor: Color,
     codeBg: Color,
-    codeFontFamily: FontFamily = FontFamily.Monospace,
-    mentionChats: List<MentionChat> = emptyList(),
-    onSessionLink: ((String) -> Unit)? = null,
-    onUrlClick: ((String) -> Unit)? = null,
-): AnnotatedString = buildAnnotatedString {
-    val linkStyle = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)
-    val urlListener = onUrlClick?.let { open ->
-        LinkInteractionListener { link -> if (link is LinkAnnotation.Url) open(link.url) }
-    }
-    runs.forEach { run ->
-        val style = SpanStyle(
-            fontWeight = if (run.bold) FontWeight.Bold else null,
-            fontStyle = if (run.italic) FontStyle.Italic else null,
-            fontFamily = if (run.code) codeFontFamily else null,
-            background = if (run.code) codeBg else Color.Unspecified,
-            textDecoration = if (run.strike) TextDecoration.LineThrough else null,
-        )
-        val url = run.url
-        when {
-            url != null -> withLink(
-                LinkAnnotation.Url(url, TextLinkStyles(linkStyle), urlListener),
-            ) {
-                withStyle(style) { append(run.text) }
-            }
-            run.code || mentionChats.isEmpty() -> withStyle(style) { append(run.text) }
-            else -> appendSessionLinked(run.text, style, linkStyle, mentionChats, onSessionLink)
-        }
-    }
-}
-
-private fun AnnotatedString.Builder.appendSessionLinked(
-    text: String,
-    style: SpanStyle,
-    linkStyle: SpanStyle,
+    codeFontFamily: FontFamily,
     mentionChats: List<MentionChat>,
     onSessionLink: ((String) -> Unit)?,
+    onUrlClick: ((String) -> Unit)?,
+): ChatInlineText {
+    val mentions = ArrayList<ChatMentionSlot>()
+    val marked = buildAnnotatedString {
+        val linkStyle = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)
+        val urlListener = onUrlClick?.let { open ->
+            LinkInteractionListener { link -> if (link is LinkAnnotation.Url) open(link.url) }
+        }
+        runs.forEach { run ->
+            val style = SpanStyle(
+                fontWeight = if (run.bold) FontWeight.Bold else null,
+                fontStyle = if (run.italic) FontStyle.Italic else null,
+                fontFamily = if (run.code) codeFontFamily else null,
+                background = if (run.code) codeBg else Color.Unspecified,
+                color = if (run.code) codeColor else Color.Unspecified,
+                textDecoration = if (run.strike) TextDecoration.LineThrough else null,
+            )
+            val url = run.url
+            when {
+                url != null -> withLink(
+                    LinkAnnotation.Url(url, TextLinkStyles(linkStyle), urlListener),
+                ) {
+                    withStyle(style) { append(run.text) }
+                }
+                run.code || mentionChats.isEmpty() -> withStyle(style) { append(run.text) }
+                else -> appendChatSessionLinked(run.text, style, mentionChats, mentions)
+            }
+        }
+    }
+    return ChatInlineText(marked, mentions)
+}
+
+private fun AnnotatedString.Builder.appendChatSessionLinked(
+    text: String,
+    style: SpanStyle,
+    mentionChats: List<MentionChat>,
+    mentions: MutableList<ChatMentionSlot>,
 ) {
-    val spans = ChatSessionLink.spans(text, mentionChats)
+    val spans = LiveMention.spans(text, mentionChats)
     if (spans.isEmpty()) {
         withStyle(style) { append(text) }
         return
     }
-    val sessionListener = onSessionLink?.let { open ->
-        LinkInteractionListener { link -> if (link is LinkAnnotation.Clickable) open(link.tag) }
-    }
     var cursor = 0
-    for (span in spans) {
+    spans.forEach { span ->
         if (span.start > cursor) withStyle(style) { append(text, cursor, span.start) }
-        withLink(
-            LinkAnnotation.Clickable(span.session, TextLinkStyles(linkStyle), sessionListener),
-        ) {
-            withStyle(style) { append(text, span.start, span.end) }
-        }
+        val label = text.substring(span.start, span.end)
+        val slot = "mention:${mentions.size}:${span.start}"
+        appendInlineContent(slot, label)
+        mentions += ChatMentionSlot(slot, label, span.session)
         cursor = span.end
     }
     if (cursor < text.length) withStyle(style) { append(text, cursor, text.length) }
+}
+
+@Composable
+private fun mentionInlineContent(
+    rendered: ChatInlineText,
+    fontSize: TextUnit,
+    onSessionLink: ((String) -> Unit)?,
+): Map<String, InlineTextContent> {
+    if (rendered.mentions.isEmpty()) return emptyMap()
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val badge = with(density) { MentionBadgeSize.roundToPx() }
+    val clickable = onSessionLink != null
+    return remember(rendered, fontSize, density, badge, clickable) {
+        val textStyle = TextStyle(fontFamily = chatFontFamily(), fontSize = fontSize, lineHeight = fontSize)
+        rendered.mentions.associate { mention ->
+            val measured = measurer.measure(AnnotatedString(mention.label), style = textStyle).size
+            val height = maxOf(measured.height, badge).coerceAtLeast(1)
+            val width = measured.width + badge
+            mention.slot to InlineTextContent(
+                Placeholder(
+                    with(density) { width.toSp() },
+                    with(density) { height.toSp() },
+                    PlaceholderVerticalAlign.TextCenter,
+                ),
+            ) { _ ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    MentionTargetBadge(mention.session, clickable) { onSessionLink?.invoke(mention.session) }
+                    BasicText(mention.label, style = textStyle, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+internal val MentionBadgeSize = 14.dp
+
+@Composable
+internal fun MentionTargetBadge(session: String, clickable: Boolean, onClick: (() -> Unit)?) {
+    val tint = LiveMention.badgeColor(LocalSunlight.current)
+    Box(
+        Modifier
+            .size(MentionBadgeSize)
+            .background(tint.copy(alpha = 0.18f), RoundedCornerShape(percent = 50))
+            .then(if (clickable && onClick != null) Modifier.clickable(onClickLabel = "Open $session", onClick = onClick) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(6.dp).background(tint, RoundedCornerShape(percent = 50)))
+    }
 }
 
 @Composable
@@ -588,6 +686,7 @@ internal fun MarkdownLinkedText(
     modifier: Modifier = Modifier,
     fontWeight: FontWeight? = null,
     fontStyle: FontStyle? = null,
+    inlineContent: Map<String, InlineTextContent> = emptyMap(),
 ) {
     BasicText(
         text = annotated,
@@ -600,6 +699,7 @@ internal fun MarkdownLinkedText(
             fontStyle = fontStyle,
             fontFamily = chatFontFamily(),
         ),
+        inlineContent = inlineContent,
     )
 }
 
