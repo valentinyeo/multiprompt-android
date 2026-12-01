@@ -113,15 +113,14 @@ internal object Kit {
     val BubbleGap = 6.dp
     val SideChange = 16.dp
     val RowHeight = 52.dp
-    val ControlHeight = 48.dp
-    val SplitPillHeight = 36.dp
+    val ControlHeight = 40.dp
     val ComposerShape = RoundedCornerShape(ControlHeight / 2)
-    val ControlInnerSize = 36.dp
+    val ControlInnerSize = 32.dp
     val ControlIconSize = 20.dp
     val MiniControlSize = 32.dp
     val MiniIconSize = 16.dp
     val InnerInset = (ControlHeight - ControlInnerSize) / 2
-    val ControlTextInset = 5.dp
+    val ControlTextInset = 4.dp
 
     val Heading = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 20.sp, lineHeight = 30.sp)
     val Body = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 26.sp)
@@ -186,7 +185,8 @@ internal fun KitOptionPill(
     val colors = kit()
     Box(
         modifier
-            .height(Kit.MiniControlSize)
+            .minimumInteractiveComponentSize()
+            .height(Kit.ControlHeight)
             .kitSurface(
                 Kit.PillShape,
                 if (selected) colors.surfaceRaised else colors.surface,
@@ -218,6 +218,7 @@ internal fun KitRoundButton(
     val colors = kit()
     Box(
         modifier
+            .minimumInteractiveComponentSize()
             .size(Kit.ControlHeight)
             .alpha(if (enabled) 1f else 0.45f)
             .kitSurface(CircleShape)
@@ -298,7 +299,7 @@ internal fun KitExpandButton(
 @Composable
 internal fun KitTitlePill(text: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     Box(
-        modifier.heightIn(min = Kit.ControlHeight).kitSurface().let { if (onClick != null) it.clickable(role = Role.Button, onClick = onClick) else it }
+        modifier.height(Kit.ControlHeight).kitSurface().let { if (onClick != null) it.clickable(role = Role.Button, onClick = onClick) else it }
             .padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -369,7 +370,7 @@ internal fun KitSplitPill(
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.height(Kit.SplitPillHeight).clip(Kit.PillShape).background(
+            Modifier.height(Kit.ControlHeight).clip(Kit.PillShape).background(
                 if (selected) colors.text else colors.surface,
                 Kit.PillShape,
             ).let { if (selected) it else it.border(Kit.OutlineWidth, colors.outline, Kit.PillShape) }

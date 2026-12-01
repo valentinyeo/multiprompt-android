@@ -11,7 +11,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -163,6 +165,42 @@ class MultibotToolCardTest {
         assertTrue(thinking.prose)
         assertEquals("Target selection resolved to the inbox", thinking.target)
         assertTrue(!toolRow(tool.copy(detail = "config.json")).prose)
+    }
+
+    @Test fun expandedDiffCardHidesRawJsonDetailAndShowsTheOutputOnce() {
+        val json = """{"description":"Update config","file_path":"/home/verifyssh/config.json","new_string":"added","old_string":"removed"}"""
+        listOf(json, "TOOL_OUTPUT_218", "Edited config.json\nTOOL_OUTPUT_218").forEach { detail ->
+            assertEquals("detail $detail", null, expandedToolDetail(tool.copy(detail = detail)))
+        }
+        assertEquals(null, expandedToolDetail(tool.copy(detail = "config.json")))
+        assertEquals("first line", expandedToolDetail(tool.copy(detail = "first line")))
+        assertEquals(json, expandedToolDetail(tool.copy(detail = json, diff = null)))
+        compose.setContent {
+            MaterialTheme {
+                MultibotMessageBlocks(MultibotMessage(id = "m", role = "assistant", text = "", blocks = listOf(tool.copy(detail = json))))
+            }
+        }
+        compose.onNodeWithText("Edited").performClick()
+        compose.onNodeWithText("TOOL_OUTPUT_218").assertIsDisplayed()
+        compose.onNodeWithText("+added").assertIsDisplayed()
+        compose.onNodeWithText("-removed").assertIsDisplayed()
+        compose.onNodeWithText("file_path", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun toolCallsChipKeepsAGapBelowTheReplyText() {
+        val belowProse = mutableStateOf(true)
+        compose.setContent {
+            MaterialTheme {
+                MultibotMessageBlocks(
+                    MultibotMessage(id = "m", role = "assistant", text = "Done", blocks = listOf(tool)),
+                    clusterTools = true,
+                    belowProse = belowProse.value,
+                )
+            }
+        }
+        assertEquals(ToolClusterProseGap.value, compose.onNodeWithTag("tool-cluster-m").getBoundsInRoot().top.value, 0.5f)
+        compose.runOnIdle { belowProse.value = false }
+        assertEquals(0f, compose.onNodeWithTag("tool-cluster-m").getBoundsInRoot().top.value, 0.5f)
     }
 
     @Test fun toolOnlyTurnsUseCompactBubblePadding() {

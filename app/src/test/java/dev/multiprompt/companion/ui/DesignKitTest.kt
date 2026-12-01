@@ -64,6 +64,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.util.ReflectionHelpers
 
+private const val TouchTarget = 48f
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "w390dp-h844dp-mdpi")
@@ -196,19 +198,18 @@ class DesignKitTest {
                 }
             }
         }
-        assertEquals(36f, Kit.SplitPillHeight.value, 0.01f)
-        assertEquals(48f, Kit.ControlHeight.value, 0.01f)
+        assertEquals(40f, Kit.ControlHeight.value, 0.01f)
         listOf("split-selected", "split-plain").forEach { tag ->
             val node = compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode()
-            assertEquals("$tag keeps its 48dp touch target", Kit.ControlHeight.value, node.boundsInRoot.height, 0.01f)
+            assertEquals("$tag keeps its 48dp touch target", TouchTarget, node.boundsInRoot.height, 0.01f)
             val bitmap = capture(tag)
             val column = bitmap.width / 2
             val paintedRows = (0 until bitmap.height).filter { bitmap.getPixel(column, it) != night.page.toArgb() }
-            assertEquals("$tag paints a compact 36dp pill", Kit.SplitPillHeight.value.toInt(), paintedRows.last() - paintedRows.first() + 1)
+            assertEquals("$tag paints a compact pill at the control height", Kit.ControlHeight.value.toInt(), paintedRows.last() - paintedRows.first() + 1)
             assertPixel(bitmap, column, 0, night.page, "$tag top padding")
             assertPixel(bitmap, column, bitmap.height - 1, night.page, "$tag bottom padding")
             val expected = if (tag == "split-selected") night.text else night.surface
-            val inset = (bitmap.height - Kit.SplitPillHeight.value.toInt()) / 2
+            val inset = (bitmap.height - Kit.ControlHeight.value.toInt()) / 2
             assertPixel(bitmap, column, inset + 3, expected, "$tag pill fill")
         }
         compose.onNodeWithText("Favorites").performClick()
@@ -218,6 +219,34 @@ class DesignKitTest {
             click(Offset(center.x, height.toFloat() - 1f))
         }
         compose.runOnIdle { assertEquals("Padding above and below the pill stays clickable", 3, clicks) }
+    }
+
+    @Test
+    fun everyChromePillAndRoundButtonPaintsOneHeightAndKeepsA48dpTouchTarget() {
+        assertEquals(40f, Kit.ControlHeight.value, 0.01f)
+        assertEquals("the jump to bottom circle matches the round buttons", Kit.ControlHeight, ReaderJumpSize)
+        compose.setContent {
+            Page {
+                KitTitlePill("Inbox", Modifier.testTag("title"), onClick = {})
+                KitRoundButton({}, Icons.Default.MoreVert, "More", Modifier.testTag("round"))
+                KitSplitPill("All", selected = false, onClick = {}, modifier = Modifier.testTag("split"))
+                KitOptionPill("Add image", selected = false, onClick = {}, modifier = Modifier.testTag("option"))
+                KitPrimaryButton("Done", {}, Modifier.testTag("primary"))
+                KitSecondaryButton("Cancel", {}, Modifier.testTag("secondary"))
+                KitInboxPill("Inbox", 3, {}, Modifier.testTag("inbox"))
+            }
+        }
+        val height = Kit.ControlHeight.value.toInt()
+        listOf("title", "round", "split", "option", "primary", "secondary", "inbox").forEach { tag ->
+            val bitmap = capture(tag)
+            val column = bitmap.width / 2
+            val painted = (0 until bitmap.height).count { bitmap.getPixel(column, it) != 0 }
+            assertEquals("$tag paints exactly Kit.ControlHeight", height, painted)
+            val touch = compose.onNodeWithTag(tag).fetchSemanticsNode().touchBoundsInRoot
+            assertTrue("$tag keeps a 48dp touch target: $touch", touch.width >= TouchTarget && touch.height >= TouchTarget)
+        }
+        val source = File("src/main/java/dev/multiprompt/companion/ui/DesignKit.kt").readText()
+        assertFalse("Kit.SplitPillHeight must stay removed", source.contains("SplitPillHeight"))
     }
 
     @Test
