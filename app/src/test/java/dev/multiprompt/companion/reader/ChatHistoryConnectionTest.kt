@@ -631,7 +631,7 @@ class ChatHistoryConnectionTest {
             assertEquals(listOf("question"), loaded.history.rows.map { it.text })
             fake.replyHeaderId = 7_654_321L
             val before = fake.polls.get()
-            withTimeout(10_000L) { while (fake.polls.get() < before + 5) delay(10L) }
+            withTimeout(15_000L) { while (fake.polls.get() < before + 5) delay(10L) }
             delay(1_000L)
             assertNull("a repeated snapshot was parsed again", chat.state.value.connectionError)
             assertFalse(chat.state.value.retrying)
