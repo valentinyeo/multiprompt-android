@@ -270,6 +270,7 @@ import dev.multiprompt.companion.reader.SessionReaderConnection
 import dev.multiprompt.companion.skills.NativeSkill
 import dev.multiprompt.companion.skills.NativeSkills
 import dev.multiprompt.companion.data.ReminderTimeParser
+import dev.multiprompt.companion.data.SessionBucketFilter
 import dev.multiprompt.companion.data.InboxOrder
 import dev.multiprompt.companion.data.InboxSplitFilter
 import dev.multiprompt.companion.data.PinnedChats
@@ -278,7 +279,6 @@ import dev.multiprompt.companion.data.SessionSearch
 import dev.multiprompt.companion.data.SnippetStore
 import dev.multiprompt.companion.data.Snippets
 import dev.multiprompt.companion.data.UnreadCount
-import dev.multiprompt.companion.data.UnreadOnlyFilter
 import dev.multiprompt.companion.data.SessionHistorySearch
 import dev.multiprompt.companion.ssh.HostKeyWarning
 import dev.multiprompt.companion.ssh.SshProblem
@@ -2010,22 +2010,23 @@ internal fun SessionsScreen(
     }
     val normalizedQuery = searchQuery.trim()
     val workspaceNames = state.workspaces.associate { it.id to it.name }
-    val matchingSessions = UnreadOnlyFilter.visible(state.inboxSessions, state.unreadSessionKeys, state.unreadOnly, normalizedQuery.isNotBlank())
+    val matchingSessions = SessionBucketFilter.visible(
+        sessions = state.inboxSessions,
+        bucket = state.sessionBucket,
+        archivedKeys = state.archivedSessionKeys,
+        unreadKeys = state.unreadSessionKeys,
+        unreadOnly = state.unreadOnly,
+        searching = normalizedQuery.isNotBlank(),
+    )
         .filterNot { isHiddenAsMuted(it, state.accountLayout, state.accountHosts, state.selectedWorkspaceId, normalizedQuery.isNotBlank()) }
         .filter { session ->
             val key = SessionReadStore.key(session.hostId, session.name)
-            (when (state.sessionBucket) {
-                SessionBucket.OPEN -> !session.multibotArchived && key !in state.archivedSessionKeys
-                SessionBucket.WAITING -> !session.multibotArchived && key in state.archivedSessionKeys
-                SessionBucket.ARCHIVE -> session.multibotArchived
-                SessionBucket.DISSOLVED -> false
-            }) &&
-                InboxSplitFilter.accepts(
-                    selectedWorkspaceId = state.selectedWorkspaceId,
-                    workspaceId = state.sessionWorkspaceIds[key],
-                    searching = normalizedQuery.isNotBlank(),
-                    favorite = isFavoriteSession(session, state.accountLayout, state.accountHosts),
-                ) &&
+            InboxSplitFilter.accepts(
+                selectedWorkspaceId = state.selectedWorkspaceId,
+                workspaceId = state.sessionWorkspaceIds[key],
+                searching = normalizedQuery.isNotBlank(),
+                favorite = isFavoriteSession(session, state.accountLayout, state.accountHosts),
+            ) &&
                 SessionSearch.matches(
                     session = session,
                     query = normalizedQuery,

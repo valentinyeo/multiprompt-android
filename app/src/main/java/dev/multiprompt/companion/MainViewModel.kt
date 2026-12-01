@@ -27,6 +27,7 @@ import dev.multiprompt.companion.model.RecentFolders
 import dev.multiprompt.companion.model.ProjectDirs
 import dev.multiprompt.companion.model.RemoteDirectory
 import dev.multiprompt.companion.model.RefreshMerge
+import dev.multiprompt.companion.model.SessionWake
 import dev.multiprompt.companion.data.UnreadCount
 import dev.multiprompt.companion.room.roomRecipients
 import dev.multiprompt.companion.room.RoomHosts
@@ -36,6 +37,7 @@ import dev.multiprompt.companion.notify.ReplyNotificationPolicy
 import dev.multiprompt.companion.notify.ReplyNotifier
 import dev.multiprompt.companion.data.InboxOrder
 import dev.multiprompt.companion.data.SessionReadStore
+import dev.multiprompt.companion.data.SessionBucketFilter
 import dev.multiprompt.companion.data.RetiredHosts
 import dev.multiprompt.companion.data.SessionSearch
 import dev.multiprompt.companion.data.SessionHistoryHit
@@ -1246,23 +1248,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .toMap()
         val idleObservations = if (!final) current.waitingIdleObservations else sessions.mapNotNull { session ->
             val key = SessionReadStore.key(session.hostId, session.name)
-            val observations = if (TmuxText.isWaitingForInput(session.preview, session.agent)) {
+            val observations = if (SessionWake.idleObservation(session, sessionReads.archivedAt(session))) {
                 ((current.waitingIdleObservations[key] ?: 0) + 1).coerceAtMost(IDLE_OBSERVATIONS_TO_RELEASE)
             } else {
                 0
             }
             observations.takeIf { it > 0 }?.let { key to it }
         }.toMap()
-        val archivedKeys = AccountHostMap.withAccountSessions(sessions, current.accountLayout, mapping)
+        val needsAttentionNow = AccountHostMap.withAccountSessions(sessions, current.accountLayout, mapping)
             .filter { session ->
                 val key = SessionReadStore.key(session.hostId, session.name)
+                SessionWake.needsAttention(
+                    session = session,
+                    archivedAtEpochSeconds = sessionReads.archivedAt(session),
+                    replyWaitingNow = SessionWake.waitingForReplyNow(session),
+                ) || (idleObservations[key] ?: 0) >= IDLE_OBSERVATIONS_TO_RELEASE
+            }
+            .mapTo(mutableSetOf()) { SessionReadStore.key(it.hostId, it.name) }
+        val archivedKeys = AccountHostMap.withAccountSessions(sessions, current.accountLayout, mapping)
+            .filter { session ->
                 sessionReads.isArchived(
                     session,
-                    needsAttention = (idleObservations[key] ?: 0) >= IDLE_OBSERVATIONS_TO_RELEASE,
+                    needsAttention = SessionReadStore.key(session.hostId, session.name) in needsAttentionNow,
                     restoreReleased = final,
                 )
             }
             .mapTo(mutableSetOf()) { SessionReadStore.key(it.hostId, it.name) }
+        val wokeKeys = mutableSetOf<String>()
+        if (final) sessions.forEach { session ->
+            val key = SessionReadStore.key(session.hostId, session.name)
+            if (key in archivedKeys || sessionReads.archivedAt(session) == null) return@forEach
+            val woke = session.isMultibot && key in current.archivedSessionKeys && key in needsAttentionNow
+            sessionReads.restore(session)
+            if (woke) {
+                sessionReads.markUnread(session)
+                wokeKeys += key
+            }
+        }
         val orderedWorkspaces = current.workspaces
         val workspaceSplitIds = listOf(null) + orderedWorkspaces.map { it.id }
         val visibleSplitIds = current.copy(workspaceSplitIds = workspaceSplitIds).visibleWorkspaceSplitIds
@@ -1329,7 +1351,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         host.dismissedHostKeyFingerprint == "${key.type} ${key.fingerprint}"
                 }?.let { result.hostId to it }
             }.toMap(),
-            unreadSessionKeys = unreadKeys,
+            unreadSessionKeys = unreadKeys + wokeKeys,
             unreadCounts = unreadCounts,
             repliedSessionKeys = current.repliedSessionKeys + replied,
             archivedSessionKeys = archivedKeys,
@@ -2938,17 +2960,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val hostKey: PresentedHostKey? = null,
     )
 
-    private fun inboxTopToBottom(state: AppUiState): List<TmuxSession> = state.inboxSessions
+    private fun inboxTopToBottom(state: AppUiState): List<TmuxSession> = SessionBucketFilter.visible(
+        sessions = state.inboxSessions,
+        bucket = state.sessionBucket,
+        archivedKeys = state.archivedSessionKeys,
+        unreadKeys = state.unreadSessionKeys,
+        unreadOnly = state.unreadOnly,
+    )
         .filterNot { isHiddenAsMuted(it, state.accountLayout, state.accountHosts, state.selectedWorkspaceId) }
         .filter { session ->
             val key = SessionReadStore.key(session.hostId, session.name)
-            val archived = key in state.archivedSessionKeys
-            val bucketMatches = when (state.sessionBucket) {
-                SessionBucket.ARCHIVE, SessionBucket.DISSOLVED -> archived
-                SessionBucket.WAITING -> archived
-                SessionBucket.OPEN -> !archived
-            }
-            bucketMatches && when (state.selectedWorkspaceId) {
+            when (state.selectedWorkspaceId) {
                 null -> true
                 FAVORITES_SPLIT_ID -> isFavoriteSession(session, state.accountLayout, state.accountHosts)
                 FREQUENT_SPLIT_ID -> true

@@ -1,0 +1,1 @@
+Fix Multibot sessions stuck in Done and wrong archive-next order

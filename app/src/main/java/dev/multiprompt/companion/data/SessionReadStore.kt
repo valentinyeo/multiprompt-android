@@ -92,6 +92,11 @@ class SessionReadStore(context: Context) {
         editor.apply()
     }
 
+    fun archivedAt(session: TmuxSession): Long? {
+        val archiveKey = archiveKey(session.hostId, session.name)
+        return if (preferences.contains(archiveKey)) preferences.getLong(archiveKey, Long.MAX_VALUE) else null
+    }
+
     fun isArchived(session: TmuxSession, needsAttention: Boolean, restoreReleased: Boolean = true): Boolean {
         val archiveKey = archiveKey(session.hostId, session.name)
         if (!preferences.contains(archiveKey)) return false
