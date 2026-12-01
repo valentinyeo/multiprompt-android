@@ -114,6 +114,8 @@ class SplitListBottomTest {
                 sessionInteractionEpochSeconds = mapOf(SessionReadStore.key(host.id, "older_30") to fixture.getLong("now") / 1000 + 60),
             )
         }
+        compose.waitForIdle()
+        assertEquals("Incoming activity must keep the row order frozen until the reorder tick", newest, bottomRow())
         compose.mainClock.advanceTimeBy(31_000)
         compose.waitForIdle()
         assertEquals("older_30", bottomRow())
