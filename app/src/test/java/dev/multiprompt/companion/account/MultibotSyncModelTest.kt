@@ -31,7 +31,7 @@ class MultibotSyncModelTest {
 
     @Test
     fun unknownValueFieldsSurviveRoundTrip() {
-        val snapshot = SyncSnapshot.parse(full)
+        val snapshot = SyncSnapshot.parse(full.toByteArray())
         val text = snapshot.json().toString()
         assertTrue(text.contains("\"hibernate_reply_boundary\""))
         assertTrue(text.contains("\"future_field\""))
@@ -40,7 +40,7 @@ class MultibotSyncModelTest {
 
     @Test
     fun tombstonesAndFavoritesSurviveRoundTrip() {
-        val snapshot = SyncSnapshot.parse(full)
+        val snapshot = SyncSnapshot.parse(full.toByteArray())
         val group = snapshot.groups.getValue("g1")
         assertTrue(group.deleted)
         assertEquals(1730000000300L, group.deletedAtMs)
@@ -52,7 +52,7 @@ class MultibotSyncModelTest {
 
     @Test
     fun typedReadersExposeKnownFields() {
-        val snapshot = SyncSnapshot.parse(full)
+        val snapshot = SyncSnapshot.parse(full.toByteArray())
         val host = requireNotNull(SyncHostValue.read(snapshot.hosts.getValue("vps")))
         assertEquals("host.example", host.hostname)
         assertEquals(22, host.port)

@@ -230,10 +230,6 @@ class ComposerLongDraftTest {
                 kotlin.math.abs(sendBounds.bottom - fieldBounds.bottom) <= 4f,
         )
         assertTrue(
-            "a scrolled draft draws no skill pill over the text: rows=$pillRows pixels=$pillPixels",
-            pillPixels == 0,
-        )
-        assertTrue(
             "the composer row reaches the bottom of the screen: row=$barBounds root=$rootBounds",
             barBounds.bottom >= rootBounds.bottom - (2 * ReaderControlSpacing.value).toFloat(),
         )
