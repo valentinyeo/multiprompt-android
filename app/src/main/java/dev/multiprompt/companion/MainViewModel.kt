@@ -1360,9 +1360,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (final) sessions.forEach { session ->
             val key = SessionReadStore.key(session.hostId, session.name)
             if (key in archivedKeys || sessionReads.archivedAt(session) == null) return@forEach
-            val woke = session.isMultibot && key in needsAttentionNow
+            val woke = session.isMultibot && SessionReadStore.waitingForReply(session)
             sessionReads.restore(session)
-            if (woke && !sessionReads.isUnread(session)) sessionReads.markUnread(session)
+            if (woke && !sessionReads.isUnread(session)) sessionReads.markUnread(session, preserveReadBoundary = true)
         }
         val orderedWorkspaces = current.workspaces
         val workspaceSplitIds = listOf(null) + orderedWorkspaces.map { it.id }

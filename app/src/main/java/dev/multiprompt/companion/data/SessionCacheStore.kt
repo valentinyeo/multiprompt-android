@@ -43,7 +43,8 @@ internal object SessionCacheCodec {
                         workingDirectory = item.optString("workingDirectory"),
                         title = item.optString("title"),
                         windowName = item.optString("windowName"),
-                        preview = item.optString("preview"),
+                        preview = item.optString("preview").takeUnless { item.isNull("preview") }.orEmpty()
+                            .let { if (item.optString("multibotSessionId").isNotBlank()) it.ifBlank { "New chat" } else it },
                         paneCommand = item.optString("paneCommand"),
                         hostSessionId = item.optString("hostSessionId"),
                         outputActivityEpochSeconds = item.optLong("outputActivityEpochSeconds"),
@@ -55,6 +56,10 @@ internal object SessionCacheCodec {
                         multibotSourcePath = item.optString("multibotSourcePath"),
                         multibotWorking = item.optBoolean("multibotWorking"),
                         multibotNeedsAttention = item.optBoolean("multibotNeedsAttention"),
+                        multibotLastTurnOrigin = if (item.isNull("multibotLastTurnOrigin")) "human" else item.getString("multibotLastTurnOrigin"),
+                        multibotWaitingForPermission = item.optBoolean("multibotWaitingForPermission"),
+                        multibotLastAssistantId = if (item.isNull("multibotLastAssistantId")) null else item.getString("multibotLastAssistantId"),
+                        multibotLastAssistantMs = if (item.isNull("multibotLastAssistantMs")) null else item.getLong("multibotLastAssistantMs"),
                         multibotArchived = item.optBoolean("multibotArchived"),
                         multibotUpdatedAtMs = item.optLong("multibotUpdatedAtMs"),
                         multibotRepoFaviconHash = item.optString("multibotRepoFaviconHash").takeIf { it.isNotEmpty() },
@@ -104,6 +109,10 @@ internal object SessionCacheCodec {
                     .put("multibotSourcePath", session.multibotSourcePath)
                     .put("multibotWorking", session.multibotWorking)
                     .put("multibotNeedsAttention", session.multibotNeedsAttention)
+                    .put("multibotLastTurnOrigin", session.multibotLastTurnOrigin)
+                    .put("multibotWaitingForPermission", session.multibotWaitingForPermission)
+                    .put("multibotLastAssistantId", session.multibotLastAssistantId)
+                    .put("multibotLastAssistantMs", session.multibotLastAssistantMs)
                     .put("multibotArchived", session.multibotArchived)
                     .put("multibotUpdatedAtMs", session.multibotUpdatedAtMs)
                     .put("multibotRepoFaviconHash", session.multibotRepoFaviconHash)
@@ -123,6 +132,7 @@ internal object SessionCacheCodec {
     fun persisted(hostId: String, session: TmuxSession): TmuxSession = session.copy(
         hostId = hostId,
         accountName = null,
+        preview = if (session.isMultibot) session.preview.ifBlank { "New chat" } else session.preview,
         workspaceName = session.workspaceName.takeIf { session.isMultibot }.orEmpty(),
         workspaceColor = 0,
     )

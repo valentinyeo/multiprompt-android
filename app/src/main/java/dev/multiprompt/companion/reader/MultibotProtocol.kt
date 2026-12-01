@@ -195,6 +195,8 @@ object MultibotProtocol {
         todosDone = j.optInt("todos_done"), todosTotal = j.optInt("todos_total"), cwdExists = if (j.isNull("cwd_exists")) null else j.getBoolean("cwd_exists"),
         shellAttached = if (j.isNull("shell_attached")) null else j.getBoolean("shell_attached"), archiveKillProcess = j.optBoolean("archive_kill_process"),
         repoFaviconHash = j.string("repo_favicon_hash"),
+        lastTurnOrigin = j.string("last_turn_origin") ?: "human",
+        waitingForPermission = j.optBoolean("waiting_for_permission"),
     )
 
     private fun message(j: JSONObject): MultibotMessage {
@@ -221,6 +223,7 @@ object MultibotProtocol {
         .put("id", id).put("agent", agent).put("title", title).put("cwd", cwd ?: JSONObject.NULL)
         .put("source_path", sourcePath).put("updated_at_ms", updatedAtMs).put("working", working)
         .put("todos_done", todosDone).put("todos_total", todosTotal)
+        .put("last_turn_origin", lastTurnOrigin).put("waiting_for_permission", waitingForPermission)
         .put("needs_attention", needsAttention).put("archived", archived).put("archive_kill_process", archiveKillProcess)
         .putOpt("cwd_exists", cwdExists).putOpt("shell_attached", shellAttached)
         .putOpt("last_assistant_id", lastAssistantId).putOpt("last_assistant_preview", lastAssistantPreview)
@@ -264,19 +267,22 @@ data class MultibotSessionSummary(
     val contextTokens: Long? = null, val contextLimit: Long? = null, val todosDone: Int = 0, val todosTotal: Int = 0,
     val cwdExists: Boolean? = null, val shellAttached: Boolean? = null, val archiveKillProcess: Boolean = false,
     val repoFaviconHash: String? = null,
+    val lastTurnOrigin: String = "human", val waitingForPermission: Boolean = false,
 ) {
     fun toTmuxSession(hostId: String): TmuxSession = TmuxSession(
         hostId = hostId, name = id, windows = 1, attachedClients = if (shellAttached == true) 1 else 0,
         lastActivityEpochSeconds = updatedAtMs / 1000, workingDirectory = cwd.orEmpty(), title = title,
-        preview = lastAssistantPreview.orEmpty(), workspaceName = workspace.orEmpty(),
+        preview = lastAssistantPreview?.takeIf { it.isNotBlank() } ?: "New chat", workspaceName = workspace.orEmpty(),
         outputActivityEpochSeconds = (lastAssistantMs ?: updatedAtMs) / 1000,
-        replyAtEpochSeconds = lastAssistantMs?.div(1000), replyWaiting = !working && lastAssistantId != null,
+        replyAtEpochSeconds = lastAssistantMs?.div(1000), replyWaiting = !working && (lastAssistantId != null || lastAssistantMs != null),
         multibotSessionId = id, multibotAgent = agent, multibotSourcePath = sourcePath,
         multibotWorking = working, multibotNeedsAttention = needsAttention, multibotArchived = archived,
         multibotSubworkers = subworkers.map { SessionWorker(it.pid, it.label, it.ticket, it.cwd, it.runtime, it.model, it.startedAtMs) },
         multibotModel = model, multibotEffort = effort,
         multibotUpdatedAtMs = maxOf(updatedAtMs, lastAssistantMs ?: 0L),
         multibotRepoFaviconHash = repoFaviconHash,
+        multibotLastTurnOrigin = lastTurnOrigin, multibotWaitingForPermission = waitingForPermission,
+        multibotLastAssistantId = lastAssistantId, multibotLastAssistantMs = lastAssistantMs,
     )
 }
 
@@ -353,9 +359,14 @@ fun TmuxSession.toMultibotSummary(): MultibotSessionSummary = MultibotSessionSum
     title = title,
     cwd = workingDirectory.takeIf { it.isNotBlank() },
     sourcePath = multibotSourcePath,
-    updatedAtMs = lastActivityEpochSeconds * 1000,
+    updatedAtMs = multibotUpdatedAtMs.takeIf { it > 0 } ?: (lastActivityEpochSeconds * 1000),
     working = multibotWorking,
     needsAttention = multibotNeedsAttention,
+    lastTurnOrigin = multibotLastTurnOrigin,
+    waitingForPermission = multibotWaitingForPermission,
+    lastAssistantId = multibotLastAssistantId,
+    lastAssistantMs = multibotLastAssistantMs,
+    lastAssistantPreview = preview.takeIf { it.isNotBlank() } ?: "New chat",
     archived = multibotArchived,
     workspace = workspaceName.takeIf { it.isNotBlank() },
     subworkers = multibotSubworkers.map { MultibotSubworker(it.pid, it.label, it.ticket, it.cwd, it.runtime, it.model, it.startedAtMs) },

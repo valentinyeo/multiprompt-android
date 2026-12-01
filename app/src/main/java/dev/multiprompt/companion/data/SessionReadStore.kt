@@ -13,7 +13,8 @@ class SessionReadStore(context: Context) {
     private val preferences = context.getSharedPreferences("session_read_state", Context.MODE_PRIVATE)
 
     fun isUnread(session: TmuxSession): Boolean =
-        session.replyActivityEpochSeconds > preferences.getLong(key(session.hostId, session.name), 0L)
+        preferences.getBoolean("$WAKE_UNREAD_PREFIX${key(session.hostId, session.name)}", false) ||
+            session.replyActivityEpochSeconds > preferences.getLong(key(session.hostId, session.name), 0L)
 
     fun readAt(session: TmuxSession): Long = preferences.getLong(key(session.hostId, session.name), 0L)
 
@@ -50,7 +51,9 @@ class SessionReadStore(context: Context) {
     }
 
     fun markRead(session: TmuxSession) {
-        preferences.edit().remove("$UNREAD_MESSAGE_PREFIX${key(session.hostId, session.name)}").apply()
+        preferences.edit()
+            .remove("$UNREAD_MESSAGE_PREFIX${key(session.hostId, session.name)}")
+            .remove("$WAKE_UNREAD_PREFIX${key(session.hostId, session.name)}").apply()
         cancelReminder(session)
         val readAt = maxOf(session.replyActivityEpochSeconds, System.currentTimeMillis() / 1000)
         preferences.edit().putLong(key(session.hostId, session.name), readAt).apply()
@@ -59,11 +62,12 @@ class SessionReadStore(context: Context) {
         ))
     }
 
-    fun markUnread(session: TmuxSession) {
+    fun markUnread(session: TmuxSession, preserveReadBoundary: Boolean = false) {
         saveUnreadCountState(session, UnreadCount.unread(unreadCountState(session)))
-        preferences.edit()
-            .putLong(key(session.hostId, session.name), session.replyActivityEpochSeconds - 1)
-            .apply()
+        val editor = preferences.edit()
+        if (preserveReadBoundary) editor.putBoolean("$WAKE_UNREAD_PREFIX${key(session.hostId, session.name)}", true)
+        else editor.putLong(key(session.hostId, session.name), session.replyActivityEpochSeconds - 1)
+        editor.apply()
     }
 
     fun lastInteractedAt(session: TmuxSession): Long =
@@ -81,10 +85,16 @@ class SessionReadStore(context: Context) {
 
     fun archiveUntil(session: TmuxSession, resumeAtEpochSeconds: Long?) {
         markRead(session)
-        val archivedAt = maxOf(session.replyActivityEpochSeconds, System.currentTimeMillis() / 1000)
+        val archivedAtMs = maxOf(session.replyActivityEpochSeconds * 1000, System.currentTimeMillis())
+        val archivedAt = archivedAtMs / 1000
+        val sessionKey = key(session.hostId, session.name)
         val editor = preferences.edit()
             .putLong(key(session.hostId, session.name), archivedAt)
             .putLong(archiveKey(session.hostId, session.name), archivedAt)
+            .putLong("$ARCHIVE_MS_PREFIX$sessionKey", archivedAtMs)
+            .putLong("$ARCHIVE_ACTIVITY_PREFIX$sessionKey", session.lastActivityEpochSeconds)
+            .putString("$ARCHIVE_ASSISTANT_ID_PREFIX$sessionKey", session.multibotLastAssistantId)
+            .putLong("$ARCHIVE_ASSISTANT_MS_PREFIX$sessionKey", session.multibotLastAssistantMs ?: 0L)
         if (resumeAtEpochSeconds == null) {
             editor.remove(archiveUntilKey(session.hostId, session.name))
             editor.remove(reminderKey(session.hostId, session.name))
@@ -118,7 +128,16 @@ class SessionReadStore(context: Context) {
                 archivedAtEpochSeconds = archivedAt,
                 resumeAtEpochSeconds = resumeAt,
                 nowEpochSeconds = System.currentTimeMillis() / 1000,
-                needsAttention = needsAttention,
+                needsAttention = if (session.isMultibot) session.multibotNeedsAttention else needsAttention,
+                waitingForPermission = session.multibotWaitingForPermission,
+                working = session.multibotWorking,
+                lastTurnOrigin = session.multibotLastTurnOrigin,
+                agent = session.multibotAgent,
+                lastAssistantId = session.multibotLastAssistantId,
+                archivedAssistantId = preferences.getString("$ARCHIVE_ASSISTANT_ID_PREFIX${key(session.hostId, session.name)}", null),
+                lastAssistantMs = if (session.isMultibot) session.multibotLastAssistantMs ?: session.replyAtEpochSeconds?.times(1000) else null,
+                archivedAssistantMs = preferences.getLong("$ARCHIVE_ASSISTANT_MS_PREFIX${key(session.hostId, session.name)}", 0L),
+                archivedAtMs = preferences.getLong("$ARCHIVE_MS_PREFIX${key(session.hostId, session.name)}", archivedAt * 1000),
             )
         ) return true
         if (restoreReleased) restore(session)
@@ -129,6 +148,10 @@ class SessionReadStore(context: Context) {
         preferences.edit()
             .remove(archiveKey(session.hostId, session.name))
             .remove(archiveUntilKey(session.hostId, session.name))
+            .remove("$ARCHIVE_MS_PREFIX${key(session.hostId, session.name)}")
+            .remove("$ARCHIVE_ACTIVITY_PREFIX${key(session.hostId, session.name)}")
+            .remove("$ARCHIVE_ASSISTANT_ID_PREFIX${key(session.hostId, session.name)}")
+            .remove("$ARCHIVE_ASSISTANT_MS_PREFIX${key(session.hostId, session.name)}")
             .apply()
     }
 
@@ -406,6 +429,11 @@ class SessionReadStore(context: Context) {
         preferences.all.keys
             .filter {
                 it.startsWith(prefix) ||
+                    it.startsWith("$WAKE_UNREAD_PREFIX$prefix") ||
+                    it.startsWith("$ARCHIVE_MS_PREFIX$prefix") ||
+                    it.startsWith("$ARCHIVE_ACTIVITY_PREFIX$prefix") ||
+                    it.startsWith("$ARCHIVE_ASSISTANT_ID_PREFIX$prefix") ||
+                    it.startsWith("$ARCHIVE_ASSISTANT_MS_PREFIX$prefix") ||
                     it.startsWith("$UNREAD_COUNT_PREFIX$prefix") ||
                     it.startsWith("$UNREAD_MESSAGE_PREFIX$prefix") ||
                     it.startsWith("$ARCHIVE_PREFIX$prefix") ||
@@ -424,6 +452,11 @@ class SessionReadStore(context: Context) {
     companion object {
         private const val UNREAD_MESSAGE_PREFIX = "unread_message::"
         private const val UNREAD_COUNT_PREFIX = "unread_count::"
+        private const val WAKE_UNREAD_PREFIX = "wake_unread::"
+        private const val ARCHIVE_MS_PREFIX = "archive_ms::"
+        private const val ARCHIVE_ACTIVITY_PREFIX = "archive_activity::"
+        private const val ARCHIVE_ASSISTANT_ID_PREFIX = "archive_assistant_id::"
+        private const val ARCHIVE_ASSISTANT_MS_PREFIX = "archive_assistant_ms::"
         private const val ARCHIVE_PREFIX = "archive::"
         private const val ARCHIVE_UNTIL_PREFIX = "archive_until::"
         private const val REMINDER_PREFIX = "reminder::"
@@ -466,6 +499,7 @@ class SessionReadStore(context: Context) {
 
         private val SESSION_KEYED_PREFIXES = listOf(
             UNREAD_MESSAGE_PREFIX, UNREAD_COUNT_PREFIX, ARCHIVE_PREFIX, ARCHIVE_UNTIL_PREFIX, REMINDER_PREFIX,
+            WAKE_UNREAD_PREFIX, ARCHIVE_MS_PREFIX, ARCHIVE_ACTIVITY_PREFIX, ARCHIVE_ASSISTANT_ID_PREFIX, ARCHIVE_ASSISTANT_MS_PREFIX,
             MANUAL_FONT_SCALE_PREFIX, DRAFT_PREFIX, BOT_FACE_PREFIX, BOT_COLOR_PREFIX,
             BOT_PICTURE_PREFIX, BOT_SYNCED_PHOTO_PREFIX, FAVICON_PREFIX, PINNED_PAGE_PREFIX, DISPLAY_NAME_PREFIX,
             INTERACTION_PREFIX,
@@ -498,7 +532,8 @@ class SessionReadStore(context: Context) {
 
         fun waitingForReply(session: TmuxSession): Boolean {
             val waiting = session.replyWaiting ?: TmuxText.isWaitingForInput(session.preview, session.agent)
-            return if (session.isMultibot) !session.multibotWorking && (session.multibotNeedsAttention || waiting) else waiting
+            return if (session.isMultibot) session.multibotWaitingForPermission ||
+                (!session.multibotWorking && (session.multibotNeedsAttention || waiting)) else waiting
         }
 
         internal fun normalizeFontScale(scale: Float): Float =
@@ -510,10 +545,24 @@ class SessionReadStore(context: Context) {
             resumeAtEpochSeconds: Long?,
             nowEpochSeconds: Long,
             needsAttention: Boolean,
-        ): Boolean = if (resumeAtEpochSeconds != null) {
-            nowEpochSeconds < resumeAtEpochSeconds
-        } else {
-            !needsAttention
+            waitingForPermission: Boolean = false,
+            working: Boolean = false,
+            lastTurnOrigin: String = "human",
+            agent: String = "",
+            lastAssistantId: String? = null,
+            archivedAssistantId: String? = null,
+            lastAssistantMs: Long? = null,
+            archivedAssistantMs: Long? = null,
+            archivedAtMs: Long = archivedAtEpochSeconds * 1000,
+        ): Boolean {
+            if (waitingForPermission) return false
+            if (resumeAtEpochSeconds != null) return nowEpochSeconds < resumeAtEpochSeconds
+            if (agent == "shell" || working) return true
+            if (needsAttention) return false
+            if (lastTurnOrigin == "cross_session") return true
+            val newReply = (lastAssistantId != null && lastAssistantId != archivedAssistantId) ||
+                (lastAssistantMs != null && lastAssistantMs > maxOf(archivedAtMs, archivedAssistantMs ?: 0L))
+            return !newReply
         }
     }
 }

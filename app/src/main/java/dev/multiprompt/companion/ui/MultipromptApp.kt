@@ -102,6 +102,7 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Mic
@@ -144,6 +145,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -271,6 +273,11 @@ import dev.multiprompt.companion.skills.NativeSkills
 import dev.multiprompt.companion.data.ReminderTimeParser
 import dev.multiprompt.companion.data.SessionBucketFilter
 import dev.multiprompt.companion.data.InboxOrder
+import dev.multiprompt.companion.data.InboxOrderFreeze
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
 import dev.multiprompt.companion.data.InboxSplitFilter
 import dev.multiprompt.companion.data.PinnedChats
 import dev.multiprompt.companion.data.SessionReadStore
@@ -1447,6 +1454,15 @@ internal fun SessionsScreen(
     var workspaceError by remember { mutableStateOf<String?>(null) }
     var splitOrderDialogVisible by remember { mutableStateOf(false) }
     var reminderPromptSession by remember { mutableStateOf<TmuxSession?>(null) }
+    var movedToDone by remember { mutableStateOf<TmuxSession?>(null) }
+    var doneBannerBounds by remember { mutableStateOf(Rect.Zero) }
+    var scaffoldOrigin by remember { mutableStateOf(Offset.Zero) }
+    LaunchedEffect(movedToDone) {
+        if (movedToDone != null) {
+            delay(5_000)
+            movedToDone = null
+        }
+    }
     var moveSessionTarget by remember { mutableStateOf<TmuxSession?>(null) }
     var endPromptSession by remember { mutableStateOf<TmuxSession?>(null) }
     var renamePromptSession by remember { mutableStateOf<TmuxSession?>(null) }
@@ -2059,10 +2075,44 @@ internal fun SessionsScreen(
                 )
         }
     val reversedSessions = normalizedQuery.isBlank() && state.newestSessionsAtBottom
-    val visibleSessions = (if (state.selectedWorkspaceId == FREQUENT_SPLIT_ID && normalizedQuery.isBlank()) {
+    val sortedSessions = (if (state.selectedWorkspaceId == FREQUENT_SPLIT_ID && normalizedQuery.isBlank()) {
         frequentSessions(matchingSessions, state.accountLayout, state.accountHosts, etaNowMillis)
     } else SessionSearch.newestFirst(matchingSessions, state.sessionInteractionEpochSeconds, state.accountLayout, state.accountHosts))
-        .let { InboxOrder.display(it, state.pinnedSessionKeys, reversedSessions) }
+    var frozenOrder by remember(
+        state.sessionBucket, state.selectedWorkspaceId, normalizedQuery, state.unreadOnly,
+        state.newestSessionsAtBottom, state.readerSession != null, state.terminalSession != null,
+        inboxVisible,
+    ) { mutableStateOf(InboxOrderFreeze.snapshot(sortedSessions)) }
+    var refreshOrderWhenSettled by remember { mutableStateOf(false) }
+    LaunchedEffect(state.refreshing, refreshOrderWhenSettled) {
+        if (refreshOrderWhenSettled && !state.refreshing) {
+            frozenOrder = frozenOrder.refresh(sortedSessions)
+            refreshOrderWhenSettled = false
+        }
+    }
+    val freezeInbox = state.sessionBucket == SessionBucket.OPEN && normalizedQuery.isBlank() && !refreshOrderWhenSettled
+    val frozenDisplay = remember(frozenOrder, sortedSessions) { frozenOrder.display(sortedSessions) }
+    SideEffect {
+        if (freezeInbox) frozenOrder = frozenOrder.includeNew(sortedSessions)
+    }
+    val visibleSessions = InboxOrder.display(
+        if (freezeInbox) frozenDisplay.sessions else sortedSessions, state.pinnedSessionKeys, reversedSessions,
+    )
+    val pendingUpdatesCount = if (freezeInbox) frozenDisplay.pendingUpdatesCount else 0
+    val refreshInbox = {
+        movedToDone = null
+        frozenOrder = frozenOrder.refresh(sortedSessions)
+        refreshOrderWhenSettled = true
+        onRefresh()
+        onRefreshRooms()
+    }
+    val doneWorkingCount = state.inboxSessions.count {
+        it.multibotWorking && SessionBucketFilter.inBucket(it, SessionBucket.WAITING, state.archivedSessionKeys)
+    }
+    val doneTitle = if (doneWorkingCount > 0) "Done · $doneWorkingCount working" else "Done"
+    LaunchedEffect(state.sessionBucket, state.selectedWorkspaceId, state.readerSession != null, state.terminalSession != null, inboxVisible) {
+        movedToDone = null
+    }
     val visibleDissolvedSessions = if (state.sessionBucket == SessionBucket.DISSOLVED && state.selectedWorkspaceId != FAVORITES_SPLIT_ID && state.selectedWorkspaceId != FREQUENT_SPLIT_ID) {
         state.dissolvedSessions.filter { session ->
             normalizedQuery.isBlank() ||
@@ -2157,8 +2207,37 @@ internal fun SessionsScreen(
         }
     }
     Scaffold(
-        modifier = Modifier.fillMaxSize().imePadding(),
+        modifier = Modifier.fillMaxSize().imePadding()
+            .onGloballyPositioned { scaffoldOrigin = it.positionInRoot() }
+            .pointerInput(movedToDone) {
+                if (movedToDone != null) awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.any { it.pressed && !it.previousPressed && !doneBannerBounds.contains(it.position + scaffoldOrigin) }) {
+                            movedToDone = null
+                            break
+                        }
+                    }
+                }
+            },
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = {
+            movedToDone?.let { session ->
+                Row(
+                    Modifier.padding(Kit.ScreenEdge).fillMaxWidth().kitSurface()
+                        .onGloballyPositioned { doneBannerBounds = it.boundsInRoot() }
+                        .padding(horizontal = Kit.SideChange, vertical = Kit.ControlGap),
+                    horizontalArrangement = Arrangement.spacedBy(Kit.ControlGap),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Moved to Done · returns on reply or approval", Modifier.weight(1f), style = Kit.Hint, color = Kit.TextSecondary)
+                    KitSecondaryButton("Undo", onClick = {
+                        movedToDone = null
+                        onRestore(session)
+                    })
+                }
+            }
+        },
         topBar = {
             Box(Modifier.fillMaxWidth()) {
             TopFade {
@@ -2172,9 +2251,9 @@ internal fun SessionsScreen(
                 ) {
                     Box {
                         KitInboxPill(
-                            text = bucketTitle(state.sessionBucket) + if (state.unreadOnly) " · Unread" else "",
+                            text = (if (state.sessionBucket == SessionBucket.WAITING) doneTitle else bucketTitle(state.sessionBucket)) + if (state.unreadOnly) " · Unread" else "",
                             count = visibleSessions.size,
-                            onClick = { bucketMenuExpanded = true },
+                            onClick = { movedToDone = null; bucketMenuExpanded = true },
                             modifier = Modifier.semantics { contentDescription = "Switch session bucket" },
                         )
                         KitMenu(
@@ -2183,7 +2262,7 @@ internal fun SessionsScreen(
                         ) {
                             SessionBucket.entries.forEach { bucket ->
                                 KitMenuRow(
-                                    label = bucketTitle(bucket),
+                                    label = if (bucket == SessionBucket.WAITING) doneTitle else bucketTitle(bucket),
                                     onClick = {
                                         bucketMenuExpanded = false
                                         onSelectSessionBucket(bucket)
@@ -2209,6 +2288,7 @@ internal fun SessionsScreen(
                             CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp)
                         }
                         KitRoundButton(onClick = {
+                                movedToDone = null
                                 searchVisible = !searchVisible
                                 if (!searchVisible) {
                                     searchQuery = ""
@@ -2227,13 +2307,18 @@ internal fun SessionsScreen(
                                 workspaceError = null
                                 workspaceDialogVisible = true
                             },
-                            onRefresh = {
-                                onRefresh()
-                                onRefreshRooms()
-                            },
+                            onRefresh = refreshInbox,
                             onRestartIdleChats = onRestartIdleChats,
                             onAiUsage = onShowAiUsage,
                             onReleaseNotes = onReleaseNotes,
+                        )
+                    }
+                }
+                if (pendingUpdatesCount > 0) {
+                    Box(Modifier.fillMaxWidth().padding(horizontal = Kit.ScreenEdge, vertical = Kit.ControlGap), contentAlignment = Alignment.Center) {
+                        KitTitlePill(
+                            "$pendingUpdatesCount update${if (pendingUpdatesCount == 1) "" else "s"} · Tap to refresh",
+                            onClick = { frozenOrder = frozenOrder.refresh(sortedSessions) },
                         )
                     }
                 }
@@ -2335,7 +2420,7 @@ internal fun SessionsScreen(
                 if (state.cachedHostIds.isNotEmpty()) {
                     CachedSessionsNotice(
                         hostLabels = state.cachedHostIds.mapNotNull { hostLabels[it] },
-                        onRetry = onRefresh,
+                        onRetry = refreshInbox,
                         retryEnabled = !state.refreshing,
                     )
                 }
@@ -2424,116 +2509,126 @@ internal fun SessionsScreen(
             Box(Modifier.fillMaxSize().padding(padding)) {
                 EmptyState("No sessions yet", "Configure servers through the CLI, then check Host mapping in Settings.") { settingsPage = SettingsPage.MAPPING }
             }
-        } else LazyColumn(
-            Modifier
-                .fillMaxSize()
-                .horizontalSwipe(onSwitchWorkspace, PointerEventPass.Final),
-            state = sessionListState,
-            contentPadding = PaddingValues(top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + Kit.ControlGap + 4.dp),
-            reverseLayout = reversedSessions,
+        } else PullToRefreshBox(
+            isRefreshing = state.refreshing,
+            onRefresh = refreshInbox,
+            modifier = Modifier.fillMaxSize(),
         ) {
-            if (rooms.isNotEmpty()) {
-                item(key = "rooms") { roomStrip() }
-            }
-            listHostErrors.forEach { (hostId, error) ->
-                if (hostId !in listCachedHostIds && !SshProblem.isKeyRejected(error)) {
-                    item(key = "error-$hostId") { InlineError(error) }
+            LazyColumn(
+                Modifier
+                    .fillMaxSize()
+                    .horizontalSwipe(onSwitchWorkspace, PointerEventPass.Final),
+                state = sessionListState,
+                contentPadding = PaddingValues(top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + Kit.ControlGap + 4.dp),
+                reverseLayout = reversedSessions,
+            ) {
+                if (rooms.isNotEmpty()) {
+                    item(key = "rooms") { roomStrip() }
                 }
-            }
-            sessionGroups.forEach { group ->
-                val heading: () -> Unit = {
-                    val title = SessionGroups.heading(group, sessionGroups)
-                    if (title != null) {
-                        item(key = SessionGroups.key(group)) {
-                            val name = SessionGroups.renameTarget(group)
-                            KitSectionLabel(
-                                title,
-                                if (name == null) Modifier else Modifier.combinedClickable(
-                                    onClick = {},
-                                    onLongClickLabel = "Rename group",
-                                    onLongClick = {
-                                        groupDraft = name
-                                        groupError = null
-                                        renameGroupPrompt = name
-                                    },
-                                ),
+                listHostErrors.forEach { (hostId, error) ->
+                    if (hostId !in listCachedHostIds && !SshProblem.isKeyRejected(error)) {
+                        item(key = "error-$hostId") { InlineError(error) }
+                    }
+                }
+                sessionGroups.forEach { group ->
+                    val heading: () -> Unit = {
+                        val title = SessionGroups.heading(group, sessionGroups)
+                        if (title != null) {
+                            item(key = SessionGroups.key(group)) {
+                                val name = SessionGroups.renameTarget(group)
+                                KitSectionLabel(
+                                    title,
+                                    if (name == null) Modifier else Modifier.combinedClickable(
+                                        onClick = {},
+                                        onLongClickLabel = "Rename group",
+                                        onLongClick = {
+                                            groupDraft = name
+                                            groupError = null
+                                            renameGroupPrompt = name
+                                        },
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                    if (!reversedSessions) heading()
+                    items(group.items, key = { "${it.hostId}:${it.name}" }) { session ->
+                        val key = SessionReadStore.key(session.hostId, session.name)
+                        val tab = listAccountLayout?.let { AccountHostMap.tabFor(session, it, listAccountHosts) }
+                        val starred = tab?.favorite == true
+                        val pinned = key in listPinnedKeys
+                        val archived = key in listArchivedKeys
+                        CompositionLocalProvider(
+                            LocalOpenSession provides listOpenSession,
+                            LocalBotSelection provides if (selectingBots) BotSelection(chosenBots.toSet()) { session ->
+                                val key = SessionReadStore.key(session.hostId, session.name)
+                                if (key in chosenBots) chosenBots.remove(key) else chosenBots.add(key)
+                            } else null,
+                            LocalStartSelection provides { session ->
+                                selectingBots = true
+                                chosenBots.clear()
+                                chosenBots.add(SessionReadStore.key(session.hostId, session.name))
+                            },
+                        ) {
+                            SessionCard(
+                                session = session,
+                                workspaces = listWorkspaces,
+                                unread = key in listUnreadKeys,
+                                unreadCount = listUnreadCounts[key] ?: 1,
+                                archived = archived || session.multibotArchived,
+                                pinned = pinned,
+                                pinEnabled = pinned || listBucket != SessionBucket.ARCHIVE,
+                                onTogglePin = { onSetPinned(session, !pinned) },
+                                starred = starred,
+                                hasDraft = key in draftKeys,
+                                dueReminder = key in listReminderDueKeys,
+                                onToggleFavorite = if (tab != null && listSignedIn) {
+                                    { onSetFavorite(tab, !starred) }
+                                } else null,
+                                muted = tab?.muted == true,
+                                onToggleMute = if (tab != null && listSignedIn) {
+                                    { onSetMuted(tab, tab.muted != true) }
+                                } else null,
+                                onClick = { movedToDone = null; onOpen(session) },
+                                onOpenTerminal = { movedToDone = null; onOpenTerminal(session) },
+                                onArchive = {
+                                    onArchive(session)
+                                    if (listBucket == SessionBucket.OPEN) movedToDone = session
+                                },
+                                onArchiveMultibot = { onArchiveMultibot(session) },
+                                onRemind = { movedToDone = null; reminderPromptSession = session },
+                                onArchiveToggle = {
+                                    movedToDone = null
+                                    if (archived || session.multibotArchived) onRestore(session) else onArchive(session)
+                                },
+                                onMarkUnread = { onMarkUnread(session) },
+                                onMove = { moveSessionTarget = session },
+                                onRename = {
+                                    renameDraft = session.displayName
+                                    renameError = null
+                                    renamePromptSession = session
+                                },
+                                onDissolve = { onDissolve(session) },
+                                onEnd = { endPromptSession = session },
+                                onForget = { onForgetSession(session) },
+                                onMoveToGroup = if (tab != null && listSignedIn) ({ groupMoveTarget = tab }) else null,
+                                inFavoritesView = listFavorites,
                             )
                         }
                     }
+                    if (reversedSessions) heading()
                 }
-                if (!reversedSessions) heading()
-                items(group.items, key = { "${it.hostId}:${it.name}" }) { session ->
-                    val key = SessionReadStore.key(session.hostId, session.name)
-                    val tab = listAccountLayout?.let { AccountHostMap.tabFor(session, it, listAccountHosts) }
-                    val starred = tab?.favorite == true
-                    val pinned = key in listPinnedKeys
-                    val archived = key in listArchivedKeys
-                    CompositionLocalProvider(
-                        LocalOpenSession provides listOpenSession,
-                        LocalBotSelection provides if (selectingBots) BotSelection(chosenBots.toSet()) { session ->
-                            val key = SessionReadStore.key(session.hostId, session.name)
-                            if (key in chosenBots) chosenBots.remove(key) else chosenBots.add(key)
-                        } else null,
-                        LocalStartSelection provides { session ->
-                            selectingBots = true
-                            chosenBots.clear()
-                            chosenBots.add(SessionReadStore.key(session.hostId, session.name))
-                        },
-                    ) {
-                        SessionCard(
-                            session = session,
-                            workspaces = listWorkspaces,
-                            unread = key in listUnreadKeys,
-                            unreadCount = listUnreadCounts[key] ?: 1,
-                            archived = archived || session.multibotArchived,
-                            pinned = pinned,
-                            pinEnabled = pinned || listBucket != SessionBucket.ARCHIVE,
-                            onTogglePin = { onSetPinned(session, !pinned) },
-                            starred = starred,
-                            hasDraft = key in draftKeys,
-                            dueReminder = key in listReminderDueKeys,
-                            onToggleFavorite = if (tab != null && listSignedIn) {
-                                { onSetFavorite(tab, !starred) }
-                            } else null,
-                            muted = tab?.muted == true,
-                            onToggleMute = if (tab != null && listSignedIn) {
-                                { onSetMuted(tab, tab.muted != true) }
-                            } else null,
-                            onClick = { onOpen(session) },
-                            onOpenTerminal = { onOpenTerminal(session) },
-                            onArchive = { onArchive(session) },
-                            onArchiveMultibot = { onArchiveMultibot(session) },
-                            onRemind = { reminderPromptSession = session },
-                            onArchiveToggle = {
-                                if (archived || session.multibotArchived) onRestore(session) else onArchive(session)
-                            },
-                            onMarkUnread = { onMarkUnread(session) },
-                            onMove = { moveSessionTarget = session },
-                            onRename = {
-                                renameDraft = session.displayName
-                                renameError = null
-                                renamePromptSession = session
-                            },
-                            onDissolve = { onDissolve(session) },
-                            onEnd = { endPromptSession = session },
-                            onForget = { onForgetSession(session) },
-                            onMoveToGroup = if (tab != null && listSignedIn) ({ groupMoveTarget = tab }) else null,
-                            inFavoritesView = listFavorites,
-                        )
+                items(listDissolved, key = { "dissolved:${it.key}" }) { session ->
+                    DissolvedSessionCard(
+                        session = session,
+                        onRestore = { onRestoreDissolved(session) },
+                        onForget = { onForgetDissolved(session) },
+                    )
+                }
+                if (listEmpty) {
+                    item(key = "empty-sessions") {
+                        Text(listEmptyLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                }
-                if (reversedSessions) heading()
-            }
-            items(listDissolved, key = { "dissolved:${it.key}" }) { session ->
-                DissolvedSessionCard(
-                    session = session,
-                    onRestore = { onRestoreDissolved(session) },
-                    onForget = { onForgetDissolved(session) },
-                )
-            }
-            if (listEmpty) {
-                item(key = "empty-sessions") {
-                    Text(listEmptyLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -2787,20 +2882,20 @@ private fun SessionCard(
             Row(
                 Modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .background(Kit.SurfaceRaised)
                     .padding(horizontal = 20.dp),
                 horizontalArrangement = if (reminding) Arrangement.Start else Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    if (reminding) Icons.Default.Schedule else Icons.Default.Archive,
+                    if (reminding) Icons.Default.Schedule else Icons.Default.Check,
                     null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    tint = Kit.TextSecondary,
                 )
                 Spacer(Modifier.size(8.dp))
                 Text(
-                    if (reminding) "Remind me" else "Archive",
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    if (reminding) "Remind me" else "Done",
+                    color = Kit.TextSecondary,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
@@ -2905,7 +3000,7 @@ private fun SessionCard(
                             )
                         }
                     }
-                    val previewLine = SessionPreview.line(
+                    val previewLine = if (session.isMultibot) session.preview.ifBlank { "New chat" } else SessionPreview.line(
                         session.preview,
                         agent = session.agent,
                         replyWaiting = session.replyWaiting,

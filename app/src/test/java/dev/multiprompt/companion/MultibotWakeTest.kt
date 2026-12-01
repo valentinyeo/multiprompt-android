@@ -211,6 +211,50 @@ class MultibotWakeTest {
     }
 
     @Test
+    fun permissionWakeKeepsDoneReadBoundaryEvenWhileWorkingWithAReminder() {
+        val done = multibot(now, working = true, needsAttention = false, waiting = false)
+        application.sessionReadStore.archiveUntil(done, Long.MAX_VALUE)
+        val boundary = application.sessionReadStore.readAt(done)
+        val archived = AppUiState(hosts = listOf(host), sessions = listOf(done), archivedSessionKeys = setOf(key))
+        val asking = done.copy(multibotWaitingForPermission = true)
+        val woke = refresh(archived, asking)
+        assertFalse(key in woke.archivedSessionKeys)
+        assertTrue(key in woke.unreadSessionKeys)
+        assertEquals(boundary, application.sessionReadStore.readAt(asking))
+        application.sessionReadStore.markRead(asking)
+        assertFalse(key in refresh(woke, asking).unreadSessionKeys)
+    }
+
+    @Test
+    fun replyIdWakeAtTheSameTimestampIsUnreadWithoutMovingDoneBoundary() {
+        val done = multibot(now, working = false, needsAttention = false, waiting = true)
+            .copy(multibotLastAssistantId = "reply-1")
+        application.sessionReadStore.archive(done)
+        val archived = AppUiState(hosts = listOf(host), sessions = listOf(done), archivedSessionKeys = setOf(key))
+        val reply = done.copy(multibotLastAssistantId = "reply-2")
+        val woke = refresh(archived, reply)
+        assertFalse(key in woke.archivedSessionKeys)
+        assertTrue(key in woke.unreadSessionKeys)
+        assertEquals(now, application.sessionReadStore.readAt(reply))
+    }
+
+    @Test
+    fun routineCrossSessionReplyStaysDoneAcrossRepeatedRefreshes() {
+        val done = multibot(now, working = false, needsAttention = false, waiting = true)
+        application.sessionReadStore.archive(done)
+        var state = AppUiState(hosts = listOf(host), sessions = listOf(done), archivedSessionKeys = setOf(key))
+        val routine = done.copy(
+            lastActivityEpochSeconds = now + 5, replyAtEpochSeconds = now + 5,
+            multibotLastAssistantId = "routine", multibotLastTurnOrigin = "cross_session",
+        )
+        repeat(5) {
+            state = refresh(state, routine)
+            assertTrue(key in state.archivedSessionKeys)
+            assertFalse(key in state.unreadSessionKeys)
+        }
+    }
+
+    @Test
     fun unreadOnlyAndMultibotArchiveAgreeBetweenScreensAndInboxOrder() {
         val hibernatedKey = SessionReadStore.key(host.id, "hibernated")
         val hibernated = multibot(
