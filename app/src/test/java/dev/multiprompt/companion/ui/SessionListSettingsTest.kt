@@ -309,11 +309,13 @@ class SessionListSettingsTest {
 
     @Test fun allSwitchHidesAndRestoresAll() = toggleSplit("all", "Show All split", "All", null)
 
-    @Test fun frequentFollowsFavoritesByDefaultAndFirstTabSwitchMovesItAndBackAfterFavoritesOrAll() {
+    @Test fun frequentSitsOutsideFavoritesWithAllRightMostAndFirstTabSwitchMovesItAndBack() {
         render()
         compose.runOnIdle {
+            assertTrue(fixture.model.state.value.allSplitOnRight)
             val splits = fixture.model.state.value.visibleWorkspaceSplitIds
-            assertEquals(splits.indexOf(FAVORITES_SPLIT_ID) + 1, splits.indexOf(FREQUENT_SPLIT_ID))
+            assertEquals(splits.indexOf(FAVORITES_SPLIT_ID) - 1, splits.indexOf(FREQUENT_SPLIT_ID))
+            assertEquals(null, splits.last())
         }
         openSettings()
         compose.onNodeWithContentDescription("Frequent as first tab").performClick()
@@ -324,19 +326,19 @@ class SessionListSettingsTest {
         closeSettings()
         val favorites = compose.onNodeWithText("Favorites").fetchSemanticsNode().boundsInRoot
         val frequent = compose.onNodeWithText("Frequent").fetchSemanticsNode().boundsInRoot
-        assertTrue(frequent.left >= favorites.right)
+        assertTrue(frequent.right <= favorites.left)
         compose.runOnIdle {
             val splits = fixture.model.state.value.visibleWorkspaceSplitIds
-            assertEquals(splits.indexOf(FAVORITES_SPLIT_ID) + 1, splits.indexOf(FREQUENT_SPLIT_ID))
+            assertEquals(splits.indexOf(FAVORITES_SPLIT_ID) - 1, splits.indexOf(FREQUENT_SPLIT_ID))
             fixture.model.selectWorkspace(FAVORITES_SPLIT_ID)
-            fixture.model.openAdjacentWorkspace(1)
+            fixture.model.openAdjacentWorkspace(-1)
             assertEquals(FREQUENT_SPLIT_ID, fixture.model.state.value.selectedWorkspaceId)
         }
         openSettings()
         compose.onNodeWithContentDescription("Show Favorites split").performClick()
         closeSettings()
         val all = compose.onNodeWithText("All").fetchSemanticsNode().boundsInRoot
-        assertTrue(compose.onNodeWithText("Frequent").fetchSemanticsNode().boundsInRoot.left >= all.right)
+        assertTrue(compose.onNodeWithText("Frequent").fetchSemanticsNode().boundsInRoot.right <= all.left)
     }
 
     @Test fun hidingAllBuiltInSplitsKeepsAllWhenNoWorkspaceRemainsAndNavigationSkipsHiddenSplits() {

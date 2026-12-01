@@ -59,10 +59,10 @@ class InboxSplitPillSpacingTest {
 
     @Test fun fewPillsSitAgainstTheRightEdgeWhenAllIsOnTheRight() {
         render()
-        assertEquals(screen() - Kit.ScreenEdge.value, right("Frequent"), 1f)
-        assertEquals(Kit.ControlGap.value, left("Favorites") - right("All"), 1f)
-        assertEquals(Kit.ControlGap.value, left("Frequent") - right("Favorites"), 1f)
-        assertTrue("Bar must fit three pills on a phone", left("All") > Kit.ScreenEdge.value + 1f)
+        assertEquals(screen() - Kit.ScreenEdge.value, right("All"), 1f)
+        assertEquals(Kit.ControlGap.value, left("All") - right("Favorites"), 1f)
+        assertEquals(Kit.ControlGap.value, left("Favorites") - right("Frequent"), 1f)
+        assertTrue("Bar must fit three pills on a phone", left("Frequent") > Kit.ScreenEdge.value + 1f)
     }
 
     @Test fun fewPillsSitACloseGapFromTheLeftEdgeWhenAllIsOnTheLeft() {

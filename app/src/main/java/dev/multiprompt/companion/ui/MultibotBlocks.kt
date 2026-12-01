@@ -66,6 +66,14 @@ internal object MultibotRowContent {
         message != null && text.isBlank() && delivery == null &&
             message.blocks.any { it is MultibotMessageBlock.ToolUse } &&
             message.blocks.all { it is MultibotMessageBlock.ToolUse || it is MultibotMessageBlock.Text }
+
+    fun showsBlocks(message: MultibotMessage, showToolCalls: Boolean): Boolean = message.blocks.any {
+        it is MultibotMessageBlock.Image || it is MultibotMessageBlock.QuestionPrompt ||
+            (showToolCalls && it is MultibotMessageBlock.ToolUse)
+    }
+
+    fun showsContent(message: MultibotMessage, showToolCalls: Boolean): Boolean =
+        showsBlocks(message, showToolCalls) || message.todos.isNotEmpty()
 }
 
 internal object MultibotToolVisibility {
@@ -183,7 +191,10 @@ internal fun MultibotMessageBlocks(
                 else -> Unit
             }
         }
-        MultibotTodos(message.todos)
+        MultibotTodos(
+            message.todos,
+            modifier = if (belowProse && !MultibotRowContent.showsBlocks(message, showToolCalls)) Modifier.padding(top = ToolClusterProseGap) else Modifier,
+        )
     }
 }
 
@@ -527,11 +538,11 @@ private fun MultibotDiff(diff: MultibotDiffBlock, sunlight: Boolean) {
 }
 
 @Composable
-internal fun MultibotTodos(todos: List<MultibotTodoItem>, identity: String = "") {
+internal fun MultibotTodos(todos: List<MultibotTodoItem>, identity: String = "", modifier: Modifier = Modifier) {
     if (todos.isEmpty()) return
     var open by remember(identity) { mutableStateOf(false) }
     val verified = todos.count { it.status == "completed" }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             Modifier.fillMaxWidth()
                 .insetRow(LocalSunlight.current)

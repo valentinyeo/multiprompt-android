@@ -19,9 +19,12 @@ fun inboxSplitIds(
     if (frequent && frequentFirst) add(FREQUENT_SPLIT_ID)
     (if (allOnRight) workspaceSplitIds.asReversed() else workspaceSplitIds).forEach {
         if (it == null) {
-            if (all) add(null)
-            if (favorites) add(FAVORITES_SPLIT_ID)
-            if (frequent && !frequentFirst) add(FREQUENT_SPLIT_ID)
+            val builtIns = buildList {
+                if (all) add(null)
+                if (favorites) add(FAVORITES_SPLIT_ID)
+                if (frequent && !frequentFirst) add(FREQUENT_SPLIT_ID)
+            }
+            addAll(if (allOnRight) builtIns.asReversed() else builtIns)
         } else add(it)
     }
     if (isEmpty()) add(null)
