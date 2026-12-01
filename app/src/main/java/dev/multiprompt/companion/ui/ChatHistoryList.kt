@@ -153,9 +153,13 @@ internal fun ChatHistoryView(
     val hostRequest = state.replica?.host?.request
     val hostCards = hostRequest?.takeIf { it.id !in hostClosed }?.cards()?.filter { "${it.callId}#${it.index}" !in hostClosed }.orEmpty()
     val questions = if (hostRequest != null) hostCards else state.history.pendingQuestions
+    var dismissedMessageError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.messageError) { if (state.messageError == null) dismissedMessageError = null }
     Column(modifier.fillMaxSize()) {
         if (connection.multibot && !connection.multibotWritable) Text("Shell chats open in the terminal", style = Kit.Hint, color = Kit.TextMuted, modifier = Modifier.padding(horizontal = Kit.SideChange))
-        state.connectionError?.let { error ->
+        if (state.connectionError != null && state.loaded && state.retrying) {
+            Text("Reconnecting…", style = Kit.Hint, color = Kit.TextMuted, modifier = Modifier.padding(horizontal = Kit.SideChange, vertical = 4.dp))
+        } else state.connectionError?.let { error ->
             KitListGroup(Modifier.padding(horizontal = Kit.SideChange).padding(
                 top = if (LocalReaderStyle.current) ReaderFloatingInset + WindowInsets.statusBars.asPaddingValues().calculateTopPadding() else Kit.SideChange,
             )) {
@@ -163,7 +167,10 @@ internal fun ChatHistoryView(
                 KitSecondaryButton("Retry", { history.nudge() }, Modifier.fillMaxWidth())
             }
         }
-        state.messageError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp)) }
+        val visibleMessageError = state.messageError?.takeUnless { it == dismissedMessageError }
+        visibleMessageError?.let { message ->
+            DismissibleError(message = message, onDismiss = { dismissedMessageError = message })
+        }
         ChatHistoryList(
             messages = messages,
             remoteImageLoader = remoteImageLoader,

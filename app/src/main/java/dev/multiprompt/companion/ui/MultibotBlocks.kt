@@ -219,7 +219,7 @@ private fun MultibotToolCard(tool: MultibotMessageBlock.ToolUse, sunlight: Boole
             Text(
                 toolRowLabel(tool),
                 style = Kit.Hint,
-                color = if (tool.status == "error" || tool.status == "failed") Kit.Danger else Kit.Text,
+                color = if (tool.status == "error" || tool.status == "failed") Kit.TextMuted else Kit.Text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),

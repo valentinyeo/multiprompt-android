@@ -1,0 +1,1 @@
+Remove spurious red error banners across Multibot Inbox and Chat

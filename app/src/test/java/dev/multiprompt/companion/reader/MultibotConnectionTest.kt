@@ -363,6 +363,30 @@ class MultibotConnectionTest {
         } finally { connection.close() }
     }
 
+    @Test fun unmatchedErrorKeepsOpenSessionWatchersAlive(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        val events = Channel<MultibotProtocol.Event>(8)
+        val failures = Channel<Throwable>(4)
+        val watcher = launch { connection.watchSession(session) { events.trySend(it).getOrThrow() } }
+        val failureCollector = launch(start = CoroutineStart.UNDISPATCHED) { connection.failures.collect { failures.trySend(it) } }
+        try {
+            transport.next("watch_session")
+            transport.emit("""{"event":"history","session_id":"same","messages":[],"oldest_offset":0,"latest_offset":0}""")
+            assertTrue(withTimeout(5_000) { events.receive() } is MultibotProtocol.Event.History)
+            transport.emit("""{"event":"error","code":"unsolicited","message":"Something else failed"}""")
+            transport.emit("""{"event":"history_append","session_id":"same","messages":[{"id":"after","role":"assistant","text":"Still watching"}],"working":false,"latest_offset":10}""")
+            val appended = withTimeout(5_000) { events.receive() } as MultibotProtocol.Event.HistoryAppend
+            assertEquals("Still watching", appended.messages.single().text)
+            assertTrue(failures.tryReceive().isFailure)
+            assertFalse(transport.closed)
+        } finally {
+            failureCollector.cancel()
+            watcher.cancel(); watcher.join()
+            connection.close()
+        }
+    }
+
     @Test fun aTimedOutRequestStillDropsTheDeadLink(): Unit = runBlocking {
         val first = Transport()
         val second = Transport()

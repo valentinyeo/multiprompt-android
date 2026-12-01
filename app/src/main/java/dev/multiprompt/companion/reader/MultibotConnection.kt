@@ -25,6 +25,15 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 import java.util.UUID
 
+class MultibotDisconnected(message: String, cause: Throwable? = null) : java.io.IOException(message, cause)
+
+private val DAEMON_MISSING_HINTS = listOf("missing", "not found", "no such file", "cannot execute", "permission denied", "command not", "127")
+
+internal fun looksLikeMissingDaemon(evidence: String): Boolean {
+    val text = evidence.lowercase()
+    return DAEMON_MISSING_HINTS.any { text.contains(it) }
+}
+
 interface MultibotTransport {
     val stdout: ReceiveChannel<ByteArray>
     val stderr: ReceiveChannel<ByteArray>
@@ -77,7 +86,11 @@ class MultibotConnection internal constructor(
                 framer.finish()
                 val exit = withTimeoutOrNull(1_000) { link.exitDescription() }.orEmpty()
                 withTimeoutOrNull(1_000) { stderr.join() }
-                error("Multibot daemon is missing or stopped on this host. Check ~/.multibot/multibotd ($exit). ${synchronized(diagnostics) { diagnostics.toString().trim() }}")
+                val diagnosticsText = synchronized(diagnostics) { diagnostics.toString().trim() }
+                if (looksLikeMissingDaemon("$exit $diagnosticsText")) {
+                    error("Multibot daemon is missing or stopped on this host. Check ~/.multibot/multibotd ($exit). $diagnosticsText")
+                }
+                throw MultibotDisconnected("Multibot disconnected. Reconnecting")
             } catch (failure: Exception) {
                 if (transport === link) {
                     transport = null
@@ -100,7 +113,12 @@ class MultibotConnection internal constructor(
             withContext(NonCancellable) { runCatching { link.close() } }
             if (failure is MultibotProtocol.IncompatibleProtocol) throw failure
             if (failure is kotlinx.coroutines.CancellationException && failure !is TimeoutCancellationException) throw failure
-            throw IllegalStateException("Multibot daemon could not start on this host. Check that ~/.multibot/multibotd is installed and compatible. ${failure.message.orEmpty()} ${synchronized(diagnostics) { diagnostics.toString().trim() }}", failure)
+            val evidence = "${failure.message.orEmpty()} ${synchronized(diagnostics) { diagnostics.toString().trim() }}"
+            throw if (looksLikeMissingDaemon(evidence)) {
+                IllegalStateException("Multibot daemon could not start on this host. Check that ~/.multibot/multibotd is installed and compatible. $evidence", failure)
+            } else {
+                MultibotDisconnected("Multibot disconnected. Reconnecting", failure)
+            }
         } finally {
             if (pending?.result === hello) pending = null
         }
@@ -111,7 +129,6 @@ class MultibotConnection internal constructor(
         if (event is MultibotProtocol.Event.Error) {
             val failure = MultibotProtocol.DaemonError(event.code, event.message)
             if (waiter != null) waiter.result.completeExceptionally(failure)
-            else { watchers.values.forEach { it.close(failure) }; _failure.emit(failure) }
             return
         }
         if (waiter != null && waiter.accepts(event)) {
@@ -301,7 +318,7 @@ class MultibotConnection internal constructor(
     suspend fun disconnect() {
         val link = transport
         transport = null
-        val failure = IllegalStateException("Multibot daemon disconnected")
+        val failure = MultibotDisconnected("Multibot disconnected. Reconnecting")
         pending?.result?.completeExceptionally(failure)
         watchers.values.forEach { it.close(failure) }
         withContext(NonCancellable) { runCatching { link?.close() } }

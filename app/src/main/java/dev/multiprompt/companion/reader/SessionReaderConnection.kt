@@ -197,6 +197,11 @@ class SessionReaderConnection(
         return true
     }
 
+    fun clearActionError() {
+        if (_state.value.actionError == null) return
+        _state.update { it.copy(actionError = null) }
+    }
+
     val multibotWritable: Boolean
         get() = multibot && agent != AgentKind.OTHER && multibotConnection != null && multibotSession?.isMultibot == true
 

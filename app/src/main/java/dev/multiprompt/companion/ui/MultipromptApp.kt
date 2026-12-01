@@ -3013,13 +3013,15 @@ private fun SessionCard(
                             },
                         )
                     }
-                    KitMenuRow(
-                        label = "Pure terminal output",
-                        onClick = {
-                            menuExpanded = false
-                            onOpenTerminal()
-                        },
-                    )
+                    if (!session.isMultibot || session.multibotAgent == "shell") {
+                        KitMenuRow(
+                            label = "Pure terminal output",
+                            onClick = {
+                                menuExpanded = false
+                                onOpenTerminal()
+                            },
+                        )
+                    }
                     if (!session.isMultibot || session.multibotAgent == "shell") {
                         KitMenuRow(
                             label = "End tmux session",
@@ -3220,8 +3222,8 @@ internal fun ReaderTopBar(
                 KitRoundButton(onClick = onBack, modifier = Modifier.semantics { onClick(label = "Back", action = null) }.minimumInteractiveComponentSize(), icon = Icons.AutoMirrored.Filled.ArrowBack, description = "Back")
             }
         },
-        modifier = Modifier.testTag("reader-top-bar").statusBarsPadding().pointerInput(onOpenTerminal) {
-            detectTapGestures(onDoubleTap = { if (!session.liveChat) onOpenTerminal() })
+        modifier = Modifier.testTag("reader-top-bar").statusBarsPadding().pointerInput(onOpenTerminal, session.isMultibot, session.multibotAgent) {
+            detectTapGestures(onDoubleTap = { if (!session.liveChat && (!session.isMultibot || session.multibotAgent == "shell")) onOpenTerminal() })
         },
         title = {
             Row(
@@ -3483,6 +3485,10 @@ internal fun ReaderScreen(
     var imageKeyError by remember(connection) { mutableStateOf<String?>(null) }
     var imageUploading by remember(connection) { mutableStateOf(false) }
     var imageUploadError by remember(connection) { mutableStateOf<String?>(null) }
+    var dismissedComposerError by remember(connection) { mutableStateOf<String?>(null) }
+    LaunchedEffect(microphoneError, dictationState.error, imageUploadError) {
+        if (microphoneError == null && dictationState.error == null && imageUploadError == null) dismissedComposerError = null
+    }
     var imageAttachments by remember(connection) { mutableStateOf(emptyList<String>()) }
     var attachMenuExpanded by remember(connection) { mutableStateOf(false) }
     var attachMenuSection by remember(connection) { mutableStateOf<String?>(null) }
@@ -4366,29 +4372,31 @@ internal fun ReaderScreen(
                                         },
                                     )
                                 }
-                                KitMenuRow(
-                                    label = "Reset this chat",
-                                    onClick = {
-                                        menuExpanded = false
-                                        val reset = if (session.agent == AgentKind.CLAUDE || session.agent == AgentKind.CODEX || session.agent == AgentKind.PI) connection.resetConversation() else null
-                                        readerScope.launch {
-                                            if (reset != null) {
-                                                val result = reset.await()
-                                                val message = when (result) {
-                                                    dev.multiprompt.companion.reader.MessageActionResult.Applied -> "Chat reset"
-                                                    dev.multiprompt.companion.reader.MessageActionResult.BlockedRecovery -> "Resolve unknown messages before reset"
-                                                    dev.multiprompt.companion.reader.MessageActionResult.Unknown -> "Reset confirmation unknown"
-                                                    is dev.multiprompt.companion.reader.MessageActionResult.Rejected -> result.reason
+                                if (!session.isMultibot || session.multibotAgent == "shell") {
+                                    KitMenuRow(
+                                        label = "Reset this chat",
+                                        onClick = {
+                                            menuExpanded = false
+                                            val reset = if (session.agent == AgentKind.CLAUDE || session.agent == AgentKind.CODEX || session.agent == AgentKind.PI) connection.resetConversation() else null
+                                            readerScope.launch {
+                                                if (reset != null) {
+                                                    val result = reset.await()
+                                                    val message = when (result) {
+                                                        dev.multiprompt.companion.reader.MessageActionResult.Applied -> "Chat reset"
+                                                        dev.multiprompt.companion.reader.MessageActionResult.BlockedRecovery -> "Resolve unknown messages before reset"
+                                                        dev.multiprompt.companion.reader.MessageActionResult.Unknown -> "Reset confirmation unknown"
+                                                        is dev.multiprompt.companion.reader.MessageActionResult.Rejected -> result.reason
+                                                    }
+                                                    android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+                                                } else {
+                                                    val confirmed = connection.resyncChat()
+                                                    followRequest++
+                                                    android.widget.Toast.makeText(context, if (confirmed) "Synced" else "Some messages could not be confirmed", android.widget.Toast.LENGTH_SHORT).show()
                                                 }
-                                                android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
-                                            } else {
-                                                val confirmed = connection.resyncChat()
-                                                followRequest++
-                                                android.widget.Toast.makeText(context, if (confirmed) "Synced" else "Some messages could not be confirmed", android.widget.Toast.LENGTH_SHORT).show()
                                             }
-                                        }
-                                    },
-                                )
+                                        },
+                                    )
+                                }
                                 if (dev.multiprompt.companion.reader.SwitchAi.supported(ChatHistoryProtocol.hostedProvider(session.agent, session.hostSessionId), session.hostSessionId) ||
                                     (session.isMultibot && session.multibotAgent != "shell")
                                 ) {
@@ -4495,13 +4503,15 @@ internal fun ReaderScreen(
                                         setComputerOpen(true)
                                     },
                                 )
-                                KitMenuRow(
-                                    label = "Open live terminal",
-                                    onClick = {
-                                        menuExpanded = false
-                                        onOpenTerminal()
-                                    },
-                                )
+                                if (!session.isMultibot || session.multibotAgent == "shell") {
+                                    KitMenuRow(
+                                        label = "Open live terminal",
+                                        onClick = {
+                                            menuExpanded = false
+                                            onOpenTerminal()
+                                        },
+                                    )
+                                }
                                 KitMenuRow(
                                     label = "Hide from sidebar",
                                     onClick = {
@@ -5096,6 +5106,7 @@ internal fun ReaderScreen(
                         onValueChange = {
                             if (TypingProbe.enabled && it.text != promptField.value.text) TypingProbe.edited()
                             if (it.text != promptField.value.text) terminalCommandNotice = null
+                            if (it.text != promptField.value.text) connection.clearActionError()
                             promptField.value = it
                         },
                         modifier = Modifier.weight(1f).heightIn(min = Kit.ControlInnerSize).focusRequester(promptFocusRequester)
@@ -5186,24 +5197,19 @@ internal fun ReaderScreen(
                         }
                     }
                 }
-                (microphoneError ?: dictationState.error ?: imageUploadError)?.let { message ->
-                    Text(
-                        message,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                    )
+                val composerError = microphoneError ?: dictationState.error ?: imageUploadError
+                if (composerError != null && composerError != dismissedComposerError) {
+                    DismissibleError(message = composerError, onDismiss = {
+                        dismissedComposerError = composerError
+                        microphoneError = null
+                        imageUploadError = null
+                    })
                 }
                 sessionActionError?.let { message ->
                     DismissibleError(message = message, onDismiss = onClearSessionActionError)
                 }
                 reader.actionError?.let { message ->
-                    Text(
-                        message,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                    )
+                    DismissibleError(message = message, onDismiss = { connection.clearActionError() })
                 }
             }
         },
@@ -5305,8 +5311,8 @@ internal fun ReaderScreen(
                 bottomPadding = padding.calculateBottomPadding(),
                 modifier = Modifier.padding(horizontal = ReaderScreenPadding)
                     .transformable(state = transcriptTransform, canPan = { false })
-                    .pointerInput(onOpenTerminal, session.liveChat) {
-                        if (!session.liveChat) detectEarlyDoubleTap(onOpenTerminal)
+                    .pointerInput(onOpenTerminal, session.liveChat, session.isMultibot, session.multibotAgent) {
+                        if (!session.liveChat && (!session.isMultibot || session.multibotAgent == "shell")) detectEarlyDoubleTap(onOpenTerminal)
                     },
             )
         } else Column(
@@ -5314,8 +5320,8 @@ internal fun ReaderScreen(
                 .fillMaxSize()
                 .nestedScroll(overscrollLoader)
                 .readerScroll(scrollState, followRequest, pinToBottom = !(searchOpen && searchQuery.isNotBlank()))
-                .pointerInput(onOpenTerminal, session.liveChat) {
-                    if (!session.liveChat) detectEarlyDoubleTap(onOpenTerminal)
+                .pointerInput(onOpenTerminal, session.liveChat, session.isMultibot, session.multibotAgent) {
+                    if (!session.liveChat && (!session.isMultibot || session.multibotAgent == "shell")) detectEarlyDoubleTap(onOpenTerminal)
                 }
                 .padding(horizontal = ReaderScreenPadding).padding(top = ReaderFloatingInset + WindowInsets.statusBars.asPaddingValues().calculateTopPadding(), bottom = ReaderMessageSpacing + padding.calculateBottomPadding()),
             horizontalAlignment = Alignment.Start,
@@ -5341,7 +5347,7 @@ internal fun ReaderScreen(
                             Text(
                                 reason,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error,
+                                color = Kit.TextMuted,
                                 maxLines = 3,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -6218,7 +6224,7 @@ private fun InlineError(message: String) {
 }
 
 @Composable
-private fun DismissibleError(
+internal fun DismissibleError(
     message: String,
     onDismiss: () -> Unit,
 ) {

@@ -11,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import dev.multiprompt.companion.model.HostBackend
 import dev.multiprompt.companion.reader.MultibotConnection
 import dev.multiprompt.companion.reader.MultibotDirectory
+import dev.multiprompt.companion.reader.MultibotDisconnected
 import dev.multiprompt.companion.reader.MultibotProtocol
 import dev.multiprompt.companion.model.HostDraft
 import dev.multiprompt.companion.model.PlanUsage
@@ -448,12 +449,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                     }
                                     try {
                                         connection.watchDirectory()
+                                        _state.update { current ->
+                                            if (host.id in current.hostErrors) current.copy(hostErrors = current.hostErrors - host.id) else current
+                                        }
                                         kotlinx.coroutines.awaitCancellation()
                                     } finally { directory.cancel(); failures.cancel() }
                                 }
                             } catch (cancelled: CancellationException) { throw cancelled }
                             catch (failure: Exception) {
-                                _state.update { it.copy(hostErrors = it.hostErrors + (host.id to (failure.message ?: "Multibot daemon disconnected"))) }
+                                val quiet = failure is MultibotDisconnected && _state.value.sessions.any { it.hostId == host.id }
+                                if (!quiet) _state.update { it.copy(hostErrors = it.hostErrors + (host.id to (failure.message ?: "Multibot daemon disconnected"))) }
                                 delay(3_000)
                             } finally {
                                 withContext(kotlinx.coroutines.NonCancellable) { kotlinx.coroutines.withTimeoutOrNull(2_000) { runCatching { connection.unwatchDirectory() } } }
