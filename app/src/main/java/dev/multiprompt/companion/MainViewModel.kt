@@ -2288,10 +2288,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { sessionLister(host) }
                 .onSuccess { hostSessions ->
                     val sessions = hostSessions.sessions
-                    val openKeys = _state.value.sessions
-                        .filter { it.hostId == hostId }
-                        .mapTo(mutableSetOf()) { SessionReadStore.key(it.hostId, it.name) }
-                    openKeys += warmReaders.keys
+                    val openKeys = warmReaders.keys.toMutableSet()
+                    _state.value.let { current ->
+                        (current.terminalSession ?: current.readerSession)?.let { open ->
+                            openKeys += SessionReadStore.key(open.hostId, open.name)
+                        }
+                    }
                     _state.update {
                         it.copy(
                             newSession = it.newSession?.copy(
@@ -2455,6 +2457,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val listing = if (path.isNullOrBlank()) ProjectDirs.listing(paths) else ProjectDirs.browse(paths, path)
+        if (!path.isNullOrBlank() && listing.directories.isEmpty()) {
+            loadSshDirectory(host, path)
+            return
+        }
         _state.update {
             it.copy(
                 newSession = it.newSession?.copy(

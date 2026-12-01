@@ -48,6 +48,48 @@ class DirectoryRankingTest {
     }
 
     @Test
+    fun matchesFullRemotePathUsageStoredByThePicker() {
+        val ranked = DirectoryRanking.rank(
+            listOf(
+                RemoteDirectory("api", isRepo = true),
+                RemoteDirectory("web", isRepo = true),
+            ),
+            usage = mapOf("/home/me/projects/web" to 7, "/home/me/projects/api" to 2),
+            query = "",
+            root = "/home/me/projects",
+        )
+
+        assertEquals(listOf("web", "api"), ranked.map { it.name })
+        assertEquals(listOf(7, 2), ranked.map { it.uses })
+    }
+
+    @Test
+    fun fallsBackToRelativeUsageKeysAndZeroForUnknown() {
+        val ranked = DirectoryRanking.rank(
+            listOf(
+                RemoteDirectory("legacy", isRepo = true),
+                RemoteDirectory("fresh", isRepo = true),
+            ),
+            usage = mapOf("legacy" to 5),
+            query = "",
+            root = "/srv",
+        )
+
+        assertEquals(listOf(5, 0), ranked.map { it.uses })
+    }
+
+    @Test
+    fun rootlessRankingKeepsWorking() {
+        val ranked = DirectoryRanking.rank(
+            listOf(RemoteDirectory("api", isRepo = true)),
+            usage = mapOf("api" to 4),
+            query = "",
+        )
+
+        assertEquals(4, ranked.single().uses)
+    }
+
+    @Test
     fun partialWordsMatchInEitherOrderAndNamePrefixComesFirst() {
         val dirs = listOf(
             RemoteDirectory("old-soft-factory-notes", isRepo = false),

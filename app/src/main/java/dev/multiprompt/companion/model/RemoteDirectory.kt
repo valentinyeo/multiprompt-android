@@ -16,18 +16,31 @@ data class RankedDirectory(
     val uses: Int,
 )
 
+object RemotePaths {
+
+    fun join(parent: String, name: String): String = when {
+        name.startsWith("/") -> name
+        parent.isBlank() || parent == "/" -> "/$name"
+        else -> "${parent.trimEnd('/')}/$name"
+    }
+}
+
 object DirectoryRanking {
 
     fun rank(
         directories: List<RemoteDirectory>,
         usage: Map<String, Int>,
         query: String,
+        root: String = "",
     ): List<RankedDirectory> {
         val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
         return directories
             .asSequence()
             .filter { dir -> words.all { dir.name.lowercase().contains(it) } }
-            .map { RankedDirectory(it.name, it.isRepo, usage[it.name] ?: 0) }
+            .map { dir ->
+                val full = RemotePaths.join(root, dir.name)
+                RankedDirectory(dir.name, dir.isRepo, usage[full] ?: usage[dir.name] ?: 0)
+            }
             .sortedWith(
                 compareBy<RankedDirectory> { if (startsWithAWord(it.name, words)) 0 else 1 }
                     .thenByDescending { it.uses }

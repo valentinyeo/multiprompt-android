@@ -1177,8 +1177,8 @@ internal fun NewSessionFolderScreen(
     onClose: () -> Unit,
 ) {
     var query by remember(picker.hostId) { mutableStateOf("") }
-    val ranked = remember(picker.directories, picker.usage, query) {
-        DirectoryRanking.rank(picker.directories, picker.usage, query)
+    val ranked = remember(picker.directories, picker.usage, query, picker.path) {
+        DirectoryRanking.rank(picker.directories, picker.usage, query, picker.path)
     }
     val hostLabel = hosts.firstOrNull { it.id == picker.hostId }?.label ?: "Host"
     val focusRequester = remember { FocusRequester() }

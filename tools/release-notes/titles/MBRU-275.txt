@@ -1,0 +1,1 @@
+Fix new-session folder browsing, Existing tab, and folder ranking

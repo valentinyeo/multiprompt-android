@@ -1,5 +1,6 @@
 package dev.multiprompt.companion.model
 
+import dev.multiprompt.companion.data.SessionReadStore
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -20,6 +21,25 @@ class SessionFinderTest {
         workingDirectory = directory,
         title = title,
     )
+
+    @Test
+    fun syncedButNotOpenSessionsNeedAttention() {
+        val all = listOf(
+            session("alpha", activity = 3),
+            session("beta", activity = 2),
+            session("gamma", activity = 1),
+        )
+        val openKeys = setOf(SessionReadStore.key("host", "beta"))
+
+        val needing = SessionFinder.rank(
+            sessions = all,
+            isOpen = { SessionReadStore.key(it.hostId, it.name) in openKeys },
+            needsAttentionOnly = true,
+            query = "",
+        )
+
+        assertEquals(listOf("alpha", "gamma"), needing.map { it.name })
+    }
 
     @Test
     fun needsAttentionHidesAttachedAndAlreadyOpenSessions() {
