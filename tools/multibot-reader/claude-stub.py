@@ -19,8 +19,8 @@ elif 'MENTION_ANDROID_217' in prompt:
 else:
     reply = 'CLAUDE_STUB_REPLY'
 if any('FIRST_ANDROID_216' in a for a in arguments):
-    deadline = time.time() + 60
-    while not GATE.exists() and time.time() < deadline:
+    (HOME / '.multibot/claude-held').write_text(prompt)
+    while not GATE.exists():
         time.sleep(0.2)
 
 timestamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())

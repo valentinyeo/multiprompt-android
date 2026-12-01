@@ -103,9 +103,10 @@ tap_desc 'Session actions'
 tap_text Display
 tap_text 'Hide tool calls'
 wait_for_absence 'Edited'
-sudo rm -f /home/verifyssh/.multibot/claude-release
+sudo rm -f /home/verifyssh/.multibot/claude-release /home/verifyssh/.multibot/claude-held
 fill 'Message Android claude' FIRST_ANDROID_216
 tap_desc 'Send prompt'
+sudo -u verifyssh python3 /home/verifyssh/.multibot/fixture.py held > "$EVIDENCE/multibot-held.json"
 wait_for_text NEWEST_ANDROID_215_claude
 fill 'Message Android claude' QUEUED_ANDROID_216
 tap_desc 'Send prompt'
@@ -115,10 +116,11 @@ shot multibot-queued
 python3 "$scripts/mpa" proof --name multibot-queued --require-text NEWEST_ANDROID_215_claude --require-text 'Queued · 1' --require-text QUEUED_ANDROID_216 --require-desc 'Delete queued message'
 tap_desc 'Delete queued message'
 wait_for_absence QUEUED_ANDROID_216
+sudo -u verifyssh python3 /home/verifyssh/.multibot/fixture.py cancelled > "$EVIDENCE/multibot-cancelled-host.json"
 sudo -u verifyssh touch /home/verifyssh/.multibot/claude-release
 wait_for_text CLAUDE_STUB_REPLY
 shot multibot-cancelled
-python3 "$scripts/mpa" proof --name multibot-cancelled --require-text CLAUDE_STUB_REPLY
+python3 "$scripts/mpa" proof --name multibot-cancelled --require-text FIRST_ANDROID_216 --require-text CLAUDE_STUB_REPLY --forbid-text QUEUED_ANDROID_216 --forbid-desc 'Delete queued message'
 tap_desc Back
 wait_for_text Inbox
 tap_desc 'New session'
