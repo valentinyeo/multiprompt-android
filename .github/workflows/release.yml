@@ -234,14 +234,14 @@ jobs:
             build/android-release/multiprompt-companion-update.json
             build/r8-mapping/multiprompt-companion-mapping.txt
           )
-          if gh release view android-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload android-latest "${assets[@]}" --clobber --repo "$GITHUB_REPOSITORY"
-            gh release edit android-latest \
+          if bash tools/ci/gh-api-retry.sh gh release view android-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            bash tools/ci/gh-api-retry.sh gh release upload android-latest "${assets[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+            bash tools/ci/gh-api-retry.sh gh release edit android-latest \
               --title "multiprompt Android $VERSION_NAME" \
               --notes "Self-updating Android companion. Version code $VERSION_CODE." \
               --repo "$GITHUB_REPOSITORY"
           else
-            gh release create android-latest "${assets[@]}" \
+            bash tools/ci/gh-api-retry.sh gh release create android-latest "${assets[@]}" \
               --target "$GITHUB_SHA" \
               --title "multiprompt Android $VERSION_NAME" \
               --notes "Self-updating Android companion. Version code $VERSION_CODE." \
@@ -309,15 +309,15 @@ jobs:
             build/android-m3/multiprompt-m3-update.json
             build/r8-mapping/multiprompt-m3-mapping.txt
           )
-          if gh release view android-m3-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload android-m3-latest "${assets[@]}" --clobber --repo "$GITHUB_REPOSITORY"
-            gh release edit android-m3-latest \
+          if bash tools/ci/gh-api-retry.sh gh release view android-m3-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            bash tools/ci/gh-api-retry.sh gh release upload android-m3-latest "${assets[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+            bash tools/ci/gh-api-retry.sh gh release edit android-m3-latest \
               --latest=false \
               --title "Multiprompt M3 test app $VERSION_NAME" \
               --notes "Self-updating Android companion. Version code $VERSION_CODE." \
               --repo "$GITHUB_REPOSITORY"
           else
-            gh release create android-m3-latest "${assets[@]}" \
+            bash tools/ci/gh-api-retry.sh gh release create android-m3-latest "${assets[@]}" \
               --target "$GITHUB_SHA" \
               --title "Multiprompt M3 test app $VERSION_NAME" \
               --notes "Self-updating Android companion. Version code $VERSION_CODE." \
