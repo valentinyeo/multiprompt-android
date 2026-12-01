@@ -166,7 +166,6 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -276,6 +275,7 @@ import dev.multiprompt.companion.data.InboxOrder
 import dev.multiprompt.companion.data.InboxOrderFreeze
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.positionInRoot
 import dev.multiprompt.companion.data.InboxSplitFilter
@@ -2510,7 +2510,7 @@ internal fun SessionsScreen(
                 EmptyState("No sessions yet", "Configure servers through the CLI, then check Host mapping in Settings.") { settingsPage = SettingsPage.MAPPING }
             }
         } else PullToRefreshBox(
-            isRefreshing = state.refreshing,
+            isRefreshing = refreshOrderWhenSettled && state.refreshing,
             onRefresh = refreshInbox,
             modifier = Modifier.fillMaxSize(),
         ) {
@@ -2882,6 +2882,7 @@ private fun SessionCard(
             Row(
                 Modifier
                     .fillMaxSize()
+                    .clearAndSetSemantics {}
                     .background(Kit.SurfaceRaised)
                     .padding(horizontal = 20.dp),
                 horizontalArrangement = if (reminding) Arrangement.Start else Arrangement.End,

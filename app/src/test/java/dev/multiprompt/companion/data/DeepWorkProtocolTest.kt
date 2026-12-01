@@ -17,7 +17,7 @@ class DeepWorkProtocolTest {
     @Test
     fun attentionFieldsSurviveDirectoryCacheAndHarnessWire() {
         for (origin in listOf("human", "cross_session", "system")) {
-            val summary = summary(""", "last_turn_origin":"$origin", "waiting_for_permission":true, "needs_attention":true, "last_assistant_id":"reply-1", "last_assistant_ms":123123, "last_assistant_preview":"Please approve"""")
+            val summary = summary(""", "last_turn_origin":"$origin", "waiting_for_permission":true, "needs_attention":true, "last_assistant_id":"reply-1", "last_assistant_ms":123123, "last_assistant_preview":"Please approve" """)
             val session = MultibotDirectory.sessions(emptyList(), MultibotProtocol.Event.SessionUpdated(summary), "host").single()
             assertEquals(origin, session.multibotLastTurnOrigin)
             assertTrue(session.multibotWaitingForPermission)
@@ -52,7 +52,7 @@ class DeepWorkProtocolTest {
 
     @Test
     fun blankAssistantPreviewNeverUsesTheShellOrFolderAsFallback() {
-        val session = summary(""", "last_assistant_preview":"   """").toTmuxSession("host")
+        val session = summary(""", "last_assistant_preview":"   " """).toTmuxSession("host")
         assertEquals("New chat", session.preview)
         for (extra in listOf("", """, "multibotLastTurnOrigin":null, "multibotWaitingForPermission":null""")) {
             val cached = SessionCacheCodec.decode("host", """[{"name":"s1","multibotSessionId":"s1","workingDirectory":"/repo/bash","paneCommand":"bash","preview":""$extra}]""").single()
