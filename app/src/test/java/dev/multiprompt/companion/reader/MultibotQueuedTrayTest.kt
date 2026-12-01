@@ -1,7 +1,6 @@
 package dev.multiprompt.companion.reader
 
 import android.app.Application
-import dev.multiprompt.companion.data.ChatHistoryCache
 import dev.multiprompt.companion.model.AgentKind
 import dev.multiprompt.companion.model.HostBackend
 import dev.multiprompt.companion.model.HostProfile
