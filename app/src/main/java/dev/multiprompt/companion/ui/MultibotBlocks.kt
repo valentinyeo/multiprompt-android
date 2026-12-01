@@ -328,7 +328,7 @@ internal fun toolVerb(name: String): String = when (name.lowercase()) {
 
 internal data class ToolRow(val verb: String, val target: String, val prose: Boolean)
 
-private val ToolDiffToken = Regex("""[([\[]?[+-]\d+[)\]]?""")
+private val ToolDiffToken = Regex("""[(\[]?[+-]\d+[)\]]?""")
 private val ToolEdgeQuotes = Regex("^[\\s\"'“‘«]+|[\\s\"'”’»]+$")
 private const val ToolVerbSeparators = " \t:-–—,·"
 
