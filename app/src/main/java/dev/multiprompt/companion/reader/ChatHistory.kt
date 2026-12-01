@@ -68,8 +68,15 @@ data class ChatHistory(
         }
     }
 
-    fun queueMultibot(prompt: MultibotQueuedPrompt): ChatHistory =
-        if (multibotQueued.any { it.queueId == prompt.queueId }) this else copy(multibotQueued = multibotQueued + prompt)
+    fun queueMultibot(prompt: MultibotQueuedPrompt): ChatHistory {
+        val existing = multibotQueued.firstOrNull { it.queueId == prompt.queueId }
+        return when {
+            existing == null -> copy(multibotQueued = multibotQueued + prompt)
+            existing.text.isBlank() && prompt.text.isNotBlank() ->
+                copy(multibotQueued = multibotQueued.map { if (it.queueId == prompt.queueId) prompt else it })
+            else -> this
+        }
+    }
 
     fun dropQueuedMultibot(queueId: String): ChatHistory =
         if (multibotQueued.none { it.queueId == queueId }) this
@@ -79,10 +86,12 @@ data class ChatHistory(
         require(!older || sid == page.sessionId)
         val messages = if (older) (page.messages + multibotMessages).associateBy { it.id }.values.toList()
             else page.messages.associateBy { it.id }.values.toList()
+        val live = if (older) multibotQueued else reconcileMultibotQueued(multibotQueued, messages)
         return copy(sid = page.sessionId, multibotHostId = hostId, multibotMessages = messages,
             start = page.oldestOffset ?: 0, offset = if (older) offset else page.latestOffset ?: 0,
             more = page.hasMore, probe = page.probeSha256 ?: probe, multibotTodos = if (older) multibotTodos else page.todos,
-            multibotFileSize = page.fileSize ?: multibotFileSize, multibotFileMtimeMs = page.fileMtimeMs ?: multibotFileMtimeMs)
+            multibotFileSize = page.fileSize ?: multibotFileSize, multibotFileMtimeMs = page.fileMtimeMs ?: multibotFileMtimeMs,
+            multibotQueued = live)
     }
 
     fun appendMultibot(append: MultibotProtocol.Event.HistoryAppend): ChatHistory {
@@ -91,6 +100,13 @@ data class ChatHistory(
         append.messages.forEach { patched[it.id] = it }
         return copy(multibotMessages = patched.values.toList(), offset = append.latestOffset ?: offset,
             probe = append.probeSha256 ?: probe, multibotTodos = append.todos)
+    }
+
+    private fun reconcileMultibotQueued(
+        queued: List<MultibotQueuedPrompt>,
+        messages: List<MultibotMessage>,
+    ): List<MultibotQueuedPrompt> = queued.filterNot { item ->
+        item.text.isBlank() || messages.any { it.role == "user" && MessageIdentity.same(MessageIdentity.text(it.text), MessageIdentity.text(item.text)) }
     }
 
     private fun transcript(source: List<Row>): List<ChatHistoryMessage> {

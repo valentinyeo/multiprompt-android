@@ -18,6 +18,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -418,7 +419,7 @@ class SessionReaderConnection(
         if (multibot) MessageActionResult.Rejected(MultibotProtocol.READ_ONLY) else historyConnection?.changePiModel(model) ?: MessageActionResult.Rejected("Chat is not ready")
 
     suspend fun sendPrompt(text: String): PromptAdmission {
-        if (multibotWritable) return sendMultibotPrompt(text)
+        if (multibotWritable) return scope.async { sendMultibotPrompt(text) }.await()
         if (rejectMutation()) return PromptAdmission.Rejected(MultibotProtocol.READ_ONLY)
         if (sharedMessages) {
             val history = historyConnection ?: return PromptAdmission.Rejected("Chat is not ready")
@@ -487,7 +488,29 @@ class SessionReaderConnection(
     }
 
     suspend fun editWaiting(messageId: String, text: String): QueuedEdit.Outcome =
-        historyConnection?.editWaiting(messageId, text) ?: QueuedEdit.Outcome.TooLate
+        if (multibot) scope.async { editMultibotQueued(messageId, text) }.await()
+        else historyConnection?.editWaiting(messageId, text) ?: QueuedEdit.Outcome.TooLate
+
+    private suspend fun editMultibotQueued(messageId: String, text: String): QueuedEdit.Outcome {
+        val connection = multibotConnection ?: return QueuedEdit.Outcome.TooLate
+        val session = multibotSession ?: return QueuedEdit.Outcome.TooLate
+        if (text.isBlank()) return QueuedEdit.Outcome.Lost("Message is empty or invalid")
+        val cancelled = try {
+            connection.cancelQueuedPrompt(session, messageId)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            return QueuedEdit.Outcome.TooLate
+        }
+        if (!queuedCancelSettled(cancelled)) return QueuedEdit.Outcome.TooLate
+        return when (val admission = sendMultibotPrompt(text)) {
+            is PromptAdmission.Rejected -> QueuedEdit.Outcome.Lost(admission.reason)
+            else -> QueuedEdit.Outcome.Sent(admission)
+        }
+    }
+
+    private fun queuedCancelSettled(status: MultibotProtocol.Event.PromptStatus): Boolean =
+        status.status in setOf("canceled", "cancelled", "sent")
 
     fun sendRuntimeCommand(command: String): Boolean {
         if (rejectMutation()) return false
@@ -528,18 +551,28 @@ class SessionReaderConnection(
         if (!multibot || prompt.text.isBlank()) return false
         val connection = multibotConnection ?: return false
         val session = multibotSession ?: return false
-        multibotHistory?.clearQueued(prompt.queueId)
+        val history = multibotHistory ?: (chatHistory(agent, session.workingDirectory) as MultibotHistoryReader)
+        history.clearQueued(prompt.queueId)
         _state.update { it.copy(sending = true, actionError = null) }
         scope.launch {
+            var settled = false
             try {
+                settled = queuedCancelSettled(connection.cancelQueuedPrompt(session, prompt.queueId))
+                if (!settled) {
+                    history.recordQueued(prompt.queueId, prompt.text)
+                    _state.update { it.copy(failedActions = it.failedActions + 1, actionError = QueuedEdit.TOO_LATE_NOTICE) }
+                    return@launch
+                }
                 val options = _state.value.multibotOptions.takeUnless { it.isEmpty }
                 connection.steerSession(session, prompt.text, options)
                 _state.update { it.copy(completedActions = it.completedActions + 1) }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
+            } catch (cancelledException: CancellationException) {
+                throw cancelledException
             } catch (rejected: MultibotProtocol.DaemonError) {
+                if (!settled) history.recordQueued(prompt.queueId, prompt.text)
                 _state.update { it.copy(failedActions = it.failedActions + 1, actionError = rejected.message) }
             } catch (failure: Exception) {
+                if (!settled) history.recordQueued(prompt.queueId, prompt.text)
                 _state.update { it.copy(failedActions = it.failedActions + 1, actionError = failure.message ?: MultibotProtocol.UNKNOWN_DELIVERY) }
             } finally {
                 _state.update { it.copy(sending = false) }
@@ -556,12 +589,17 @@ class SessionReaderConnection(
     private fun cancelMultibotQueued(queueId: String): Boolean {
         val connection = multibotConnection ?: return false
         val session = multibotSession ?: return false
-        multibotHistory?.clearQueued(queueId)
+        val history = multibotHistory
+        if (history == null) return false
         scope.launch {
             try {
-                connection.cancelQueuedPrompt(session, queueId)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
+                if (queuedCancelSettled(connection.cancelQueuedPrompt(session, queueId))) {
+                    history.clearQueued(queueId)
+                } else {
+                    _state.update { it.copy(actionError = QueuedEdit.TOO_LATE_NOTICE) }
+                }
+            } catch (cancelledException: CancellationException) {
+                throw cancelledException
             } catch (rejected: MultibotProtocol.DaemonError) {
                 _state.update { it.copy(actionError = rejected.message) }
             } catch (failure: Exception) {

@@ -3839,12 +3839,12 @@ internal fun ReaderScreen(
             recordingPrompt = true
             val editing = editingMessageId
             readerScope.launch {
-                val sent = if (editing == null) connection.sendPrompt(wirePrompt) else when (val edit = connection.editWaiting(editing, composedPrompt)) {
+                val sent = if (editing == null) connection.sendPrompt(wirePrompt) else when (val edit = connection.editWaiting(editing, wirePrompt)) {
                     is QueuedEdit.Outcome.Sent -> edit.admission
                     is QueuedEdit.Outcome.TooLate -> dev.multiprompt.companion.reader.PromptAdmission.Rejected(QueuedEdit.TOO_LATE_NOTICE)
                     is QueuedEdit.Outcome.Lost -> dev.multiprompt.companion.reader.PromptAdmission.Rejected(edit.reason)
                 }
-                if (editing != null) editingMessageId = null
+                if (editing != null && sent !is dev.multiprompt.companion.reader.PromptAdmission.Rejected) editingMessageId = null
                 when (val admission = sent) {
                     is dev.multiprompt.companion.reader.PromptAdmission.Rejected -> {
                         android.widget.Toast.makeText(context, admission.reason, android.widget.Toast.LENGTH_SHORT).show()
@@ -3882,8 +3882,6 @@ internal fun ReaderScreen(
         if (queued.text.isNotBlank() && !reader.sending) {
             pendingPromptAction = reader.completedActions
             if (connection.forceSendQueued(queued)) {
-                val targets = MultibotMentions.targets(queued.text, emptyList(), mentionChats, session.hostId, session.multibotSessionId)
-                if (targets.isNotEmpty()) onSendCrossSession(targets, queued.text)
                 onSessionInteraction()
                 onSessionInput()
             } else {

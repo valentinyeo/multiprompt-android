@@ -1,0 +1,209 @@
+package dev.multiprompt.companion.reader
+
+import android.app.Application
+import dev.multiprompt.companion.data.ChatHistoryCache
+import dev.multiprompt.companion.model.AgentKind
+import dev.multiprompt.companion.model.HostBackend
+import dev.multiprompt.companion.model.HostProfile
+import dev.multiprompt.companion.security.SecretStorage
+import dev.multiprompt.companion.ssh.SshRepository
+import java.nio.file.Files
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], application = Application::class)
+class MultibotQueuedTrayTest {
+    @Test fun queueMultibotUpgradesBlankTextInPlace() {
+        val blank = ChatHistory().queueMultibot(MultibotQueuedPrompt("q-1", ""))
+        assertEquals(listOf(MultibotQueuedPrompt("q-1", "")), blank.multibotQueued)
+        val filled = blank.queueMultibot(MultibotQueuedPrompt("q-1", "Write the changelog"))
+        assertEquals(listOf(MultibotQueuedPrompt("q-1", "Write the changelog")), filled.multibotQueued)
+        assertEquals(blank, filled.queueMultibot(MultibotQueuedPrompt("q-1", "")))
+        assertEquals(filled, filled.queueMultibot(MultibotQueuedPrompt("q-1", "Write the changelog")))
+        assertEquals(listOf("Write the changelog"), filled.messages.filter { it.pending }.map { it.text })
+    }
+
+    @Test fun reconnectDropsQueuedItemsThatAlreadyLanded() {
+        val queued = ChatHistory(multibotHostId = "h")
+            .queueMultibot(MultibotQueuedPrompt("q-1", "Landed while offline"))
+            .queueMultibot(MultibotQueuedPrompt("q-2", "Still queued on reconnect"))
+        val settled = MultibotMessage("m-1", "user", "Landed while offline", 1_000)
+        val page = MultibotProtocol.Event.History("s", listOf(settled), fileMtimeMs = 60_000)
+        assertEquals(listOf(MultibotQueuedPrompt("q-2", "Still queued on reconnect")), queued.applyMultibot("h", page).multibotQueued)
+        val older = queued.applyMultibot("h", MultibotProtocol.Event.History("s", listOf(settled)), older = true)
+        assertEquals(queued.multibotQueued, older.multibotQueued)
+    }
+
+    @Test fun reconnectKeepsALiveQueueWhenNothingLandedYet() {
+        val queued = ChatHistory(multibotHostId = "h")
+            .queueMultibot(MultibotQueuedPrompt("q-1", "Behind a long turn"))
+        val earlier = MultibotMessage("m-1", "user", "Earlier question", 1_000)
+        val page = MultibotProtocol.Event.History("s", listOf(earlier), fileMtimeMs = 60_000)
+        assertEquals(listOf(MultibotQueuedPrompt("q-1", "Behind a long turn")), queued.applyMultibot("h", page).multibotQueued)
+        val fresh = ChatHistory("s", multibotHostId = "h").queueMultibot(MultibotQueuedPrompt("q-1", "Behind a long turn"))
+        assertEquals(listOf(MultibotQueuedPrompt("q-1", "Behind a long turn")), fresh.applyMultibot("h", page).multibotQueued)
+    }
+
+    @Test fun reconnectDropsABlankPlaceholderNobodyTexted() {
+        val queued = ChatHistory(multibotHostId = "h").queueMultibot(MultibotQueuedPrompt("q-1", ""))
+        assertEquals(emptyList<MultibotQueuedPrompt>(), queued.applyMultibot("h", MultibotProtocol.Event.History("s", emptyList())).multibotQueued)
+    }
+
+    @Test fun editingQueuedPromptCancelsThenResendsExactlyOnce(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        val session = MultibotSessionSummary("s", "claude", "Demo", "/repo", "/p.jsonl", 1000, false).toTmuxSession("h")
+        val reader = reader(connection, session)
+        try {
+            reader.start()
+            val chat = reader.chatHistory(AgentKind.CLAUDE, "/repo")
+            transport.next("watch_session")
+            transport.emit("""{"event":"history","session_id":"s","messages":[]}""")
+            withTimeout(5_000) { chat.state.first { it.loaded } }
+            (chat as MultibotHistoryReader).recordQueued("q-1", "First try")
+            val editing = async { reader.editWaiting("q-1", "Second try") }
+            transport.next("cancel_queued_prompt")
+            transport.emit("""{"event":"prompt_status","session_id":"s","message_id":"q-1","status":"canceled"}""")
+            val resend = transport.next("send_prompt")
+            assertEquals("Second try", resend.getString("text"))
+            val request = resend.getString("client_request_id")
+            transport.emit("""{"event":"send_accepted","queue_id":"q-2","client_request_id":"$request","session_id":"s","detail":"queued"}""")
+            assertTrue(editing.await() is QueuedEdit.Outcome.Sent)
+            withTimeout(5_000) { chat.state.first { state -> state.history.multibotQueued.any { it.queueId == "q-2" } } }
+            val queued = chat.state.value.history.multibotQueued
+            assertEquals(listOf(MultibotQueuedPrompt("q-2", "Second try")), queued)
+        } finally { reader.close(); connection.close() }
+    }
+
+    @Test fun editingASettledPromptKeepsItAndSendsNothing(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        val session = MultibotSessionSummary("s", "claude", "Demo", "/repo", "/p.jsonl", 1000, false).toTmuxSession("h")
+        val reader = reader(connection, session)
+        try {
+            reader.start()
+            val chat = reader.chatHistory(AgentKind.CLAUDE, "/repo")
+            transport.next("watch_session")
+            transport.emit("""{"event":"history","session_id":"s","messages":[]}""")
+            withTimeout(5_000) { chat.state.first { it.loaded } }
+            (chat as MultibotHistoryReader).recordQueued("q-3", "Already running")
+            val editing = async { reader.editWaiting("q-3", "Too late") }
+            transport.next("cancel_queued_prompt")
+            transport.emit("""{"event":"prompt_status","session_id":"s","message_id":"q-3","status":"sent"}""")
+            assertEquals(QueuedEdit.Outcome.TooLate, editing.await())
+            assertEquals(listOf(MultibotQueuedPrompt("q-3", "Already running")), chat.state.value.history.multibotQueued)
+            assertEquals(1, transport.sent.count { it == "cancel_queued_prompt" })
+            assertFalse(transport.sent.contains("send_prompt"))
+        } finally { reader.close(); connection.close() }
+    }
+
+    @Test fun sendNowCancelsTheQueuedPromptBeforeSteeringIt(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        val session = MultibotSessionSummary("s", "claude", "Demo", "/repo", "/p.jsonl", 1000, false).toTmuxSession("h")
+        val reader = reader(connection, session)
+        try {
+            reader.start()
+            val chat = reader.chatHistory(AgentKind.CLAUDE, "/repo")
+            transport.next("watch_session")
+            transport.emit("""{"event":"history","session_id":"s","messages":[]}""")
+            withTimeout(5_000) { chat.state.first { it.loaded } }
+            (chat as MultibotHistoryReader).recordQueued("q-4", "Skip the queue")
+            assertTrue(reader.forceSendQueued(MultibotQueuedPrompt("q-4", "Skip the queue")))
+            transport.next("cancel_queued_prompt")
+            transport.emit("""{"event":"prompt_status","session_id":"s","message_id":"q-4","status":"canceled"}""")
+            transport.next("steer_session")
+            transport.emit("""{"event":"prompt_status","session_id":"s","message_id":"","status":"sent"}""")
+            withTimeout(5_000) { reader.state.first { it.completedActions == 1L } }
+            assertTrue(chat.state.value.history.multibotQueued.isEmpty())
+            assertFalse(transport.sent.contains("send_prompt"))
+        } finally { reader.close(); connection.close() }
+    }
+
+    @Test fun sendNowPutsTheItemBackWhenTheDaemonAlreadyRanIt(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        val session = MultibotSessionSummary("s", "claude", "Demo", "/repo", "/p.jsonl", 1000, false).toTmuxSession("h")
+        val reader = reader(connection, session)
+        try {
+            reader.start()
+            val chat = reader.chatHistory(AgentKind.CLAUDE, "/repo")
+            transport.next("watch_session")
+            transport.emit("""{"event":"history","session_id":"s","messages":[]}""")
+            withTimeout(5_000) { chat.state.first { it.loaded } }
+            (chat as MultibotHistoryReader).recordQueued("q-5", "Already gone")
+            assertTrue(reader.forceSendQueued(MultibotQueuedPrompt("q-5", "Already gone")))
+            transport.next("cancel_queued_prompt")
+            transport.emit("""{"event":"prompt_status","session_id":"s","message_id":"q-5","status":"sent"}""")
+            withTimeout(5_000) { reader.state.first { it.failedActions == 1L } }
+            assertEquals(listOf(MultibotQueuedPrompt("q-5", "Already gone")), chat.state.value.history.multibotQueued)
+            assertEquals(QueuedEdit.TOO_LATE_NOTICE, reader.state.value.actionError)
+            assertFalse(transport.sent.contains("steer_session"))
+        } finally { reader.close(); connection.close() }
+    }
+
+    @Test fun deleteKeepsTheItemWhenTheDaemonCannotCancelIt(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        val session = MultibotSessionSummary("s", "claude", "Demo", "/repo", "/p.jsonl", 1000, false).toTmuxSession("h")
+        val reader = reader(connection, session)
+        try {
+            reader.start()
+            val chat = reader.chatHistory(AgentKind.CLAUDE, "/repo")
+            transport.next("watch_session")
+            transport.emit("""{"event":"history","session_id":"s","messages":[]}""")
+            withTimeout(5_000) { chat.state.first { it.loaded } }
+            (chat as MultibotHistoryReader).recordQueued("q-6", "Keep me")
+            assertTrue(reader.cancelQueuedPrompt(MultibotQueuedPrompt("q-6", "Keep me")))
+            transport.next("cancel_queued_prompt")
+            transport.emit("""{"event":"prompt_status","session_id":"s","message_id":"q-6","status":"not_found"}""")
+            withTimeout(5_000) { chat.state.first { state -> state.history.multibotQueued.any { it.queueId == "q-6" } } }
+            assertEquals(listOf(MultibotQueuedPrompt("q-6", "Keep me")), chat.state.value.history.multibotQueued)
+        } finally { reader.close(); connection.close() }
+    }
+
+    private fun reader(connection: MultibotConnection, session: dev.multiprompt.companion.model.TmuxSession) = SessionReaderConnection(
+        SshRepository(object : SecretStorage {
+            override fun get(id: String): ByteArray? = error("Legacy SSH authentication must never run")
+            override fun put(id: String, bytes: ByteArray) = error("No secret write")
+            override fun remove(id: String?) = error("No secret removal")
+        }),
+        HostProfile(id = "h", label = "Daemon", hostname = "invalid", username = "u", backend = HostBackend.MULTIBOT),
+        "s", AgentKind.CLAUDE, byteArrayOf(), ChatHistoryCache(Files.createTempDirectory("multibot-queued-tray").toFile()),
+        multibotConnection = connection, multibotSession = session,
+    )
+
+    private class Transport : MultibotTransport {
+        override val stdout = kotlinx.coroutines.channels.Channel<ByteArray>(32)
+        override val stderr = kotlinx.coroutines.channels.Channel<ByteArray>(32)
+        private val requests = kotlinx.coroutines.channels.Channel<JSONObject>(64)
+        val sent = mutableListOf<String>()
+        override suspend fun write(bytes: ByteArray) {
+            val request = JSONObject(bytes.toString(Charsets.UTF_8))
+            sent += request.getString("op")
+            requests.send(request)
+            if (request.getString("op") == "hello") {
+                emit("""{"event":"hello_ack","protocol_version":1,"daemon_version":"test","hostname":"test","pid":1}""")
+            }
+        }
+        suspend fun emit(line: String) { stdout.send((line + "\n").toByteArray()) }
+        suspend fun next(op: String): JSONObject = withTimeout(5_000) {
+            var request = requests.receive()
+            while (request.getString("op") != op) request = requests.receive()
+            request
+        }
+        override suspend fun exitDescription(): String = "exit 0"
+        override suspend fun close() { stdout.close(); stderr.close() }
+    }
+}
