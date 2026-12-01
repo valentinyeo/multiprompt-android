@@ -2578,6 +2578,7 @@
         "^app/src/main/java/dev/multiprompt/companion/reader/ChatHistory\\.kt$",
         "^app/src/main/java/dev/multiprompt/companion/ssh/SshRepository\\.kt$",
         "^app/src/main/java/dev/multiprompt/companion/ui/MultibotBlocks\\.kt$",
+        "^app/src/main/java/dev/multiprompt/companion/ui/IncomingMessageRow\\.kt$",
         "^app/src/main/java/dev/multiprompt/companion/ui/ReaderInformationSheets\\.kt$",
         "^app/src/main/java/dev/multiprompt/companion/ui/ChatHistoryList\\.kt$",
         "^app/src/main/java/dev/multiprompt/companion/ui/MultipromptApp\\.kt$"

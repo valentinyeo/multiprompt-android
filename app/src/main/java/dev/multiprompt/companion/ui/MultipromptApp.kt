@@ -2098,7 +2098,18 @@ internal fun SessionsScreen(
     val visibleSessions = InboxOrder.display(
         if (freezeInbox) frozenDisplay.sessions else sortedSessions, state.pinnedSessionKeys, reversedSessions,
     )
-    val pendingUpdatesCount = if (freezeInbox) frozenDisplay.pendingUpdatesCount else 0
+    val reorderInbox by rememberUpdatedState<() -> Unit> {
+        if (frozenDisplay.pendingUpdatesCount > 0) {
+            frozenOrder = frozenOrder.refresh(sortedSessions)
+        }
+    }
+    LaunchedEffect(freezeInbox) {
+        if (!freezeInbox) return@LaunchedEffect
+        while (true) {
+            delay(INBOX_REORDER_INTERVAL_MS)
+            reorderInbox()
+        }
+    }
     val refreshInbox = {
         movedToDone = null
         frozenOrder = frozenOrder.refresh(sortedSessions)
@@ -2311,14 +2322,6 @@ internal fun SessionsScreen(
                             onRestartIdleChats = onRestartIdleChats,
                             onAiUsage = onShowAiUsage,
                             onReleaseNotes = onReleaseNotes,
-                        )
-                    }
-                }
-                if (pendingUpdatesCount > 0) {
-                    Box(Modifier.fillMaxWidth().padding(horizontal = Kit.ScreenEdge, vertical = Kit.ControlGap), contentAlignment = Alignment.Center) {
-                        KitTitlePill(
-                            "$pendingUpdatesCount update${if (pendingUpdatesCount == 1) "" else "s"} · Tap to refresh",
-                            onClick = { frozenOrder = frozenOrder.refresh(sortedSessions) },
                         )
                     }
                 }
@@ -6481,6 +6484,7 @@ private fun parentRemotePath(path: String): String {
 }
 private const val DOUBLE_TAP_TIMEOUT_MS = 320L
 private const val UPDATE_POLL_INTERVAL_MS = 5 * 60 * 1000L
+private const val INBOX_REORDER_INTERVAL_MS = 30_000L
 private const val DRAFT_SAVE_DEBOUNCE_MS = 600L
 private const val SESSION_HISTORY_QUERY_DEBOUNCE_MS = 400L
 

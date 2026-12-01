@@ -104,7 +104,7 @@ class DeepWorkInboxTest {
     }
 
     @Test
-    fun backgroundRefreshDoesNotMoveRowsAndPillAppliesLatestOrder() {
+    fun backgroundRefreshHoldsRowsThenReordersAfterThirtySecondsWithoutAButton() {
         render()
         assertTrue(top("Alpha") < top("Gamma"))
         compose.runOnIdle {
@@ -114,11 +114,14 @@ class DeepWorkInboxTest {
             )
         }
         compose.runOnIdle { state.value = state.value.copy(refreshing = false) }
-        compose.onNodeWithText("1 update · Tap to refresh").assertIsDisplayed()
         assertTrue(top("Alpha") < top("Gamma"))
-        compose.onNodeWithText("1 update · Tap to refresh").performClick()
+        compose.onNodeWithText("Tap to refresh", substring = true).assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(20_000)
+        assertTrue(top("Alpha") < top("Gamma"))
+        compose.mainClock.advanceTimeBy(10_100)
+        compose.waitForIdle()
         assertTrue(top("Gamma") < top("Alpha"))
-        compose.onNodeWithText("1 update · Tap to refresh").assertDoesNotExist()
+        compose.onNodeWithText("Tap to refresh", substring = true).assertDoesNotExist()
     }
 
     @Test
