@@ -1,4 +1,5 @@
 import importlib.util
+from collections import Counter
 from pathlib import Path
 import tempfile
 import unittest
@@ -21,14 +22,21 @@ class SkillPillsUiTest(unittest.TestCase):
         self.editor = self.node(text='Please /review-native this', bounds='[10,200][390,280]',
                                 **{'class': 'android.widget.EditText'})
         self.image = Image.new('RGB', (400, 400), (31, 31, 31))
-        ImageDraw.Draw(self.image).rounded_rectangle((10, 200, 389, 279), radius=25, outline=(46, 46, 46))
+        ImageDraw.Draw(self.image).rounded_rectangle((10, 200, 389, 279), radius=25, outline=(42, 42, 42))
 
     def node(self, parent=None, **attrs):
         return ET.SubElement(self.root if parent is None else parent, 'node',
                              {'package': 'dev.multiprompt.companion.debug', **attrs})
 
     def pill(self, box=(120, 220, 280, 259)):
-        ImageDraw.Draw(self.image).rounded_rectangle(box, radius=16, outline=(46, 46, 46), fill=(31, 31, 31))
+        ImageDraw.Draw(self.image).rounded_rectangle(box, radius=16, outline=(42, 42, 42), fill=(31, 31, 31))
+
+    def accent_text(self, box, text, accent=(96, 165, 250)):
+        ImageDraw.Draw(self.image).text((box[0], box[1] + (box[3] - box[1]) // 3), text, fill=accent)
+
+    def sent_message(self, text='Please /review-native this', box=(20, 40, 380, 120)):
+        self.editor.set('text', 'Message verify-session')
+        return self.node(text=text, bounds=f'[{box[0]},{box[1]}][{box[2]},{box[3]}]')
 
     def check(self, phase='inserted', text='Please /review-native this', pill='/review-native'):
         ET.ElementTree(self.root).write(self.xml)
@@ -43,10 +51,10 @@ class SkillPillsUiTest(unittest.TestCase):
 
     def test_composer_detects_light_outline_in_day_mode(self):
         self.image = Image.new('RGB', (400, 400), (244, 244, 244))
-        ImageDraw.Draw(self.image).rounded_rectangle((10, 200, 389, 279), radius=25, outline=(212, 212, 212))
+        ImageDraw.Draw(self.image).rounded_rectangle((10, 200, 389, 279), radius=25, outline=(223, 223, 220))
         with self.assertRaisesRegex(AssertionError, 'outline'):
             self.check()
-        ImageDraw.Draw(self.image).rounded_rectangle((120, 220, 280, 259), radius=16, outline=(212, 212, 212), fill=(244, 244, 244))
+        ImageDraw.Draw(self.image).rounded_rectangle((120, 220, 280, 259), radius=16, outline=(223, 223, 220), fill=(244, 244, 244))
         self.assertTrue(self.check()['composer_pill'])
 
     def test_removal_requires_exact_remaining_text_and_no_outline(self):
@@ -58,32 +66,47 @@ class SkillPillsUiTest(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, 'Wrong composer'):
             self.check('removed', 'Keep /review-native this')
 
-    def test_sent_pill_must_belong_to_the_exact_message_and_be_painted(self):
-        self.editor.set('text', 'Message verify-session')
-        message = self.node(text='Please /review-native this', bounds='[20,40][380,120]')
-        pill = self.node(parent=message, text='/review-native', bounds='[120,50][281,90]')
-        ImageDraw.Draw(self.image).rectangle((20, 40, 379, 119), fill=(233, 233, 233))
-        with self.assertRaisesRegex(AssertionError, 'pill'):
+    def test_sent_skill_text_must_paint_the_borderless_accent(self):
+        self.sent_message()
+        with self.assertRaisesRegex(AssertionError, 'accent'):
             self.check('sent')
-        self.pill((120, 50, 280, 89))
-        self.assertEqual(self.check('sent')['sent_pill'], '/review-native')
-        message.remove(pill)
-        self.root.append(pill)
-        with self.assertRaisesRegex(AssertionError, 'inline skill pill'):
+        self.accent_text((20, 40, 380, 120), '/review-native')
+        result = self.check('sent')
+        self.assertEqual(result['sent_pill'], '/review-native')
+        self.assertTrue(result['sent_borderless'])
+        self.assertGreaterEqual(result['sent_accent_pixels'], 25)
+        ImageDraw.Draw(self.image).rounded_rectangle((120, 50, 280, 89), radius=16, outline=(42, 42, 42), fill=(31, 31, 31))
+        with self.assertRaisesRegex(AssertionError, 'borderless'):
             self.check('sent')
 
-    def test_real_sent_pill_fill_survives_outline_colors_but_not_unpainted_slash_text(self):
+    def borderless_capture(self, xml):
+        root = ET.parse(xml).getroot()
+        message = next(node for node in root.iter('node')
+                       if node.get('text') == 'Please /review-native this' and node.get('class') != 'android.widget.EditText')
+        pill = next(child for child in message.iter('node')
+                    if child is not message and child.get('text') == '/review-native')
+        message_bounds, pill_bounds = ui.bounds(message), ui.bounds(pill)
+        image = Image.open(xml.with_suffix('.png')).convert('RGB')
+        bubble = Counter(ui.pixels(image, message_bounds)).most_common(1)[0][0]
+        ImageDraw.Draw(image).rectangle(tuple(pill_bounds), fill=bubble)
+        ImageDraw.Draw(image).text((pill_bounds[0], pill_bounds[1] + 8), '/review-native', fill=(96, 165, 250))
+        image.save(self.png)
+        return message_bounds, bubble
+
+    def test_real_sent_accents_survive_theme_colors_but_not_plain_slash_text(self):
         for name in ('a4470175', '4600e0e1'):
             with self.subTest(commit=name):
                 fixture = Path(__file__).with_name('fixtures') / f'{name}-sent.xml'
-                result = ui.check(fixture, fixture.with_suffix('.png'), 'sent', 'Please /review-native this')
+                message_bounds, bubble = self.borderless_capture(fixture)
+                result = ui.check(fixture, self.png, 'sent', 'Please /review-native this')
                 self.assertEqual(result['sent_pill'], '/review-native')
-                image = Image.open(fixture.with_suffix('.png')).convert('RGB')
-                x1, y1, x2, y2 = result['sent_pill_bounds']
-                ImageDraw.Draw(image).rectangle((x1, y1, x2 - 1, y2 - 1), fill=tuple(result['sent_bubble_fill']))
-                ImageDraw.Draw(image).text((x1 + 20, y1 + 5), '/review-native', fill=(20, 20, 20))
+                self.assertTrue(result['sent_borderless'])
+                self.assertEqual(result['sent_message_bounds'], list(message_bounds))
+                image = Image.open(self.png).convert('RGB')
+                ImageDraw.Draw(image).rectangle(tuple(message_bounds), fill=tuple(bubble))
+                ImageDraw.Draw(image).text((message_bounds[0], message_bounds[1] + 8), '/review-native', fill=(20, 20, 20))
                 image.save(self.png)
-                with self.assertRaisesRegex(AssertionError, 'pill'):
+                with self.assertRaisesRegex(AssertionError, 'accent'):
                     ui.check(fixture, self.png, 'sent', 'Please /review-native this')
 
     def test_real_draft_with_dictation_button_has_no_composer_pill(self):
@@ -110,24 +133,24 @@ class SkillPillsUiTest(unittest.TestCase):
             ui.picker_swipe(self.xml)
 
     def test_a_sent_file_path_must_not_render_an_inline_pill(self):
-        self.editor.set('text', 'Message verify-session')
-        message = self.node(text='Please /home/verifyssh/notes this', bounds='[20,40][380,120]')
+        message = self.sent_message('Please /home/verifyssh/notes this')
         self.assertEqual(self.check('sent-path', 'Please /home/verifyssh/notes this')['sent_pill'], None)
         self.node(parent=message, text='/home/verifyssh/notes', bounds='[120,50][281,90]')
         with self.assertRaisesRegex(AssertionError, 'file path'):
             self.check('sent-path', 'Please /home/verifyssh/notes this')
         message.remove(message.find('node'))
+        self.accent_text((20, 40, 380, 120), '/home/verifyssh/notes')
+        with self.assertRaisesRegex(AssertionError, 'accent'):
+            self.check('sent-path', 'Please /home/verifyssh/notes this')
         with self.assertRaisesRegex(AssertionError, 'Exact sent message'):
             self.check('sent-path', 'Please /home/verifyssh')
 
-    def test_a_built_in_command_pill_is_checked_as_a_painted_pill(self):
-        self.editor.set('text', 'Message verify-session')
-        message = self.node(text='Keep /clear this', bounds='[20,40][380,120]')
+    def test_a_built_in_command_pill_is_checked_as_a_borderless_accent(self):
+        message = self.sent_message('Keep /clear this')
         self.node(parent=message, text='/clear', bounds='[120,50][281,90]')
-        ImageDraw.Draw(self.image).rectangle((20, 40, 379, 119), fill=(233, 233, 233))
-        with self.assertRaisesRegex(AssertionError, 'fill'):
+        with self.assertRaisesRegex(AssertionError, 'accent'):
             self.check('sent-command', 'Keep /clear this', '/clear')
-        self.pill((120, 50, 280, 89))
+        self.accent_text((20, 40, 380, 120), '/clear')
         self.assertEqual(self.check('sent-command', 'Keep /clear this', '/clear')['sent_pill'], '/clear')
         with self.assertRaisesRegex(AssertionError, 'file path'):
             self.check('sent-path', 'Keep /clear this', '/clear')

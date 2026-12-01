@@ -1693,14 +1693,14 @@
     {
       "id": "session-list-settings.dark-theme",
       "screen": "Session list settings",
-      "label": "Dark theme",
+      "label": "Night theme",
       "site": "app/src/main/java/dev/multiprompt/companion/ui/MultipromptApp.kt:top-level:KitSegmented:8758b89aa766aac4:1",
       "source": "app/src/main/java/dev/multiprompt/companion/ui/MultipromptApp.kt:1753",
       "journey": "settings-controls.md",
       "proof": {
         "recipe": ".claude/skills/verify-multiprompt-android/features/settings-controls.md",
-        "action": "Tap Dark",
-        "result": "The exact choice is selected in settings-theme-Dark.json; final System and Normal survive restart in settings-retained.json"
+        "action": "Tap Night",
+        "result": "The exact choice is selected in settings-theme-Night.json; final System and Normal survive restart in settings-retained.json"
       }
     },
     {

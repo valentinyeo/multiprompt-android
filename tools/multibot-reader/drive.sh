@@ -21,19 +21,21 @@ fill_special() {
     adb shell input keyevent KEYCODE_BACK
 }
 
-tap_desc 'Session list actions'
-tap_text Settings
-tap_text Hosts
-tap_text Verify
-wait_for_text 'Edit VPS'
-tap_text 'Multibot daemon'
-shot multibot-backend
-tap_text 'Save and connect'
-tap_desc Back
-wait_for_text Inbox
-tap_text All
+if ! select_node contains 'Android antigravity' >/dev/null 2>&1; then
+    tap_desc 'Session list actions'
+    tap_text Settings
+    tap_text Hosts
+    tap_text Verify
+    wait_for_text 'Edit VPS'
+    tap_text 'Multibot daemon'
+    shot multibot-backend-switch
+    tap_text 'Save and connect'
+    wait_for_text Inbox
+    tap_text All
+fi
 wait_for_text 'Android antigravity'
 shot multibot-directory
+python3 "$scripts/mpa" proof --name multibot-backend --require-text 'Android antigravity' --note MULTIBOT_BACKEND_AUTODETECTED
 tap_text 'Android antigravity'
 wait_for_text NEWEST_ANDROID_215_antigravity
 shot multibot-newest
@@ -79,14 +81,15 @@ tap_desc Back
 wait_for_text Inbox
 tap_text 'Android claude'
 wait_for_text NEWEST_ANDROID_215_claude
-tap_text 'Edit'
+tap_node text-containing 'Edit Update config'
 wait_for_text TOOL_OUTPUT_218
 wait_for_text '+added'
 wait_for_text '-removed'
+tap_node text-containing 'Tasks · 0 of 1 verified'
 wait_for_text 'Verify Wave 4 todos'
 shot multibot-tools
 python3 "$scripts/mpa" proof --name multibot-tools --require-text TOOL_OUTPUT_218 --require-text='+added' --require-text='-removed' --require-text 'Verify Wave 4 todos'
-tap_text 'Edit'
+tap_node text-containing 'Edit Update config'
 sudo rm -f /home/verifyssh/.multibot/claude-release
 fill 'Message Android claude' FIRST_ANDROID_216
 tap_desc 'Send prompt'
@@ -95,10 +98,7 @@ tap_desc 'Send prompt'
 wait_for_text QUEUED_ANDROID_216
 shot multibot-queued
 python3 "$scripts/mpa" proof --name multibot-queued --require-text QUEUED_ANDROID_216
-read -r cancel_x cancel_y <<< "$(select_node text QUEUED_ANDROID_216)"
-adb shell input swipe "$cancel_x" "$cancel_y" "$cancel_x" "$cancel_y" 900
-wait_for_text 'Cancel message'
-tap_text 'Cancel message'
+tap_desc 'Delete queued message'
 wait_for_absence QUEUED_ANDROID_216
 sudo -u verifyssh touch /home/verifyssh/.multibot/claude-release
 wait_for_text CLAUDE_STUB_REPLY
@@ -213,7 +213,7 @@ tap_text Archive
 tap_desc Back
 wait_for_text Inbox
 tap_text Inbox
-tap_text Archive
+tap_text Hibernated
 wait_for_text 'Renamed Wave 4'
 shot multibot-archive-bucket
 tap_text 'Renamed Wave 4'
@@ -223,8 +223,8 @@ python3 "$scripts/mpa" proof --name multibot-archive-history --require-text 'Ren
 tap_desc 'Session actions'
 tap_text Restore
 tap_desc Back
-wait_for_text Archive
-tap_text Archive
+wait_for_text Hibernated
+tap_text Hibernated
 tap_text Inbox
 wait_for_text 'Renamed Wave 4'
 shot multibot-restored

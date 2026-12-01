@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-from collections import Counter
 import json
 from pathlib import Path
 import re
 import sys
 import xml.etree.ElementTree as ET
 
-from PIL import Image, ImageStat
+from PIL import Image
+
+OUTLINE_COLORS = ((42, 42, 42), (223, 223, 220))
+ACCENT_DELTA = 40
+ACCENT_MIN_BLUE = 120
+ACCENT_MIN_PIXELS = 25
 
 
 def bounds(node):
@@ -15,20 +19,22 @@ def bounds(node):
     return box
 
 
+def outline_pixel(pixel):
+    return any(all(abs(channel - color) <= 2 for channel, color in zip(pixel, color)) for color in OUTLINE_COLORS)
+
+
 def outlines(image, box, inset):
     x1, y1, x2, y2 = box
     assert 0 <= x1 < x2 <= image.width and 0 <= y1 < y2 <= image.height, 'Pill is off screen'
     margin = max(3, (y2 - y1) // 10) if inset else 0
     if x1 + margin >= x2 - margin or y1 + margin >= y2 - margin:
         return []
-    crop = image.crop((x1 + margin, y1 + margin, x2 - margin, y2 - margin))
-    target = 212 if ImageStat.Stat(crop.convert('L')).mean[0] >= 128 else 46
     lines = []
     for y in range(y1 + margin, y2 - margin):
         start = None
         for x in range(x1 + margin, x2 - margin + 1):
             pixel = image.getpixel((x, y)) if x < x2 - margin else None
-            grey = pixel is not None and all(abs(channel - target) <= 2 for channel in pixel)
+            grey = pixel is not None and outline_pixel(pixel)
             if grey and start is None:
                 start = x
             if not grey and start is not None:
@@ -39,6 +45,18 @@ def outlines(image, box, inset):
              if 12 <= bottom[2] - top[2] <= y2 - y1
              and abs(top[0] - bottom[0]) <= 3 and abs(top[1] - bottom[1]) <= 3]
     return pairs
+
+
+def pixels(image, box):
+    x1, y1, x2, y2 = box
+    assert 0 <= x1 < x2 <= image.width and 0 <= y1 < y2 <= image.height, 'Message is off screen'
+    data = image.crop((x1, y1, x2, y2)).convert('RGB').tobytes()
+    return [tuple(data[index:index + 3]) for index in range(0, len(data), 3)]
+
+
+def accent_pixels(image, box):
+    return sum(1 for pixel in pixels(image, box)
+               if pixel[2] - pixel[0] >= ACCENT_DELTA and pixel[2] >= ACCENT_MIN_BLUE)
 
 
 def composer_bounds(editor):
@@ -91,32 +109,18 @@ def check(xml, screenshot, phase, text, pill='/review-native'):
             inline = [child for message in messages for child in message.iter('node')
                       if child is not message and child.get('text', '').startswith('/')]
             assert not inline, ('A file path must not render as a skill pill', [child.get('text') for child in inline])
-            result.update(sent_path=text, sent_pill=None)
+            assert accent_pixels(image, bounds(messages[0])) == 0, 'A file path must paint no skill accent'
+            result.update(sent_path=text, sent_pill=None, sent_accent_pixels=0)
             return result
         if phase in ('sent', 'sent-command'):
-            pills = [child for message in messages for child in message.iter('node')
-                     if child.get('text') == pill]
-            assert len(pills) == 1, 'Sent message must contain one inline skill pill'
-            text_bounds = bounds(pills[0])
-            message_bounds = bounds(next(message for message in messages if pills[0] in message.iter('node')))
-            height = text_bounds[3] - text_bounds[1]
-            pad_x, pad_y = (height + 1) // 2, (height + 15) // 16
-            pill_bounds = [max(message_bounds[0], text_bounds[0] - pad_x),
-                           max(message_bounds[1], text_bounds[1] - pad_y),
-                           min(message_bounds[2], text_bounds[2] + pad_x),
-                           min(message_bounds[3], text_bounds[3] + pad_y)]
-            assert 0 <= pill_bounds[0] < pill_bounds[2] <= image.width and 0 <= pill_bounds[1] < pill_bounds[3] <= image.height, 'Pill is off screen'
-            fill, count = Counter(image.crop(tuple(text_bounds)).getdata()).most_common(1)[0]
-            bubble = Counter(image.getpixel((x, y))
-                for y in range(message_bounds[1], message_bounds[3])
-                for x in range(message_bounds[0], message_bounds[2])
-                if not (pill_bounds[0] <= x < pill_bounds[2] and pill_bounds[1] <= y < pill_bounds[3]))
-            assert bubble, 'Sent skill pill has no surrounding bubble'
-            background = bubble.most_common(1)[0][0]
-            area = (text_bounds[2] - text_bounds[0]) * height
-            assert count / area >= 0.35 and max(abs(a - b) for a, b in zip(fill, background)) >= 8, 'Sent skill pill fill is missing'
-            result.update(sent_pill=pill, sent_pill_bounds=pill_bounds,
-                          sent_pill_fill=fill, sent_bubble_fill=background)
+            message_bounds = bounds(messages[0])
+            accent = accent_pixels(image, message_bounds)
+            assert accent >= ACCENT_MIN_PIXELS, ('Sent skill text must paint the slate accent colour', accent)
+            assert not outlines(image, message_bounds, True), 'Sent skill text must be borderless'
+            result.update(sent_pill=pill, sent_borderless=True, sent_accent_pixels=accent,
+                          sent_message_bounds=message_bounds)
+        else:
+            assert accent_pixels(image, bounds(messages[0])) == 0, 'Sent message must paint no skill accent'
     else:
         assert editor.get('text') == text, ('Wrong composer text', editor.get('text'), text)
         if phase in ('picker', 'scrolled'):

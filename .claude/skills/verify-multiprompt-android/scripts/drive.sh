@@ -591,6 +591,12 @@ if [[ "$feature" == session-fresh-start.md ]]; then
         shot trust-retry-1
         exit 1
     fi
+elif [[ "$feature" == multibot-reader.md ]]; then
+    if ! wait_for_text 'Android antigravity'; then
+        printf 'Trusted host did not auto-detect the Multibot daemon in All\n' | tee -a "$EVIDENCE/trust-retries.txt"
+        shot trust-retry-1
+        exit 1
+    fi
 elif ! wait_for_text verify-session; then
     printf 'Trusted host did not expose verify-session in All\n' | tee -a "$EVIDENCE/trust-retries.txt"
     shot trust-retry-1
