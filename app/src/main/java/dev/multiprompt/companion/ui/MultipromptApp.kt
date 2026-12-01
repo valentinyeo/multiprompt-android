@@ -5123,6 +5123,18 @@ internal fun ReaderScreen(
                         }
                     }
                 },
+                onSelectPromptOption = answerPromptChoice@{ reply ->
+                    if (reply.isBlank() || reader.sending) return@answerPromptChoice
+                    readerScope.launch {
+                        val admission = connection.sendPrompt(reply)
+                        if (admission is dev.multiprompt.companion.reader.PromptAdmission.Rejected) {
+                            android.widget.Toast.makeText(context, admission.reason, android.widget.Toast.LENGTH_SHORT).show()
+                        } else {
+                            onSessionInteraction()
+                            onSessionInput()
+                        }
+                    }
+                },
                 sessionName = session.displayName,
                 unreadMessageKey = unreadMessageKey,
                 unreadSinceEpochSeconds = unreadSinceEpochSeconds,
