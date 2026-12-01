@@ -175,6 +175,17 @@ class SessionCacheStoreTest {
     }
 
     @Test
+    fun coldStartKeepsMultibotUpdateMillis() {
+        val backing = FakeBacking()
+        val store = SessionCacheStore(backing)
+        val chat = session("a").copy(multibotSessionId = "a", multibotUpdatedAtMs = 1_700_000_000_123L)
+
+        store.save("h1", listOf(chat))
+
+        assertEquals(1_700_000_000_123L, SessionCacheStore(backing).load("h1").single().multibotUpdatedAtMs)
+    }
+
+    @Test
     fun removedHostLoadsEmptyAndStaysRemoved() {
         val backing = FakeBacking()
         seeded(backing, session("a"))

@@ -39,6 +39,7 @@ class MultibotProtocolTest {
             assertEquals("reply", session.preview)
             assertEquals(summary.id, session.name)
             assertEquals("demo", session.displayName)
+            assertEquals(1234567L, session.multibotUpdatedAtMs)
             assertEquals(false, session.replyWaiting)
             assertTrue(session.multibotWorking)
             assertTrue(session.multibotNeedsAttention)
@@ -48,6 +49,11 @@ class MultibotProtocolTest {
         val legacy = event("""{"event":"sessions","sessions":[{"id":"s1","agent":"claude","title":"demo","cwd":"/repo","source_path":"/p.jsonl","updated_at_ms":1000,"working":true}]}""") as MultibotProtocol.Event.Sessions
         assertTrue(legacy.sessions.single().subworkers.isEmpty())
         assertNull(legacy.sessions.single().lastAssistantMs)
+        assertEquals(1000L, legacy.sessions.single().toTmuxSession("host-one").multibotUpdatedAtMs)
+        assertEquals(
+            1234567L,
+            MultibotSessionSummary("s", "claude", "t", "/repo", "/p.jsonl", 1000, false, lastAssistantMs = 4_000_000).toTmuxSession("h").multibotUpdatedAtMs,
+        )
         assertEquals(AgentKind.OTHER, sessions.last().toTmuxSession("a").copy(title = "Claude Code", paneCommand = "claude").agent)
         assertEquals("shell", sessions.last().copy(title = "").toTmuxSession("a").displayName)
         val updated = event("""{"event":"session_updated","session":${summaries.first()}}""") as MultibotProtocol.Event.SessionUpdated

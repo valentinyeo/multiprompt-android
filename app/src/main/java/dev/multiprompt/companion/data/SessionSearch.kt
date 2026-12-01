@@ -17,13 +17,29 @@ object SessionSearch {
         .sortedWith(
             compareByDescending<Pair<TmuxSession, Rank>> { it.second.used }
                 .thenBy { it.second.position }
-                .thenByDescending { SessionReadStore.waitingForReply(it.first) }
-                .thenBy { it.first.workspaceName }
-                .thenComparator { a, b -> compareHostSessionId(a.first, b.first) }
-                .thenBy { it.first.hostId }
-                .thenBy { it.first.name },
+                .thenComparator { a, b ->
+                    if (a.first.isMultibot && b.first.isMultibot) compareMultibot(a.first, b.first)
+                    else compareLegacy(a.first, b.first)
+                },
         )
         .map { it.first }
+
+    private fun compareMultibot(a: TmuxSession, b: TmuxSession): Int {
+        if (a.multibotWorking != b.multibotWorking) return if (a.multibotWorking) -1 else 1
+        val host = a.hostId.compareTo(b.hostId)
+        return if (host != 0) host else a.name.compareTo(b.name)
+    }
+
+    private fun compareLegacy(a: TmuxSession, b: TmuxSession): Int {
+        val waiting = SessionReadStore.waitingForReply(a).compareTo(SessionReadStore.waitingForReply(b))
+        if (waiting != 0) return -waiting
+        val workspace = a.workspaceName.compareTo(b.workspaceName)
+        if (workspace != 0) return workspace
+        val sessionId = compareHostSessionId(a, b)
+        if (sessionId != 0) return sessionId
+        val host = a.hostId.compareTo(b.hostId)
+        return if (host != 0) host else a.name.compareTo(b.name)
+    }
 
     private fun compareHostSessionId(a: TmuxSession, b: TmuxSession): Int {
         val na = a.hostSessionId.toLongOrNull()
@@ -43,7 +59,18 @@ object SessionSearch {
         val layoutUsed = (tab?.used ?: 0L) / 1000
         val localUsed = interactionEpochSeconds[SessionReadStore.key(session.hostId, session.name)] ?: 0L
         val position = if (layout != null && tab != null) layout.tabs.indexOf(tab) else Int.MAX_VALUE
-        return Rank(maxOf(localUsed, layoutUsed), position)
+        val used = if (session.isMultibot) {
+            maxOf(
+                localUsed * 1000L,
+                layoutUsed * 1000L,
+                session.multibotUpdatedAtMs,
+                session.lastActivityEpochSeconds * 1000L,
+                session.outputActivityEpochSeconds * 1000L,
+            )
+        } else {
+            maxOf(localUsed, layoutUsed) * 1000L
+        }
+        return Rank(used, position)
     }
 
     fun matches(

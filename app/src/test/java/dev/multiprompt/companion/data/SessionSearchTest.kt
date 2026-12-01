@@ -169,4 +169,70 @@ class SessionSearchTest {
         assertEquals(expected, SessionSearch.newestFirst(listOf(b, c, a)))
         assertEquals(expected, SessionSearch.newestFirst(listOf(a, c, b)))
     }
+
+    private fun multibot(name: String, updatedAtMs: Long, working: Boolean = false, hostId: String = "host-1") = TmuxSession(
+        hostId = hostId,
+        name = name,
+        windows = 1,
+        attachedClients = 0,
+        lastActivityEpochSeconds = updatedAtMs / 1000,
+        outputActivityEpochSeconds = updatedAtMs / 1000,
+        multibotSessionId = name,
+        multibotWorking = working,
+        multibotUpdatedAtMs = updatedAtMs,
+    )
+
+    @Test
+    fun untouchedMultibotSessionsSortByServerUpdateMillisWithinOneSecond() {
+        val alphabeticallyFirst = multibot("aaa", 1_700_000_000_100L)
+        val alphabeticallyLast = multibot("zzz", 1_700_000_000_900L)
+        val middle = multibot("mmm", 1_700_000_000_500L)
+
+        assertEquals(
+            listOf("zzz", "mmm", "aaa"),
+            SessionSearch.newestFirst(listOf(alphabeticallyFirst, alphabeticallyLast, middle)).map { it.name },
+        )
+    }
+
+    @Test
+    fun localInteractionNewerThanServerUpdateMovesTheSessionUp() {
+        val serverNewer = multibot("server-newer", 1_700_000_000_000L)
+        val usedHere = multibot("used-here", 1_600_000_000_000L)
+
+        assertEquals(
+            listOf("used-here", "server-newer"),
+            SessionSearch.newestFirst(
+                listOf(serverNewer, usedHere),
+                mapOf(SessionReadStore.key("host-1", "used-here") to 1_700_000_001L),
+            ).map { it.name },
+        )
+    }
+
+    @Test
+    fun workingMultibotSessionWinsTheTieOverAnIdleOne() {
+        val idle = multibot("aaa", 1_700_000_000_500L)
+        val working = multibot("zzz", 1_700_000_000_500L, working = true)
+
+        assertEquals(listOf("zzz", "aaa"), SessionSearch.newestFirst(listOf(idle, working)).map { it.name })
+    }
+
+    @Test
+    fun multibotTieFallsBackToHostThenName() {
+        val hostB = multibot("a", 1_700_000_000_500L, hostId = "host-b")
+        val nameB = multibot("b", 1_700_000_000_500L, hostId = "host-a")
+        val nameA = multibot("a", 1_700_000_000_500L, hostId = "host-a")
+
+        assertEquals(
+            listOf(nameA, nameB, hostB),
+            SessionSearch.newestFirst(listOf(hostB, nameB, nameA)),
+        )
+    }
+
+    @Test
+    fun legacySessionsKeepTheirExistingOrderAndIgnorePaneActivity() {
+        val quiet = session.copy(name = "a", lastActivityEpochSeconds = 10, outputActivityEpochSeconds = 10)
+        val busy = session.copy(name = "b", lastActivityEpochSeconds = 9_999, outputActivityEpochSeconds = 9_999)
+
+        assertEquals(listOf("a", "b"), SessionSearch.newestFirst(listOf(busy, quiet)).map { it.name })
+    }
 }

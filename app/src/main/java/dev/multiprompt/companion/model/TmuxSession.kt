@@ -40,6 +40,7 @@ data class TmuxSession(
     val multibotSubworkers: List<SessionWorker> = emptyList(),
     val multibotModel: String? = null,
     val multibotEffort: String? = null,
+    val multibotUpdatedAtMs: Long = 0L,
 ) {
     val isMultibot: Boolean get() = multibotSessionId.isNotBlank()
 
