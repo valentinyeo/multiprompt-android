@@ -270,14 +270,15 @@ import dev.multiprompt.companion.reader.SessionReaderConnection
 import dev.multiprompt.companion.skills.NativeSkill
 import dev.multiprompt.companion.skills.NativeSkills
 import dev.multiprompt.companion.data.ReminderTimeParser
-import dev.multiprompt.companion.data.UnreadCount
-import dev.multiprompt.companion.data.UnreadOnlyFilter
 import dev.multiprompt.companion.data.InboxOrder
+import dev.multiprompt.companion.data.InboxSplitFilter
 import dev.multiprompt.companion.data.PinnedChats
 import dev.multiprompt.companion.data.SessionReadStore
+import dev.multiprompt.companion.data.SessionSearch
 import dev.multiprompt.companion.data.SnippetStore
 import dev.multiprompt.companion.data.Snippets
-import dev.multiprompt.companion.data.SessionSearch
+import dev.multiprompt.companion.data.UnreadCount
+import dev.multiprompt.companion.data.UnreadOnlyFilter
 import dev.multiprompt.companion.data.SessionHistorySearch
 import dev.multiprompt.companion.ssh.HostKeyWarning
 import dev.multiprompt.companion.ssh.SshProblem
@@ -1783,24 +1784,9 @@ internal fun SessionsScreen(
             }
         }
     }
-    if (selectingBots) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "${chosenBots.size} selected",
-                modifier = Modifier.weight(1f),
-                style = Kit.BodyStrong,
-                color = Kit.Text,
-            )
-            KitSecondaryButton("Cancel", onClick = {
-                selectingBots = false
-                chosenBots.clear()
-            })
-            KitPrimaryButton("Move to…", onClick = { moveSelectionOpen = true }, enabled = chosenBots.isNotEmpty())
-        }
+    BackHandler(enabled = selectingBots) {
+        selectingBots = false
+        chosenBots.clear()
     }
     if (moveSelectionOpen) {
         KitSheet(onDismiss = { moveSelectionOpen = false }) {
@@ -2034,14 +2020,12 @@ internal fun SessionsScreen(
                 SessionBucket.ARCHIVE -> session.multibotArchived
                 SessionBucket.DISSOLVED -> false
             }) &&
-                (when (state.selectedWorkspaceId) {
-                    FAVORITES_SPLIT_ID -> isFavoriteSession(session, state.accountLayout, state.accountHosts)
-                    FREQUENT_SPLIT_ID -> true
-                    else -> {
-                        normalizedQuery.isNotBlank() || state.selectedWorkspaceId == null ||
-                            state.sessionWorkspaceIds[key] == state.selectedWorkspaceId
-                    }
-                }) &&
+                InboxSplitFilter.accepts(
+                    selectedWorkspaceId = state.selectedWorkspaceId,
+                    workspaceId = state.sessionWorkspaceIds[key],
+                    searching = normalizedQuery.isNotBlank(),
+                    favorite = isFavoriteSession(session, state.accountLayout, state.accountHosts),
+                ) &&
                 SessionSearch.matches(
                     session = session,
                     query = normalizedQuery,
@@ -2050,7 +2034,7 @@ internal fun SessionsScreen(
                 )
         }
     val reversedSessions = normalizedQuery.isBlank() && state.newestSessionsAtBottom
-    val visibleSessions = (if (state.selectedWorkspaceId == FREQUENT_SPLIT_ID) {
+    val visibleSessions = (if (state.selectedWorkspaceId == FREQUENT_SPLIT_ID && normalizedQuery.isBlank()) {
         frequentSessions(matchingSessions, state.accountLayout, state.accountHosts, etaNowMillis)
     } else SessionSearch.newestFirst(matchingSessions, state.sessionInteractionEpochSeconds, state.accountLayout, state.accountHosts))
         .let { InboxOrder.display(it, state.pinnedSessionKeys, reversedSessions) }
@@ -2330,6 +2314,27 @@ internal fun SessionsScreen(
                 }
                 state.sessionActionError?.let { error ->
                     DismissibleError(message = error, onDismiss = onClearSessionActionError)
+                }
+            }
+            if (selectingBots) {
+                Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "${chosenBots.size} selected",
+                            modifier = Modifier.weight(1f),
+                            style = Kit.BodyStrong,
+                            color = Kit.Text,
+                        )
+                        KitSecondaryButton("Cancel", onClick = {
+                            selectingBots = false
+                            chosenBots.clear()
+                        })
+                        KitPrimaryButton("Move to…", onClick = { moveSelectionOpen = true }, enabled = chosenBots.isNotEmpty())
+                    }
                 }
             }
             }

@@ -1,0 +1,17 @@
+package dev.multiprompt.companion.data
+
+import dev.multiprompt.companion.account.FAVORITES_SPLIT_ID
+import dev.multiprompt.companion.account.FREQUENT_SPLIT_ID
+
+object InboxSplitFilter {
+    fun accepts(
+        selectedWorkspaceId: String?,
+        workspaceId: String?,
+        searching: Boolean,
+        favorite: Boolean,
+    ): Boolean = when (selectedWorkspaceId) {
+        FAVORITES_SPLIT_ID -> searching || favorite
+        FREQUENT_SPLIT_ID -> true
+        else -> searching || selectedWorkspaceId == null || workspaceId == selectedWorkspaceId
+    }
+}
