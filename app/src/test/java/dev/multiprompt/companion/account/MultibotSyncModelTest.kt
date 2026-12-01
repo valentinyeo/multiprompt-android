@@ -1,5 +1,6 @@
 package dev.multiprompt.companion.account
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,6 +12,31 @@ import org.junit.Test
 
 class MultibotSyncModelTest {
 
+    private fun jsonEqual(expected: Any?, actual: Any?): Boolean = when {
+        expected == null || expected === JSONObject.NULL -> actual == null || actual === JSONObject.NULL
+        actual == null || actual === JSONObject.NULL -> false
+        expected is JSONObject && actual is JSONObject -> expected.length() == actual.length() &&
+            expected.keys().asSequence().all { key -> actual.has(key) && jsonEqual(expected.get(key), actual.get(key)) }
+        expected is JSONArray && actual is JSONArray -> expected.length() == actual.length() &&
+            (0 until expected.length()).all { jsonEqual(expected.get(it), actual.get(it)) }
+        expected is Number && actual is Number -> expected.toString().toBigDecimal().compareTo(actual.toString().toBigDecimal()) == 0
+        else -> expected == actual
+    }
+
+    @Test
+    fun jsonComparisonHandlesNestedValuesWithoutDependingOnKeyOrderOrNumberTypes() {
+        val expected = JSONObject("""{"a":[1,null,{"ok":true}],"b":"text"}""")
+        val actual = JSONObject("""{"b":"text","a":[1.0,null,{"ok":true}]}""")
+        assertTrue(jsonEqual(expected, actual))
+        assertTrue(jsonEqual(null, JSONObject.NULL))
+        assertFalse(jsonEqual(JSONObject("""{"a":null}"""), JSONObject("""{"b":null}""")))
+        assertFalse(jsonEqual(JSONArray("[1,2]"), JSONArray("[2,1]")))
+        assertFalse(jsonEqual(JSONArray("[1]"), JSONArray("[1,2]")))
+        assertFalse(jsonEqual(JSONObject.NULL, "null"))
+        assertFalse(jsonEqual(1, "1"))
+        assertFalse(jsonEqual(9007199254740992L, 9007199254740993L))
+    }
+
     private val empty = """{"schema_version":1,"hosts":{},"workspaces":{},"groups":{},"session_meta":{},"favorites":{},"inbox_splits":null,"favicon_hashes":{}}"""
 
     private val full = """{"schema_version":1,"hosts":{"vps":{"id":"vps","updated_at_ms":1730000000000,"deleted_at_ms":null,"value":{"label":"vps","hostname":"host.example","user":"dev","port":22,"auto_deploy":true}}},"workspaces":{"ws1":{"id":"ws1","updated_at_ms":1730000000100,"deleted_at_ms":null,"value":{"folders":[{"host":null,"path":"/srv/app"}],"favicon":null,"id":"ws1","name":"App","color":null,"archived":false,"snoozed":false,"snoozed_until_ms":null,"position":0,"last_active_session":null}}},"groups":{"g1":{"id":"g1","updated_at_ms":1730000000200,"deleted_at_ms":1730000000300,"value":null}},"session_meta":{"vps:claude:work":{"id":"vps:claude:work","updated_at_ms":1730000000400,"deleted_at_ms":null,"value":{"workspace_id":"ws1","group_id":null,"pinned":true,"last_input_ms":1730000000400,"last_used_ms":1730000000400,"frequent_visits_ms":[1730000000400],"hibernate_reply_boundary":{"archived_at_ms":1730000000400},"future_field":{"nested":true}}}},"favorites":{"vps:claude:work":{"id":"vps:claude:work","updated_at_ms":1730000000500,"deleted_at_ms":null,"value":true}},"inbox_splits":{"id":"inbox_splits","updated_at_ms":1730000000600,"deleted_at_ms":null,"value":{"frequent":false,"favorites":true,"all":true,"frequent_first":false}},"favicon_hashes":{"icon.png":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}"""
@@ -18,14 +44,14 @@ class MultibotSyncModelTest {
     @Test
     fun emptySnapshotRoundTripsExactly() {
         val snapshot = SyncSnapshot.parse(empty.toByteArray())
-        assertTrue(JSONObject(empty).similar(snapshot.json()))
+        assertTrue(jsonEqual(JSONObject(empty), snapshot.json()))
         assertTrue(snapshot.sameContent(SyncSnapshot.EMPTY))
     }
 
     @Test
     fun fullSnapshotRoundTripsExactly() {
         val snapshot = SyncSnapshot.parse(full.toByteArray())
-        assertTrue(JSONObject(full).similar(snapshot.json()))
+        assertTrue(jsonEqual(JSONObject(full), snapshot.json()))
         assertTrue(SyncSnapshot.parse(snapshot.json()).sameContent(snapshot))
     }
 

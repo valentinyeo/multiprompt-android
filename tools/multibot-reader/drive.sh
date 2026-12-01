@@ -106,11 +106,13 @@ wait_for_absence 'Edited'
 sudo rm -f /home/verifyssh/.multibot/claude-release
 fill 'Message Android claude' FIRST_ANDROID_216
 tap_desc 'Send prompt'
+wait_for_text NEWEST_ANDROID_215_claude
 fill 'Message Android claude' QUEUED_ANDROID_216
 tap_desc 'Send prompt'
+wait_for_text 'Queued · 1'
 wait_for_text QUEUED_ANDROID_216
 shot multibot-queued
-python3 "$scripts/mpa" proof --name multibot-queued --require-text QUEUED_ANDROID_216
+python3 "$scripts/mpa" proof --name multibot-queued --require-text NEWEST_ANDROID_215_claude --require-text 'Queued · 1' --require-text QUEUED_ANDROID_216 --require-desc 'Delete queued message'
 tap_desc 'Delete queued message'
 wait_for_absence QUEUED_ANDROID_216
 sudo -u verifyssh touch /home/verifyssh/.multibot/claude-release

@@ -250,8 +250,10 @@ class ReaderChromeTest {
         compose.onNodeWithText("waiting for input", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
     }
 
-    @Test fun waitingSendKeepsTheDraftUntilTheConnectionRecordsIt() {
+    @Test fun waitingSendReturnsToNewestAndKeepsTheDraftUntilTheConnectionRecordsIt() {
         render()
+        compose.onNodeWithTag("chat-history").performScrollToIndex(messageCount - 1)
+        compose.onNodeWithText("Message 0", useUnmergedTree = true).assertIsDisplayed()
         compose.runOnIdle { history.value = history.value.copy(retrying = true, connected = false) }
         compose.onNode(hasSetTextAction()).performTextInput("offline hello")
         compose.onNodeWithContentDescription("Send prompt").performClick()

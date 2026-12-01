@@ -4036,10 +4036,12 @@ internal fun ReaderScreen(
                         android.widget.Toast.makeText(context, admission.reason, android.widget.Toast.LENGTH_SHORT).show()
                     }
                     is dev.multiprompt.companion.reader.PromptAdmission.WaitingForConnection -> {
+                        followRequest++
                         queuedDraft = admission.id to draft
                         android.widget.Toast.makeText(context, "Will send when the chat reconnects", android.widget.Toast.LENGTH_SHORT).show()
                     }
                     else -> {
+                        followRequest++
                         SendTiming.mark("message_added")
                         if (session.isMultibot) {
                             val targets = MultibotMentions.targets(annotatedPrompt, mentionPicks, mentionChats, session.hostId, session.multibotSessionId)

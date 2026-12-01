@@ -9,6 +9,7 @@ class InboxOrderFreeze private constructor(
     data class Display(val sessions: List<TmuxSession>, val pendingUpdatesCount: Int)
 
     fun display(latest: List<TmuxSession>): Display {
+        if (order.isEmpty()) return Display(latest, 0)
         val byKey = latest.associateBy(::key)
         val changed = latest.filter { session ->
             val previous = activity[key(session)]
@@ -25,6 +26,7 @@ class InboxOrderFreeze private constructor(
     }
 
     fun includeNew(latest: List<TmuxSession>): InboxOrderFreeze {
+        if (order.isEmpty() && latest.isNotEmpty()) return snapshot(latest)
         val added = latest.map(::key).filter { it !in order }
         return if (added.isEmpty()) this else InboxOrderFreeze(order + added, activity)
     }

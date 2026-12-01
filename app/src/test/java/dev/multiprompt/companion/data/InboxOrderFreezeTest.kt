@@ -13,6 +13,24 @@ class InboxOrderFreezeTest {
     private val c = session("c")
 
     @Test
+    fun emptyInitialFreezeAdoptsFirstLoadThenFreezesSubsequentUpdates() {
+        val empty = InboxOrderFreeze.snapshot(emptyList())
+        assertSame(empty, empty.includeNew(emptyList()))
+        assertEquals(0, empty.display(emptyList()).pendingUpdatesCount)
+        val initial = listOf(a, b, c)
+        assertEquals(InboxOrderFreeze.Display(initial, 0), empty.display(initial))
+        val frozen = empty.includeNew(initial)
+        assertEquals(InboxOrderFreeze.Display(initial, 0), frozen.display(initial))
+
+        val updated = c.copy(lastActivityEpochSeconds = 200, preview = "New reply")
+        val latest = listOf(updated, a, b)
+        val tracked = frozen.includeNew(latest)
+        assertSame(frozen, tracked)
+        assertEquals(InboxOrderFreeze.Display(listOf(a, b, updated), 1), tracked.display(latest))
+        assertEquals(InboxOrderFreeze.Display(latest, 0), tracked.refresh(latest).display(latest))
+    }
+
+    @Test
     fun incomingReorderKeepsRowsStableAndCountsTheUpdatedSessionOnly() {
         val frozen = InboxOrderFreeze.snapshot(listOf(a, b, c))
         val updated = c.copy(lastActivityEpochSeconds = 200, preview = "New reply")
