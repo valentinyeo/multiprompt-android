@@ -153,14 +153,14 @@ class ReaderActionsMenuTest {
         compose.onNodeWithText("Tomorrow · 9:00 AM").assertDoesNotExist()
     }
 
-    @Test fun waitingFromOverflowTogglesBackToOpenEvenWhileSending() {
+    @Test fun doneFromOverflowTogglesBackToInboxEvenWhileSending() {
         render(sending = true)
         openMenu()
-        compose.onNodeWithText("Waiting").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("Done").performScrollTo().assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, waits); assertTrue(archived.value) }
-        compose.onNodeWithText("Return to open").assertDoesNotExist()
+        compose.onNodeWithText("Return to Inbox").assertDoesNotExist()
         openMenu()
-        compose.onNodeWithText("Return to open").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("Return to Inbox").performScrollTo().assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(2, waits); assertTrue(!archived.value); assertEquals(0, archives) }
     }
 
@@ -186,11 +186,11 @@ class ReaderActionsMenuTest {
 
     @Test fun sessionActionsAreNotDuplicatedAboveTheComposer() {
         render(material3 = true)
-        listOf("Archive", "Remind", "Wait", "Open", "Delete", "Remind Me…", "Waiting").forEach {
+        listOf("Archive", "Remind", "Wait", "Open", "Delete", "Remind Me…", "Done").forEach {
             compose.onNodeWithText(it).assertDoesNotExist()
         }
         openMenu()
-        listOf("Delete", "Remind Me…", "Waiting").forEach {
+        listOf("Delete", "Remind Me…", "Done").forEach {
             compose.onNodeWithText(it).performScrollTo().assertIsDisplayed()
         }
     }
@@ -206,7 +206,7 @@ class ReaderActionsMenuTest {
         assertEquals(top.sorted(), top)
         val chatRows = listOf("Enter / approve", "Interrupt session", "Read reply", "Voice Mode", "Reset this chat")
         compose.onNodeWithText("Bot look").assertDoesNotExist()
-        val sessionRows = listOf("Rename", "Remind Me…", "Waiting", "Pin a page…", "Computer", "Open live terminal", "Hide from sidebar")
+        val sessionRows = listOf("Rename", "Remind Me…", "Done", "Pin a page…", "Computer", "Open live terminal", "Hide from sidebar")
         val dangerRows = listOf("End tmux session", "Delete")
         val y = { text: String -> compose.onNodeWithText(text).fetchSemanticsNode().positionInRoot.y }
         chatRows.forEach { assertTrue(it, y("CHAT") < y(it) && y(it) < y("SESSION")) }
@@ -226,7 +226,7 @@ class ReaderActionsMenuTest {
         render(material3 = true)
         openMenu()
         listOf(
-            "Enter / approve", "Interrupt session", "Open live terminal", "Rename", "Remind Me…", "Waiting",
+            "Enter / approve", "Interrupt session", "Open live terminal", "Rename", "Remind Me…", "Done",
             "Delete", "Change ›", "Display", "More", "Reset this chat", "End tmux session", "Hide from sidebar",
         ).forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
         listOf(

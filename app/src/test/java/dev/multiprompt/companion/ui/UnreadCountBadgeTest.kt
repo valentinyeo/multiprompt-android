@@ -6,10 +6,12 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import dev.multiprompt.companion.AppUiState
 import dev.multiprompt.companion.data.SessionReadStore
 import dev.multiprompt.companion.model.HostProfile
 import dev.multiprompt.companion.model.TmuxSession
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,12 +27,14 @@ class UnreadCountBadgeTest {
     private val material3 = mutableStateOf(true)
     private val session = TmuxSession("host", "claude-reader", 1, 0, 100, preview = "❯")
     private val key = SessionReadStore.key(session.hostId, session.name)
-    private val state = mutableStateOf(AppUiState(
-        hosts = listOf(HostProfile("host", "VPS", "example.com", username = "user", keySecretId = "key")),
-        sessions = listOf(session),
-        unreadSessionKeys = setOf(key),
-        unreadCounts = mapOf(key to 3),
-    ))
+    private val state = mutableStateOf(
+        AppUiState(
+            hosts = listOf(HostProfile("host", "VPS", "example.com", username = "user", keySecretId = "key")),
+            sessions = listOf(session),
+            unreadSessionKeys = setOf(key),
+            unreadCounts = mapOf(key to 3),
+        ),
+    )
 
     private fun render() {
         compose.setContent {
@@ -50,36 +54,41 @@ class UnreadCountBadgeTest {
         }
     }
 
-    @Test
-    fun m3RowShowsCountAndCappedLabel() {
-        render()
-        compose.onNodeWithText("3", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithContentDescription("3 unread messages", useUnmergedTree = true).assertIsDisplayed()
-        compose.runOnIdle { state.value = state.value.copy(unreadCounts = mapOf(key to 150)) }
-        compose.onNodeWithText("99+", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithContentDescription("150 unread messages", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("3", useUnmergedTree = true).assertDoesNotExist()
+    private fun dotSize(): Float {
+        val dot = compose.onNodeWithTag("Session unread badge", useUnmergedTree = true).fetchSemanticsNode()
+        return dot.boundsInRoot.width
     }
 
     @Test
-    fun unreadWithoutObservedTurnsShowsOneAndReadHidesBadge() {
+    fun unreadRowShowsTheQuietDotWithoutAnyNumber() {
+        render()
+        compose.onNodeWithContentDescription("3 unread messages", useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(6.5f, dotSize(), 0.5f)
+        compose.onNodeWithText("3", useUnmergedTree = true).assertDoesNotExist()
+        compose.runOnIdle { state.value = state.value.copy(unreadCounts = mapOf(key to 150)) }
+        compose.onNodeWithContentDescription("150 unread messages", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("99+", useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(6.5f, dotSize(), 0.5f)
+    }
+
+    @Test
+    fun unreadWithoutObservedTurnsStillShowsOneQuietDotAndReadHidesIt() {
         state.value = state.value.copy(unreadCounts = emptyMap())
         render()
-        compose.onNodeWithText("1", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("1 unread messages", useUnmergedTree = true).assertIsDisplayed()
         compose.runOnIdle { state.value = state.value.copy(unreadSessionKeys = emptySet()) }
-        compose.onNodeWithText("1", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("Session unread badge", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithContentDescription("1 unread messages", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test
-    fun classicRowShowsSameNumericBadge() {
+    fun classicRowShowsTheSameQuietDot() {
         render()
-        compose.onNodeWithText("3", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("3 unread messages", useUnmergedTree = true).assertIsDisplayed()
         compose.runOnIdle { material3.value = false }
         compose.onNodeWithText(session.displayName).assertIsDisplayed()
-        compose.onNodeWithText("3", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("3 unread messages", useUnmergedTree = true).assertIsDisplayed()
-        compose.runOnIdle { state.value = state.value.copy(unreadCounts = mapOf(key to 150)) }
-        compose.onNodeWithText("99+", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("3", useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(6.5f, dotSize(), 0.5f)
     }
 }

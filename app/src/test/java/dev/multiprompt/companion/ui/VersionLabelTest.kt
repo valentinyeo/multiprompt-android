@@ -299,7 +299,7 @@ class VersionLabelTest {
     }
 
     @Test
-    fun readerStyleVersionSitsBesideSessionActionsAndOpensReleaseNotes() {
+    fun classicReaderBarCarriesNoVersionLabelAndKeepsTheMenuAction() {
         compose.setContent {
             MultipromptTheme(sunlight = sunlight.value, readerStyle = false) {
                 Surface(Modifier.fillMaxSize()) {
@@ -316,28 +316,17 @@ class VersionLabelTest {
                 }
             }
         }
-        verifyThemes("reader-style", session.displayName, "Session actions")
-    }
-
-    @Test
-    fun readerVersionDoesNotDisplaceTitleOrMenuAndOpensReleaseNotes() {
-        render {
-            ReaderTopBar(
-                session = session,
-                modelLabel = "Claude Opus · high",
-                statusLabel = null,
-                onModelCommand = {},
-                onOpenTerminal = {},
-                onReleaseNotes = { clicks++ },
-                onMenuClick = {},
-                menuContent = {},
-            )
+        listOf(false, true).forEach { light ->
+            compose.runOnIdle { sunlight.value = light }
+            compose.onNodeWithTag("app-version").assertDoesNotExist()
+            compose.onNodeWithText(session.displayName).assertIsDisplayed()
+            compose.onNodeWithContentDescription("Session actions").assertIsDisplayed()
+            screenshot(if (light) "classic-reader-sunlight" else "classic-reader")
         }
-        verifyThemes("reader", session.displayName, "Session actions")
     }
 
     @Test
-    fun material3ReaderVersionUsesTinyMonospaceOutlineAndKeepsReleaseNotesAction() {
+    fun material3ReaderBarCarriesNoVersionLabelAndKeepsTheMenuAction() {
         compose.setContent {
             MultipromptTheme(sunlight = sunlight.value, material3 = true) {
                 ReaderTopBar(
@@ -351,17 +340,13 @@ class VersionLabelTest {
                 )
             }
         }
-        listOf(false, true).forEachIndexed { index, light ->
+        listOf(false, true).forEach { light ->
             compose.runOnIdle { sunlight.value = light }
-            val version = checkLayout(session.displayName, "Session actions")
-            val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-            version.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!.invoke(results)
-            val style = results.single().layoutInput.style
-            assertEquals(10f, style.fontSize.value)
-            assertEquals(androidx.compose.ui.text.font.FontFamily.Monospace, style.fontFamily)
-            assertEquals(if (light) Material3LightColors.outline else Material3DarkColors.outline, style.color)
-            version.performClick()
-            compose.runOnIdle { assertEquals(index + 1, clicks) }
+            compose.onNodeWithTag("app-version").assertDoesNotExist()
+            compose.onNodeWithText(session.displayName).assertIsDisplayed()
+            compose.onNodeWithContentDescription("Session actions").assertIsDisplayed()
+            screenshot(if (light) "material3-reader-sunlight" else "material3-reader")
+            compose.runOnIdle { assertEquals(0, clicks) }
         }
     }
 

@@ -182,6 +182,31 @@ class DesignKitTest {
     }
 
     @Test
+    fun splitPillIsCompactAndReachesTheTouchTargetThroughPadding() {
+        var clicks = 0
+        compose.setContent {
+            Page {
+                KitSplitPill("Favorites", selected = true, onClick = { clicks++ }, modifier = Modifier.testTag("split-selected"))
+                KitSplitPill("Frequent", selected = false, onClick = { clicks++ }, modifier = Modifier.testTag("split-plain"))
+            }
+        }
+        assertEquals(36f, Kit.SplitPillHeight.value, 0.01f)
+        assertEquals(48f, Kit.ControlHeight.value, 0.01f)
+        listOf("split-selected", "split-plain").forEach { tag ->
+            val node = compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode()
+            assertEquals("$tag keeps its 48dp touch target", Kit.ControlHeight.value, node.boundsInRoot.height, 0.01f)
+            val bitmap = capture(tag)
+            val column = bitmap.width / 2
+            val painted = (0 until bitmap.height).count { bitmap.getPixel(column, it) != 0 }
+            assertEquals("$tag paints a compact 36dp pill", Kit.SplitPillHeight.value.toInt(), painted)
+            val expected = if (tag == "split-selected") night.text else night.surface
+            assertPixel(bitmap, column, bitmap.height / 2, expected, "$tag pill fill")
+        }
+        compose.onNodeWithText("Favorites").performClick()
+        compose.runOnIdle { assertEquals(1, clicks) }
+    }
+
+    @Test
     fun composerPillAndItsCirclesShareTheKitSizes() {
         compose.setContent {
             Page {

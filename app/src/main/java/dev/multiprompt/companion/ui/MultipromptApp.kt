@@ -119,7 +119,6 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -279,7 +278,6 @@ import dev.multiprompt.companion.data.SessionReadStore
 import dev.multiprompt.companion.data.SessionSearch
 import dev.multiprompt.companion.data.SnippetStore
 import dev.multiprompt.companion.data.Snippets
-import dev.multiprompt.companion.data.UnreadCount
 import dev.multiprompt.companion.data.SessionHistorySearch
 import dev.multiprompt.companion.ssh.HostKeyWarning
 import dev.multiprompt.companion.ssh.SshProblem
@@ -2133,6 +2131,7 @@ internal fun SessionsScreen(
     val listUnreadKeys = remember(state.unreadSessionKeys) { state.unreadSessionKeys }
     val listUnreadCounts = remember(state.unreadCounts) { state.unreadCounts }
     val listArchivedKeys = remember(state.archivedSessionKeys) { state.archivedSessionKeys }
+    val listReminderDueKeys = remember(state.reminderDueSessionKeys) { state.reminderDueSessionKeys }
     val listPinnedKeys = remember(state.pinnedSessionKeys) { state.pinnedSessionKeys }
     val listOpenSession = state.readerSession?.let { SessionReadStore.key(it.hostId, it.name) }
     val listSignedIn = state.signedIn
@@ -2173,8 +2172,9 @@ internal fun SessionsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box {
-                        KitTitlePill(
+                        KitInboxPill(
                             text = bucketTitle(state.sessionBucket) + if (state.unreadOnly) " · Unread" else "",
+                            count = visibleSessions.size,
                             onClick = { bucketMenuExpanded = true },
                             modifier = Modifier.semantics { contentDescription = "Switch session bucket" },
                         )
@@ -2408,9 +2408,9 @@ internal fun SessionsScreen(
                                         splitPillSpans[id] = origin to origin + coordinates.size.width
                                     }) {
                                         if (state.selectedWorkspaceId == id) {
-                                            KitPrimaryButton(name, onClick = { onSelectWorkspace(id) }, modifier = Modifier.semantics { selected = true })
+                                            KitSplitPill(name, selected = true, onClick = { onSelectWorkspace(id) }, modifier = Modifier.semantics { selected = true })
                                         } else {
-                                            KitSecondaryButton(name, onClick = { onSelectWorkspace(id) }, modifier = Modifier.semantics { selected = false })
+                                            KitSplitPill(name, selected = false, onClick = { onSelectWorkspace(id) }, modifier = Modifier.semantics { selected = false })
                                         }
                                     }
                                 }
@@ -2492,6 +2492,7 @@ internal fun SessionsScreen(
                             onTogglePin = { onSetPinned(session, !pinned) },
                             starred = starred,
                             hasDraft = key in draftKeys,
+                            dueReminder = key in listReminderDueKeys,
                             onToggleFavorite = if (tab != null && listSignedIn) {
                                 { onSetFavorite(tab, !starred) }
                             } else null,
@@ -2720,9 +2721,12 @@ private fun SessionLeadingIcon(session: TmuxSession, unread: Boolean) {
     val day = LocalSunlight.current
     val favicon = LocalSessionFavicons.current[SessionReadStore.key(session.hostId, session.name)]
         ?: session.multibotRepoFaviconHash?.let { LocalRepoFavicons.current[it] }
+    val glyphSize = if (day) 12.dp else 16.dp
     Box(
         Modifier
             .size(16.dp)
+            .clip(CircleShape)
+            .background(if (day) AlabasterFaviconTile else Color.Transparent, CircleShape)
             .semantics { contentDescription = "Session icon ${session.name}" },
         contentAlignment = Alignment.Center,
     ) {
@@ -2732,8 +2736,8 @@ private fun SessionLeadingIcon(session: TmuxSession, unread: Boolean) {
             Icon(
                 glyph,
                 null,
-                Modifier.size(16.dp),
-                tint = if (day) AlabasterMutedInk else tint,
+                Modifier.size(glyphSize),
+                tint = if (day) Color.White else tint,
             )
         }
     }
@@ -2749,6 +2753,7 @@ private fun SessionCard(
     archived: Boolean,
     starred: Boolean,
     hasDraft: Boolean = false,
+    dueReminder: Boolean = false,
     onToggleFavorite: (() -> Unit)?,
     onClick: () -> Unit,
     onOpenTerminal: () -> Unit,
@@ -2814,14 +2819,19 @@ private fun SessionCard(
         val selection = LocalBotSelection.current
         val rowKey = SessionReadStore.key(session.hostId, session.name)
         val chosen = selection?.keys?.contains(rowKey) == true
+        val active = LocalOpenSession.current == rowKey
+        val highlighted = chosen || active
+        val rowShape = RoundedCornerShape(14.dp)
         Box(
-            Modifier.fillMaxWidth().background(
-                when {
-                    chosen -> MaterialTheme.colorScheme.surfaceContainerHighest
-                    LocalOpenSession.current == rowKey -> MaterialTheme.colorScheme.surfaceContainerHigh
-                    else -> MaterialTheme.colorScheme.surface
-                },
-            ),
+            Modifier.fillMaxWidth().padding(horizontal = 6.dp).let { row ->
+                if (highlighted) {
+                    row.clip(rowShape)
+                        .background(if (active) Kit.SurfaceRaised else Kit.Surface, rowShape)
+                        .border(Kit.OutlineWidth, Kit.Outline, rowShape)
+                } else {
+                    row
+                }
+            },
         ) {
             Row(
                 Modifier
@@ -2833,35 +2843,75 @@ private fun SessionCard(
                     )
                     .semantics { contentDescription = "Session row ${session.name}" }
                     .heightIn(min = 68.dp)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                SessionLeadingIcon(session, unread)
+                Box(Modifier.height(20.dp), contentAlignment = Alignment.Center) {
+                    SessionLeadingIcon(session, unread)
+                }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        session.displayName,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontSize = 16.sp,
-                        lineHeight = 20.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Kit.Text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            session.displayName,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontSize = 16.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Kit.Text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (dueReminder) KitDuePill()
                         if (session.multibotSubworkers.isNotEmpty()) {
-                            Icon(
-                                Icons.Outlined.SmartToy,
-                                "${session.multibotSubworkers.size} active workers",
-                                Modifier.size(12.dp),
-                                tint = Kit.TextMuted,
-                            )
-                            Text(
-                                session.multibotSubworkers.size.toString(),
-                                style = Kit.Hint, color = Kit.TextMuted, maxLines = 1,
+                            Row(
+                                Modifier.testTag("Session workers"),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    Icons.Outlined.SmartToy,
+                                    "${session.multibotSubworkers.size} active workers",
+                                    Modifier.size(12.dp),
+                                    tint = Kit.TextMuted,
+                                )
+                                Text(
+                                    session.multibotSubworkers.size.toString(),
+                                    style = Kit.Hint.copy(fontSize = 13.sp, lineHeight = 16.sp),
+                                    color = Kit.TextMuted,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                        if (RowDotRule.showsBookmark(starred, inFavoritesView)) {
+                            FavoriteBookmark(Modifier.semantics { contentDescription = "Session favorite dot" })
+                        }
+                        if (RowDotRule.showsUnreadDot(unread)) {
+                            Box(
+                                Modifier
+                                    .size(6.5.dp)
+                                    .background(Kit.AccentUnread, CircleShape)
+                                    .semantics { contentDescription = "${unreadCount.coerceAtLeast(1)} unread messages" }
+                                    .testTag("Session unread badge"),
                             )
                         }
+                        Text(
+                            sessionActivityLabel(session.lastActivityEpochSeconds, System.currentTimeMillis() / 1000),
+                            modifier = Modifier.testTag("Session activity"),
+                            color = Kit.TextMuted,
+                            fontSize = 13.sp,
+                            lineHeight = 16.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (hasDraft) {
                             Text(
                                 "Draft",
@@ -2885,28 +2935,6 @@ private fun SessionCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                }
-                Text(
-                    sessionActivityLabel(session.lastActivityEpochSeconds, System.currentTimeMillis() / 1000),
-                    modifier = Modifier.testTag("Session activity"),
-                    color = Kit.TextMuted,
-                    fontSize = 13.sp,
-                    lineHeight = 16.sp,
-                    maxLines = 1,
-                )
-                if (unread) {
-                    Badge(
-                        modifier = Modifier
-                            .semantics { contentDescription = "${unreadCount.coerceAtLeast(1)} unread messages" }
-                            .testTag("Session unread badge"),
-                        containerColor = Kit.AccentUnread,
-                        contentColor = Kit.Page,
-                    ) {
-                        Text(UnreadCount.label(unreadCount))
-                    }
-                }
-                if (RowDotRule.pick(unread, starred, inFavoritesView) == RowDot.FAVORITE) {
-                    FavoriteBookmark(Modifier.semantics { contentDescription = "Session favorite dot" })
                 }
             }
             Box(Modifier.align(Alignment.TopEnd)) {
@@ -2992,7 +3020,7 @@ private fun SessionCard(
                         KitMenuRow(label = "Archive", onClick = { menuExpanded = false; onArchiveMultibot() })
                     }
                     KitMenuRow(
-                        label = if (session.multibotArchived) "Restore" else if (archived) "Return to open" else "Waiting",
+                        label = if (session.multibotArchived) "Restore" else if (archived) "Return to Inbox" else "Done",
                         onClick = {
                             menuExpanded = false
                             onArchiveToggle()
@@ -3307,10 +3335,6 @@ internal fun ReaderTopBar(
             }
         },
         actions = {
-            if (session.multibotSubworkers.isNotEmpty() && onWorkers != null) {
-                KitSecondaryButton("Workers (${session.multibotSubworkers.size})", onClick = onWorkers)
-            }
-            VersionLabel(onClick = onReleaseNotes)
             Box {
                 KitRoundButton(onClick = onMenuClick, modifier = Modifier.minimumInteractiveComponentSize().size(ReaderControlSize), icon = Icons.Default.MoreVert, description = "Session actions")
                 menuContent()
@@ -4483,7 +4507,7 @@ internal fun ReaderScreen(
                                     onClick = { menuExpanded = false; reminderDialogVisible = true },
                                 )
                                 KitMenuRow(
-                                    label = if (archived) "Return to open" else "Waiting",
+                                    label = if (archived) "Return to Inbox" else "Done",
                                     onClick = { menuExpanded = false; onArchiveToggle() },
                                 )
                                 KitMenuRow(

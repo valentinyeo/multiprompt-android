@@ -83,21 +83,15 @@ class Material3LookTest(private val screen: M3Screen, private val sunlight: Bool
             assertTrue("tab=${tab.boundsInRoot} row=${row.boundsInRoot}", tab.boundsInRoot.bottom <= row.boundsInRoot.top)
             val title = compose.onNodeWithText("claude-reader", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             assertEquals("avatar and preview row=${row.boundsInRoot}", 68f, row.boundsInRoot.height, 0.01f)
-            val badgeNode = compose.onNodeWithContentDescription("1 unread messages", useUnmergedTree = true).fetchSemanticsNode()
-            val badge = badgeNode.boundsInRoot
+            val dotNode = compose.onNodeWithContentDescription("1 unread messages", useUnmergedTree = true).fetchSemanticsNode()
+            val dot = dotNode.boundsInRoot
             val time = compose.onAllNodesWithTag("Session activity", useUnmergedTree = true).fetchSemanticsNodes()
-                .single { kotlin.math.abs(it.boundsInRoot.center.y - badge.center.y) < 1f }.boundsInRoot
-            assertTrue("title=$title badge=$badge", badge.left >= title.right)
-            assertEquals("time=$time badge=$badge", time.center.y, badge.center.y, 0.01f)
-            assertTrue("time=$time badge=$badge", badge.left > time.right)
-            assertTrue("badge=$badge", badge.width >= 16f)
-            assertTrue("badge=$badge", badge.height >= 16f)
-            val badgeLayouts = mutableListOf<TextLayoutResult>()
-            compose.onNodeWithText("1", useUnmergedTree = true)
-                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(badgeLayouts) }
-            assertEquals(1, badgeLayouts.single().lineCount)
-            assertEquals(11f, badgeLayouts.single().layoutInput.style.fontSize.value)
-            assertEquals(16f, badgeLayouts.single().layoutInput.style.lineHeight.value)
+                .single { kotlin.math.abs(it.boundsInRoot.center.y - dot.center.y) < 2f }.boundsInRoot
+            assertTrue("title=$title dot=$dot", dot.left >= title.right)
+            assertEquals("time=$time dot=$dot", time.center.y, dot.center.y, 1f)
+            assertTrue("time=$time dot=$dot", dot.left < time.left)
+            assertTrue("dot=$dot", dot.width in 6f..7f)
+            assertTrue("dot=$dot", dot.height in 6f..7f)
             val texts = compose.onAllNodes(SemanticsMatcher("all") { true }, useUnmergedTree = true).fetchSemanticsNodes()
                 .flatMap { it.config.getOrElse(SemanticsProperties.Text) { emptyList() } }.map { it.text }
             assertTrue("Avatar initials must be decorative: $texts", "C" !in texts && "CR" !in texts && "CT" !in texts)

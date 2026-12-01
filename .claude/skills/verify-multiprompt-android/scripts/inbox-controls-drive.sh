@@ -168,7 +168,7 @@ restore_reminded_session() {
     tap_node desc 'Session row verify-session' reveal
     inbox_control_state "reminder-$1-done" '{"text":["Done","verify-session"],"absent":["Remind me"]}'
     hold_inbox_session
-    tap_text 'Return to open'
+    tap_text 'Return to Inbox'
     switch_inbox_bucket Inbox
     tap_node desc 'Session row verify-session' reveal
     inbox_control_state "reminder-$1-restored" '{"text":["Inbox","verify-session"]}'

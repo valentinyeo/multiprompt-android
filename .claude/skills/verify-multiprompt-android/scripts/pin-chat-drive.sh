@@ -103,7 +103,7 @@ PY
 "$mpa" read --wait-text "Message $deep_target"
 "$mpa" tap desc 'Session actions'
 "$mpa" screenshot pin-archive-next-menu
-"$mpa" tap text Waiting
+"$mpa" tap text Done
 "$mpa" read --wait-text "Message $row_below"
 "$mpa" proof --name pin-archive-next --require-text "Message $row_below" --forbid-text "Message $deep_target"
 cp "$EVIDENCE/current.xml" "$EVIDENCE/pin-archive-next.xml"
@@ -112,7 +112,7 @@ cp "$EVIDENCE/current.xml" "$EVIDENCE/pin-archive-next.xml"
 "$mpa" tap desc 'Switch session bucket'
 "$mpa" tap text Done
 "$mpa" hold desc "$deep_description"
-"$mpa" tap text 'Return to open'
+"$mpa" tap text 'Return to Inbox'
 "$mpa" tap desc 'Switch session bucket'
 "$mpa" tap text Inbox
 sleep 2

@@ -898,7 +898,7 @@ PYFAVORITES
     read -r row_x row_y <<< "$(select_node text verify-session)"
     adb shell input swipe "$row_x" "$row_y" "$row_x" "$row_y" 1000
     wait_for_text 'End tmux session'
-    tap_text Waiting
+    tap_text Done
     wait_for_absence 'Session row verify-session' desc-absent
     wait_for_text verify-keep
     shot favorites-waiting
@@ -907,7 +907,7 @@ PYFAVORITES
     tap_node desc 'Session row verify-session' reveal
     read -r row_x row_y <<< "$(select_node desc 'Session row verify-session')"
     adb shell input swipe "$row_x" "$row_y" "$row_x" "$row_y" 1000
-    tap_text 'Return to open'
+    tap_text 'Return to Inbox'
     wait_for_absence 'Session row verify-session' desc-absent
     tap_desc 'Switch session bucket'
     tap_text Inbox

@@ -69,12 +69,7 @@ class AvatarFreeUiTest {
         compose.onNodeWithContentDescription("Session actions").performClick()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.runOnIdle { assertEquals(1, menus); assertEquals(1, backs); assertEquals(0, versions) }
-        if (floating) {
-            compose.onNodeWithContentDescription(versionReleaseNotesDescription(BuildConfig.VERSION_NAME)).assertDoesNotExist()
-        } else {
-            compose.onNodeWithText("Model").assertIsDisplayed()
-            compose.onNodeWithContentDescription(versionReleaseNotesDescription(BuildConfig.VERSION_NAME)).performClick()
-            compose.runOnIdle { assertEquals(1, versions) }
-        }
+        compose.onNodeWithContentDescription(versionReleaseNotesDescription(BuildConfig.VERSION_NAME)).assertDoesNotExist()
+        if (!floating) compose.onNodeWithText("Model").assertIsDisplayed()
     }
 }

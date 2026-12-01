@@ -54,9 +54,9 @@ class InboxRowTest {
     @Test
     fun longPressOpensRowActions() {
         compose.setContent { M3TestScreen(M3Screen.INBOX_LIST, material3 = false, sunlight = false) }
-        compose.onNodeWithText("Waiting").assertDoesNotExist()
+        compose.onNodeWithText("Done").assertDoesNotExist()
         compose.onNodeWithText("claude-reader").performTouchInput { longClick() }
-        compose.onNodeWithText("Waiting").assertIsDisplayed()
+        compose.onNodeWithText("Done").assertIsDisplayed()
         compose.onNodeWithText("End tmux session").assertIsDisplayed()
     }
 }

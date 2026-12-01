@@ -32,9 +32,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -111,6 +114,7 @@ internal object Kit {
     val SideChange = 16.dp
     val RowHeight = 52.dp
     val ControlHeight = 48.dp
+    val SplitPillHeight = 36.dp
     val ComposerShape = RoundedCornerShape(ControlHeight / 2)
     val ControlInnerSize = 36.dp
     val ControlIconSize = 20.dp
@@ -299,6 +303,87 @@ internal fun KitTitlePill(text: String, modifier: Modifier = Modifier, onClick: 
         contentAlignment = Alignment.Center,
     ) {
         Text(text, style = Kit.BodyStrong, color = Kit.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+internal fun KitInboxPill(
+    text: String,
+    count: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier.heightIn(min = Kit.ControlHeight).kitSurface()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Inbox, null, Modifier.size(18.dp), tint = Kit.TextSecondary)
+        Text(
+            text,
+            modifier = Modifier.weight(1f, fill = false),
+            style = Kit.BodyStrong,
+            color = Kit.Text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (count > 0) {
+            Text(
+                count.toString(),
+                modifier = Modifier.testTag("inbox-bucket-count"),
+                style = Kit.Hint,
+                color = Kit.TextMuted,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp), tint = Kit.TextMuted)
+    }
+}
+
+@Composable
+internal fun KitDuePill(text: String = "Due", modifier: Modifier = Modifier) {
+    Text(
+        text,
+        modifier.background(Kit.AccentQueued, Kit.PillShape)
+            .padding(horizontal = 6.dp, vertical = 1.dp),
+        style = Kit.Label.copy(fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.sp),
+        color = Kit.Page,
+        maxLines = 1,
+        softWrap = false,
+    )
+}
+
+@Composable
+internal fun KitSplitPill(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = kit()
+    Box(
+        modifier.minimumInteractiveComponentSize().clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.height(Kit.SplitPillHeight).clip(Kit.PillShape).background(
+                if (selected) colors.text else colors.surface,
+                Kit.PillShape,
+            ).let { if (selected) it else it.border(Kit.OutlineWidth, colors.outline, Kit.PillShape) }
+                .padding(horizontal = 14.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text,
+                style = Kit.Hint.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
+                color = if (selected) colors.page else colors.text,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 

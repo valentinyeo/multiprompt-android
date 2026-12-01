@@ -152,6 +152,7 @@ data class AppUiState(
     val unreadCounts: Map<String, Int> = emptyMap(),
     val repliedSessionKeys: Set<String> = emptySet(),
     val archivedSessionKeys: Set<String> = emptySet(),
+    val reminderDueSessionKeys: Set<String> = emptySet(),
     val pinnedSessionKeys: List<String> = emptyList(),
     val sessionBucket: SessionBucket = SessionBucket.OPEN,
     val unreadOnly: Boolean = false,
@@ -1428,6 +1429,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             unreadCounts = unreadCounts,
             repliedSessionKeys = current.repliedSessionKeys + replied,
             archivedSessionKeys = archivedKeys,
+            reminderDueSessionKeys = sessionReads.dueReminderKeys(),
             workspaces = orderedWorkspaces,
             workspaceSplitIds = workspaceSplitIds,
             selectedWorkspaceId = selectedWorkspaceId,
@@ -1633,6 +1635,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         sessionReads.restore(session)
+        sessionReads.cancelReminder(session)
         val key = SessionReadStore.key(session.hostId, session.name)
         _state.update { it.copy(archivedSessionKeys = it.archivedSessionKeys - key) }
     }

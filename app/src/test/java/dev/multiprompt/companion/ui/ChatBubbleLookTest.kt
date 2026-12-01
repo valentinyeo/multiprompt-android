@@ -34,10 +34,12 @@ class ChatBubbleLookTest {
 
     @Test
     fun agentAndUserBubblesBothDifferFromTheirOutline() {
+        assertEquals(ReaderUserCard, ChatBubbleUserDark)
+        assertEquals(ReaderCard, ChatBubbleAgentDark)
         listOf(ChatBubbleUserDark, ChatBubbleAgentDark).forEach {
             val look = chatBubbleLook(it)
             assertTrue(look.outline != look.bottom)
-            assertTrue(look.top != look.bottom)
+            assertEquals(it, look.top)
             assertEquals(it, look.bottom)
         }
         listOf(ChatBubbleUserLight, ChatBubbleAgentLight).forEach {

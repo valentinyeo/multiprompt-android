@@ -1,41 +1,44 @@
 package dev.multiprompt.companion.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RowDotRuleTest {
     @Test
-    fun unreadAlwaysWinsOverFavorite() {
+    fun unreadShowsTheQuietBlueDot() {
         for (favorite in listOf(false, true)) {
-            for (inFavoritesView in listOf(false, true)) {
-                assertEquals(RowDot.UNREAD, RowDotRule.pick(unread = true, favorite = favorite, inFavoritesView = inFavoritesView))
-            }
+            assertTrue(RowDotRule.showsUnreadDot(unread = true))
+            assertEquals(false, RowDotRule.showsUnreadDot(unread = false))
         }
     }
 
     @Test
-    fun readFavoriteShowsTheBookmarkOutsideFavorites() {
-        assertEquals(RowDot.FAVORITE, RowDotRule.pick(unread = false, favorite = true, inFavoritesView = false))
+    fun theBookmarkStaysVisibleNextToTheUnreadDot() {
+        for (unread in listOf(false, true)) {
+            assertTrue(
+                "favorite=$unread must keep its bookmark beside the unread dot",
+                RowDotRule.showsBookmark(favorite = true, inFavoritesView = false),
+            )
+            assertEquals(false, RowDotRule.showsBookmark(favorite = false, inFavoritesView = false))
+        }
     }
 
     @Test
-    fun readFavoriteShowsNoMarkerInsideFavorites() {
-        assertEquals(RowDot.NONE, RowDotRule.pick(unread = false, favorite = true, inFavoritesView = true))
+    fun favoritesViewHidesTheBookmarkBecauseEveryRowIsAlreadyOne() {
+        for (unread in listOf(false, true)) {
+            assertEquals(false, RowDotRule.showsBookmark(favorite = true, inFavoritesView = true))
+            assertEquals(false, RowDotRule.showsBookmark(favorite = false, inFavoritesView = true))
+        }
     }
 
     @Test
-    fun readNonFavoriteShowsNoMarker() {
-        assertEquals(RowDot.NONE, RowDotRule.pick(unread = false, favorite = false, inFavoritesView = false))
-        assertEquals(RowDot.NONE, RowDotRule.pick(unread = false, favorite = false, inFavoritesView = true))
-    }
-
-    @Test
-    fun matchesDesktopRulePerCombination() {
+    fun unreadAndBookmarkAreIndependent() {
         for (unread in listOf(false, true)) {
             for (favorite in listOf(false, true)) {
                 for (inFavoritesView in listOf(false, true)) {
-                    val expected = if (unread) RowDot.UNREAD else if (favorite && !inFavoritesView) RowDot.FAVORITE else RowDot.NONE
-                    assertEquals(expected, RowDotRule.pick(unread, favorite, inFavoritesView))
+                    assertEquals(unread, RowDotRule.showsUnreadDot(unread))
+                    assertEquals(favorite && !inFavoritesView, RowDotRule.showsBookmark(favorite, inFavoritesView))
                 }
             }
         }

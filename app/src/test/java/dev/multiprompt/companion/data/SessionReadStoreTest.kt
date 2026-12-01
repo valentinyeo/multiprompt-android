@@ -33,6 +33,20 @@ class SessionReadStoreTest {
     }
 
     @Test
+    fun dueReminderKeysListOnlySessionsWhoseReminderHasArrived() {
+        val stored = mapOf(
+            "reminder::host::alpha" to 900L,
+            "reminder::host::beta" to 1_200L,
+            "archive_until::host::alpha" to 900L,
+            "host::gamma" to 100L,
+            "reminder_only" to "text",
+        )
+        assertEquals(setOf("host::alpha"), SessionReadStore.dueReminderKeysFrom(stored, 1_000L))
+        assertEquals(setOf("host::alpha", "host::beta"), SessionReadStore.dueReminderKeysFrom(stored, 5_000L))
+        assertEquals(emptySet<String>(), SessionReadStore.dueReminderKeysFrom(emptyMap<String, Any>(), 1_000L))
+    }
+
+    @Test
     fun draftKeysListOnlySessionsWithUnsentText() {
         val stored = mapOf(
             "composer_draft::host::alpha" to "half a message",

@@ -79,7 +79,7 @@ class SameContentTest(private val screen: M3Screen, private val sunlight: Boolea
         fun subtree(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap { subtree(it) }
         val badgeText = badges.flatMap { subtree(it) }
             .flatMap { it.config.getOrElse(SemanticsProperties.Text) { emptyList() } }.map { it.text }
-        assertEquals(if (inbox) listOf("1") else emptyList<String>(), badgeText)
+        assertEquals(emptyList<String>(), badgeText)
         fun tokens(node: SemanticsNode): List<String> = buildList {
             if (node.config.getOrElse(SemanticsProperties.TestTag) { "" } == "Session activity" ||
                 ancestors(node).any { it.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() } == listOf("1 unread messages") }) return@buildList

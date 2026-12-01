@@ -12,14 +12,11 @@ object FavoriteMarker {
     const val BOOKMARK_DP: Int = 14
 }
 
-enum class RowDot { UNREAD, FAVORITE, NONE }
-
 object RowDotRule {
-    fun pick(unread: Boolean, favorite: Boolean, inFavoritesView: Boolean): RowDot = when {
-        unread -> RowDot.UNREAD
-        favorite && !inFavoritesView -> RowDot.FAVORITE
-        else -> RowDot.NONE
-    }
+    fun showsUnreadDot(unread: Boolean): Boolean = unread
+
+    fun showsBookmark(favorite: Boolean, inFavoritesView: Boolean): Boolean =
+        favorite && !inFavoritesView
 }
 
 @Composable

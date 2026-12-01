@@ -51,6 +51,7 @@ class SessionReadStore(context: Context) {
 
     fun markRead(session: TmuxSession) {
         preferences.edit().remove("$UNREAD_MESSAGE_PREFIX${key(session.hostId, session.name)}").apply()
+        cancelReminder(session)
         val readAt = maxOf(session.replyActivityEpochSeconds, System.currentTimeMillis() / 1000)
         preferences.edit().putLong(key(session.hostId, session.name), readAt).apply()
         saveUnreadCountState(session, UnreadCount.read(
@@ -86,10 +87,19 @@ class SessionReadStore(context: Context) {
             .putLong(archiveKey(session.hostId, session.name), archivedAt)
         if (resumeAtEpochSeconds == null) {
             editor.remove(archiveUntilKey(session.hostId, session.name))
+            editor.remove(reminderKey(session.hostId, session.name))
         } else {
             editor.putLong(archiveUntilKey(session.hostId, session.name), resumeAtEpochSeconds)
+            editor.putLong(reminderKey(session.hostId, session.name), resumeAtEpochSeconds)
         }
         editor.apply()
+    }
+
+    fun dueReminderKeys(nowEpochSeconds: Long = System.currentTimeMillis() / 1000): Set<String> =
+        dueReminderKeysFrom(preferences.all, nowEpochSeconds)
+
+    fun cancelReminder(session: TmuxSession) {
+        preferences.edit().remove(reminderKey(session.hostId, session.name)).apply()
     }
 
     fun archivedAt(session: TmuxSession): Long? {
@@ -400,6 +410,7 @@ class SessionReadStore(context: Context) {
                     it.startsWith("$UNREAD_MESSAGE_PREFIX$prefix") ||
                     it.startsWith("$ARCHIVE_PREFIX$prefix") ||
                     it.startsWith("$ARCHIVE_UNTIL_PREFIX$prefix") ||
+                    it.startsWith("$REMINDER_PREFIX$prefix") ||
                     it.startsWith("$FONT_SCALE_PREFIX$prefix") ||
                     it.startsWith("$MANUAL_FONT_SCALE_PREFIX$prefix") ||
                     it.startsWith("$FAVICON_PREFIX$prefix") ||
@@ -415,6 +426,7 @@ class SessionReadStore(context: Context) {
         private const val UNREAD_COUNT_PREFIX = "unread_count::"
         private const val ARCHIVE_PREFIX = "archive::"
         private const val ARCHIVE_UNTIL_PREFIX = "archive_until::"
+        private const val REMINDER_PREFIX = "reminder::"
         private const val FONT_SCALE_PREFIX = "font_scale::"
         private const val MANUAL_FONT_SCALE_PREFIX = "manual_font_scale::"
         private const val READER_DEFAULT_FONT_SCALE = "reader_default_font_scale"
@@ -453,7 +465,7 @@ class SessionReadStore(context: Context) {
             }.toSet()
 
         private val SESSION_KEYED_PREFIXES = listOf(
-            UNREAD_MESSAGE_PREFIX, UNREAD_COUNT_PREFIX, ARCHIVE_PREFIX, ARCHIVE_UNTIL_PREFIX,
+            UNREAD_MESSAGE_PREFIX, UNREAD_COUNT_PREFIX, ARCHIVE_PREFIX, ARCHIVE_UNTIL_PREFIX, REMINDER_PREFIX,
             MANUAL_FONT_SCALE_PREFIX, DRAFT_PREFIX, BOT_FACE_PREFIX, BOT_COLOR_PREFIX,
             BOT_PICTURE_PREFIX, BOT_SYNCED_PHOTO_PREFIX, FAVICON_PREFIX, PINNED_PAGE_PREFIX, DISPLAY_NAME_PREFIX,
             INTERACTION_PREFIX,
@@ -465,6 +477,9 @@ class SessionReadStore(context: Context) {
         private fun archiveUntilKey(hostId: String, sessionName: String): String =
             "$ARCHIVE_UNTIL_PREFIX${key(hostId, sessionName)}"
 
+        private fun reminderKey(hostId: String, sessionName: String): String =
+            "$REMINDER_PREFIX${key(hostId, sessionName)}"
+
         private fun manualFontScaleKey(hostId: String, sessionName: String): String =
             "$MANUAL_FONT_SCALE_PREFIX${key(hostId, sessionName)}"
 
@@ -473,6 +488,13 @@ class SessionReadStore(context: Context) {
 
         private fun interactionKey(hostId: String, sessionName: String): String =
             "$INTERACTION_PREFIX${key(hostId, sessionName)}"
+
+        fun dueReminderKeysFrom(stored: Map<String, *>, nowEpochSeconds: Long): Set<String> =
+            stored.mapNotNull { (prefKey, value) ->
+                val dueAt = value as? Long ?: return@mapNotNull null
+                prefKey.takeIf { it.startsWith(REMINDER_PREFIX) && dueAt <= nowEpochSeconds }
+                    ?.removePrefix(REMINDER_PREFIX)
+            }.toSet()
 
         fun waitingForReply(session: TmuxSession): Boolean =
             session.replyWaiting ?: TmuxText.isWaitingForInput(session.preview, session.agent)
