@@ -31,8 +31,8 @@ For every length the driver:
    no progress halve the burst. The fill stops with `LONG_DRAFTS_FILL_FAILED` after 40 rounds or six
    times the draft in typed characters instead of eating the job's time limit. The last four characters
    are typed one key event at a time. `--length 100` also requires the slate-blue skill
-   accent painted inside the composer at the end of the fill, which the two longer drafts do not
-   check because a scrolled draft keeps drawing the accent.
+   accent painted inside the composer at the end of the fill. The two longer drafts skip that
+   assertion because the scrolling view moves the token out of the crop.
 3. Requires the exact draft back in the field, the same field width as the shorter drafts, and the
    field inside the window between the attach and send controls. That is the no-horizontal-overflow
    check: the field never widens, only the height grows, then stops at the six-line cap.
