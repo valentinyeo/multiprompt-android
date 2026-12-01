@@ -672,6 +672,11 @@ internal val MentionBadgeSize = 14.dp
 
 @Composable
 internal fun MentionTargetBadge(session: String) {
+    val favicon = LocalSessionRepoFavicons.current[session]
+    if (favicon != null) {
+        RepoFaviconImage(favicon, MentionBadgeSize)
+        return
+    }
     val tint = LiveMention.badgeColor(LocalSunlight.current)
     Box(
         Modifier

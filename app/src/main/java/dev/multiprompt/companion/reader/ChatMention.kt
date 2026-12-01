@@ -8,6 +8,7 @@ data class MentionChat(
     val hostId: String = "",
     val workspaceColor: Int = 0,
     val hostLabel: String = "",
+    val faviconHash: String? = null,
 )
 
 data class MentionQuery(val start: Int, val text: String)
@@ -20,7 +21,7 @@ object ChatMention {
         .filter { it.hostId == current.hostId && SESSION.matches(it.name) }
         .mapNotNull { session ->
             session.displayName.trim().takeIf { it.isNotEmpty() && it.length < MAX_NAME }?.let {
-                MentionChat(it, session.name, session.hostId, session.workspaceColor)
+                MentionChat(it, session.name, session.hostId, session.workspaceColor, faviconHash = session.multibotRepoFaviconHash)
             }
         }
         .distinct()

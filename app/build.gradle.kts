@@ -171,6 +171,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    implementation(libs.androidsvg)
     implementation(libs.androidx.browser)
     implementation(libs.androidx.work)
     implementation(libs.androidx.profileinstaller)

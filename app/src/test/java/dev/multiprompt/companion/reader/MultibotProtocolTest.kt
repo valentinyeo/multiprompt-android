@@ -61,6 +61,36 @@ class MultibotProtocolTest {
         assertEquals(MultibotProtocol.Event.SessionArchived("s1", true), event("""{"event":"session_archived","session_id":"s1","archived":true}"""))
     }
 
+    @Test fun encodesRepoFaviconRequestAndDecodesTheResponse() {
+        val line = MultibotProtocol.encodeRequest(MultibotProtocol.Request.GetRepoFavicon("/repo/app"))
+        assertEquals(1, line.count { it == '\n' })
+        val request = JSONObject(line)
+        assertEquals("get_repo_favicon", request.getString("op"))
+        assertEquals("/repo/app", request.getString("cwd"))
+        val hash = "a".repeat(64)
+        val favicon = event("""{"event":"repo_favicon","cwd":"/repo/app","hash":"$hash","ext":"svg","data_base64":"PHN2Zz48L3N2Zz4="}""")
+        assertEquals(MultibotProtocol.Event.RepoFavicon("/repo/app", hash, "svg", "PHN2Zz48L3N2Zz4="), favicon)
+        val empty = event("""{"event":"repo_favicon","cwd":"/repo/app","hash":null,"ext":null,"data_base64":null}""")
+        assertEquals(MultibotProtocol.Event.RepoFavicon("/repo/app", null, null, null), empty)
+    }
+
+    @Test fun sessionSummaryCarriesTheRepoFaviconHashEverywhere() {
+        val hash = "b".repeat(64)
+        val withHash = """{"event":"sessions","sessions":[{"id":"s1","agent":"claude","title":"demo","cwd":"/repo","source_path":"/p.jsonl","updated_at_ms":1000,"working":true,"repo_favicon_hash":"$hash"}]}"""
+        val summary = (event(withHash) as MultibotProtocol.Event.Sessions).sessions.single()
+        assertEquals(hash, summary.repoFaviconHash)
+        val session = summary.toTmuxSession("host-one")
+        assertEquals(hash, session.multibotRepoFaviconHash)
+        assertEquals(hash, session.toMultibotSummary().repoFaviconHash)
+        val withoutHash = """{"event":"sessions","sessions":[{"id":"s1","agent":"claude","title":"demo","cwd":"/repo","source_path":"/p.jsonl","updated_at_ms":1000,"working":true}]}"""
+        assertNull((event(withoutHash) as MultibotProtocol.Event.Sessions).sessions.single().repoFaviconHash)
+        assertNull((event(withoutHash) as MultibotProtocol.Event.Sessions).sessions.single().toTmuxSession("h").multibotRepoFaviconHash)
+        val switched = JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.SwitchHarness(
+            summary, MultibotHarnessChoice("codex", "gpt", "Codex"), MultibotHandoverContext(emptyList()),
+        )))
+        assertEquals(hash, switched.getJSONObject("session").getString("repo_favicon_hash"))
+    }
+
     @Test fun serdeHistoryAndRichBlocksRetainMetadata() {
         val minimal = event("""{"event":"history","session_id":"s1","messages":[{"id":"m1","role":"user","text":"hello","timestamp_ms":100}]}""") as MultibotProtocol.Event.History
         assertNull(minimal.oldestOffset)

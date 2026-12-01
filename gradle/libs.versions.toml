@@ -20,6 +20,7 @@ browser = "1.9.0"
 work = "2.11.2"
 material = "1.14.0"
 coil = "3.3.0"
+androidsvg = "1.4"
 profileinstaller = "1.4.1"
 
 [libraries]
@@ -28,6 +29,7 @@ android-lint-tests = { module = "com.android.tools.lint:lint-tests", version = "
 androidx-test-rules = { module = "androidx.test:rules", version.ref = "androidxTestRunner" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
+androidsvg = { module = "com.caverock:androidsvg-aar", version.ref = "androidsvg" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
 material-color-utilities = { module = "com.google.android.material:material", version.ref = "material" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }

@@ -185,6 +185,13 @@ class MultibotConnection internal constructor(
     suspend fun listProjectDirs(): List<String> =
         (request(MultibotProtocol.Request.ListProjectDirs) { it is MultibotProtocol.Event.ProjectDirs } as MultibotProtocol.Event.ProjectDirs).directories
 
+    suspend fun getRepoFavicon(cwd: String): MultibotProtocol.Event.RepoFavicon {
+        require(cwd.isNotBlank())
+        return request(MultibotProtocol.Request.GetRepoFavicon(cwd)) {
+            it is MultibotProtocol.Event.RepoFavicon && it.cwd == cwd
+        } as MultibotProtocol.Event.RepoFavicon
+    }
+
     suspend fun searchHistory(
         session: TmuxSession,
         query: String,

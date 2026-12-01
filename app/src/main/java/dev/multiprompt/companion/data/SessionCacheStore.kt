@@ -57,6 +57,7 @@ internal object SessionCacheCodec {
                         multibotNeedsAttention = item.optBoolean("multibotNeedsAttention"),
                         multibotArchived = item.optBoolean("multibotArchived"),
                         multibotUpdatedAtMs = item.optLong("multibotUpdatedAtMs"),
+                        multibotRepoFaviconHash = item.optString("multibotRepoFaviconHash").takeIf { it.isNotEmpty() },
                         multibotSubworkers = item.optJSONArray("multibotSubworkers")?.let { workers ->
                             (0 until workers.length()).map { workerIndex ->
                                 val worker = workers.getJSONObject(workerIndex)
@@ -105,6 +106,7 @@ internal object SessionCacheCodec {
                     .put("multibotNeedsAttention", session.multibotNeedsAttention)
                     .put("multibotArchived", session.multibotArchived)
                     .put("multibotUpdatedAtMs", session.multibotUpdatedAtMs)
+                    .put("multibotRepoFaviconHash", session.multibotRepoFaviconHash)
                     .put("multibotSubworkers", JSONArray().apply {
                         session.multibotSubworkers.forEach { worker ->
                             put(JSONObject().put("pid", worker.pid).put("label", worker.label)

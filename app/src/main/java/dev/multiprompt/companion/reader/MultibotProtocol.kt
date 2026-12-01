@@ -18,6 +18,7 @@ object MultibotProtocol {
         data class ListSessions(val limit: Int = 50, val includeArchived: Boolean = false) : Request
         data class ListLifecycleSessions(val limit: Int = 50) : Request
         data object ListProjectDirs : Request
+        data class GetRepoFavicon(val cwd: String) : Request
         data class SearchHistory(val requestId: String, val sessionId: String, val sourcePath: String, val agent: String,
             val query: String) : Request
         data class RenameSession(val sessionId: String, val agent: String, val sourcePath: String, val title: String) : Request
@@ -49,6 +50,7 @@ object MultibotProtocol {
         data class Pong(val nonce: Long, val serverTimeMs: Long) : Event
         data class Sessions(val sessions: List<MultibotSessionSummary>) : Event
         data class ProjectDirs(val directories: List<String>) : Event
+        data class RepoFavicon(val cwd: String, val hash: String?, val ext: String?, val dataBase64: String?) : Event
         data class SearchResults(val requestId: String, val sessionId: String, val hits: List<MultibotSearchHit>,
             val truncated: Boolean = false) : Event
         data class History(val sessionId: String, val messages: List<MultibotMessage>, val oldestOffset: Long? = null,
@@ -90,6 +92,7 @@ object MultibotProtocol {
             is Request.ListSessions -> { op("list_sessions"); json.put("limit", request.limit).put("include_archived", request.includeArchived) }
             is Request.ListLifecycleSessions -> { op("list_lifecycle_sessions"); json.put("limit", request.limit) }
             Request.ListProjectDirs -> op("list_project_dirs")
+            is Request.GetRepoFavicon -> { op("get_repo_favicon"); json.put("cwd", request.cwd) }
             is Request.SearchHistory -> {
                 op("search_history"); session(request.sessionId, request.sourcePath, request.agent)
                 json.put("request_id", request.requestId).put("query", request.query)
@@ -147,6 +150,7 @@ object MultibotProtocol {
             "pong" -> Event.Pong(json.getLong("nonce"), json.getLong("server_time_ms"))
             "sessions" -> Event.Sessions(json.objects("sessions", ::summary))
             "project_dirs" -> Event.ProjectDirs(json.strings("directories"))
+            "repo_favicon" -> Event.RepoFavicon(json.getString("cwd"), json.string("hash"), json.string("ext"), json.string("data_base64"))
             "search_results" -> Event.SearchResults(json.getString("request_id"), json.getString("session_id"),
                 json.objects("hits", ::searchHit), json.optBoolean("truncated"))
             "history" -> Event.History(json.getString("session_id"), json.objects("messages", ::message), json.long("oldest_offset"),
@@ -190,6 +194,7 @@ object MultibotProtocol {
         model = j.string("model"), effort = j.string("effort"), contextTokens = j.long("context_tokens"), contextLimit = j.long("context_limit"),
         todosDone = j.optInt("todos_done"), todosTotal = j.optInt("todos_total"), cwdExists = if (j.isNull("cwd_exists")) null else j.getBoolean("cwd_exists"),
         shellAttached = if (j.isNull("shell_attached")) null else j.getBoolean("shell_attached"), archiveKillProcess = j.optBoolean("archive_kill_process"),
+        repoFaviconHash = j.string("repo_favicon_hash"),
     )
 
     private fun message(j: JSONObject): MultibotMessage {
@@ -221,6 +226,7 @@ object MultibotProtocol {
         .putOpt("last_assistant_id", lastAssistantId).putOpt("last_assistant_preview", lastAssistantPreview)
         .putOpt("last_assistant_ms", lastAssistantMs).putOpt("model", model).putOpt("effort", effort)
         .putOpt("context_tokens", contextTokens).putOpt("context_limit", contextLimit).putOpt("workspace", workspace)
+        .putOpt("repo_favicon_hash", repoFaviconHash)
         .put("subworkers", JSONArray().apply { subworkers.forEach { put(it.wire()) } })
 
     private fun MultibotSubworker.wire(): JSONObject = JSONObject()
@@ -257,6 +263,7 @@ data class MultibotSessionSummary(
     val subworkers: List<MultibotSubworker> = emptyList(), val model: String? = null, val effort: String? = null,
     val contextTokens: Long? = null, val contextLimit: Long? = null, val todosDone: Int = 0, val todosTotal: Int = 0,
     val cwdExists: Boolean? = null, val shellAttached: Boolean? = null, val archiveKillProcess: Boolean = false,
+    val repoFaviconHash: String? = null,
 ) {
     fun toTmuxSession(hostId: String): TmuxSession = TmuxSession(
         hostId = hostId, name = id, windows = 1, attachedClients = if (shellAttached == true) 1 else 0,
@@ -269,6 +276,7 @@ data class MultibotSessionSummary(
         multibotSubworkers = subworkers.map { SessionWorker(it.pid, it.label, it.ticket, it.cwd, it.runtime, it.model, it.startedAtMs) },
         multibotModel = model, multibotEffort = effort,
         multibotUpdatedAtMs = maxOf(updatedAtMs, lastAssistantMs ?: 0L),
+        multibotRepoFaviconHash = repoFaviconHash,
     )
 }
 
@@ -353,6 +361,7 @@ fun TmuxSession.toMultibotSummary(): MultibotSessionSummary = MultibotSessionSum
     subworkers = multibotSubworkers.map { MultibotSubworker(it.pid, it.label, it.ticket, it.cwd, it.runtime, it.model, it.startedAtMs) },
     model = multibotModel,
     effort = multibotEffort,
+    repoFaviconHash = multibotRepoFaviconHash,
 )
 
 class LineAccumulator(private val maxLineBytes: Int = 8 * 1024 * 1024) {

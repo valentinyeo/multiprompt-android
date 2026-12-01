@@ -298,8 +298,6 @@ import dev.multiprompt.companion.upload.DeviceFile
 import dev.multiprompt.companion.upload.ScreencastUploader
 import java.io.ByteArrayOutputStream
 import java.io.File
-import androidx.compose.ui.layout.ContentScale
-import coil3.compose.AsyncImage
 import java.time.ZonedDateTime
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.launch
@@ -353,7 +351,16 @@ fun MultipromptApp(viewModel: MainViewModel) {
             onOpenSettings = openUpdateSettings,
         )
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            CompositionLocalProvider(LocalSessionFavicons provides state.sessionFavicons) {
+            CompositionLocalProvider(
+                LocalSessionFavicons provides state.sessionFavicons,
+                LocalRepoFavicons provides state.repoFavicons,
+                LocalSessionRepoFavicons provides remember(state.sessions, state.repoFavicons) {
+                    state.sessions.mapNotNull { session ->
+                        val hash = session.multibotRepoFaviconHash ?: return@mapNotNull null
+                        state.repoFavicons[hash]?.let { path -> session.name to path }
+                    }.toMap()
+                },
+            ) {
                 AppScreens(viewModel, openUpdateSettings)
             }
             if (state.signedIn) state.pendingDevice?.let { device ->
@@ -2711,26 +2718,21 @@ private fun SessionLeadingIcon(session: TmuxSession, unread: Boolean) {
     val tint = if (unread) Kit.TextSecondary else Kit.TextMuted
     val day = LocalSunlight.current
     val favicon = LocalSessionFavicons.current[SessionReadStore.key(session.hostId, session.name)]
+        ?: session.multibotRepoFaviconHash?.let { LocalRepoFavicons.current[it] }
     Box(
         Modifier
             .size(16.dp)
-            .background(if (day) AlabasterFaviconTile else Color.Transparent, chromeShape(RoundedCornerShape(percent = 50)))
             .semantics { contentDescription = "Session icon ${session.name}" },
         contentAlignment = Alignment.Center,
     ) {
         if (favicon != null) {
-            AsyncImage(
-                model = File(favicon),
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                contentScale = ContentScale.Fit,
-            )
+            RepoFaviconImage(favicon, 16.dp)
         } else {
             Icon(
                 glyph,
                 null,
-                Modifier.size(if (day) 12.dp else 16.dp),
-                tint = if (day) Color.White else tint,
+                Modifier.size(16.dp),
+                tint = if (day) AlabasterMutedInk else tint,
             )
         }
     }
@@ -6659,6 +6661,9 @@ internal fun ChatMentionPicker(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                chat.faviconHash?.let { hash -> LocalRepoFavicons.current[hash] }?.let { path ->
+                    RepoFaviconImage(path, 16.dp)
+                }
                 Text(chat.name, style = Kit.Body, color = Kit.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Text(chat.hostLabel.ifEmpty { "Bot" }, style = Kit.Hint, color = Kit.TextMuted)
             }

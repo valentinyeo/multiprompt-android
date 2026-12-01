@@ -57,6 +57,7 @@ import dev.multiprompt.companion.reader.MultibotHarnessChoice
 import dev.multiprompt.companion.reader.MultibotMentions
 import dev.multiprompt.companion.reader.MultibotSearchHit
 import dev.multiprompt.companion.reader.ReaderStatus
+import dev.multiprompt.companion.reader.RepoFaviconCache
 import dev.multiprompt.companion.reader.RestartNewest
 import dev.multiprompt.companion.reader.SessionReaderConnection
 import dev.multiprompt.companion.reader.SwitchAi
@@ -160,6 +161,7 @@ data class AppUiState(
     val accountLayout: AccountLayout? = null,
     val botPhotoRevision: Long = 0,
     val sessionFavicons: Map<String, String> = emptyMap(),
+    val repoFavicons: Map<String, String> = emptyMap(),
     val accountSyncing: Boolean = false,
     val accountPending: Boolean = false,
     val accountError: String? = null,
@@ -264,6 +266,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val pinnedChats = app.pinnedChatStore
     private val botPhotos = BotPhotoCache(java.io.File(app.filesDir, "bot-photos"))
     private val syncFavicons = MultibotFaviconStore(java.io.File(app.filesDir, "multibot-favicons"))
+    private val repoFaviconCache = RepoFaviconCache(java.io.File(app.filesDir, "repo-favicons"))
+    private val repoFaviconRequests = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val syncEngine = MultibotSyncEngine(
         MultibotSyncClient(
             MultibotSyncHttp(),
@@ -394,6 +398,46 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return app.multibotConnection(host).also { multibotConnections[host.id] = host to it }
     }
 
+    private suspend fun syncRepoFavicons(sessions: List<TmuxSession>) {
+        val hosts = _state.value.hosts
+        val cached = mutableMapOf<String, String>()
+        val pending = mutableListOf<Triple<HostProfile, String, String>>()
+        withContext(Dispatchers.IO) {
+            sessions.forEach { session ->
+                if (!session.isMultibot) return@forEach
+                val hash = session.multibotRepoFaviconHash?.takeIf { RepoFaviconCache.isHash(it) } ?: return@forEach
+                if (hash in cached) return@forEach
+                repoFaviconCache.path(hash)?.let { path ->
+                    cached[hash] = path
+                    return@forEach
+                }
+                val cwd = session.workingDirectory.takeIf { it.isNotBlank() } ?: return@forEach
+                val host = hosts.firstOrNull { it.id == session.hostId } ?: return@forEach
+                if (repoFaviconRequests.add("${host.id}|$cwd|$hash")) pending += Triple(host, cwd, hash)
+            }
+        }
+        if (cached.isNotEmpty()) _state.update { current ->
+            val missing = cached.filterKeys { it !in current.repoFavicons }
+            if (missing.isEmpty()) current else current.copy(repoFavicons = current.repoFavicons + missing)
+        }
+        pending.forEach { (host, cwd, hash) -> fetchRepoFavicon(host, cwd, hash) }
+    }
+
+    private fun fetchRepoFavicon(host: HostProfile, cwd: String, hash: String) {
+        viewModelScope.launch {
+            val path = runCatching {
+                val favicon = multibotConnection(host).getRepoFavicon(cwd)
+                val announced = favicon.hash
+                if (announced != null && announced != hash) return@runCatching null
+                val ext = favicon.ext
+                val base64 = favicon.dataBase64 ?: return@runCatching null
+                val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+                withContext(Dispatchers.IO) { repoFaviconCache.store(hash, ext, bytes) }
+            }.getOrNull() ?: return@launch
+            _state.update { it.copy(repoFavicons = it.repoFavicons + (hash to path)) }
+        }
+    }
+
     private fun adoptMultibotBackend(host: HostProfile, probe: HostBackendDetector.ProbeResult.Available) {
         val promoted = HostBackendDetector.upgraded(host, probe) ?: return
         multibotConnections.remove(host.id)?.second?.close()
@@ -422,6 +466,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
+        viewModelScope.launch {
+            _state.map { it.sessions }.distinctUntilChanged().collect { sessions -> syncRepoFavicons(sessions) }
+        }
         viewModelScope.launch {
             combine(_state.map { it.hosts }.distinctUntilChanged(), foreground) { profiles, active ->
                 profiles.filter { active && it.backend == HostBackend.MULTIBOT }

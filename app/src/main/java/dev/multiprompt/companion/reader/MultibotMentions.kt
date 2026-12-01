@@ -21,7 +21,7 @@ object MultibotMentions {
             .mapNotNull { session ->
                 val host = multibotHosts.firstOrNull { it.id == session.hostId } ?: return@mapNotNull null
                 val name = session.displayName.trim().takeIf { it.isNotEmpty() && it.length < MAX_NAME } ?: return@mapNotNull null
-                MentionChat(name, session.name, session.hostId, session.workspaceColor, host.label.takeIf { qualified }.orEmpty())
+                MentionChat(name, session.name, session.hostId, session.workspaceColor, host.label.takeIf { qualified }.orEmpty(), session.multibotRepoFaviconHash)
             }
             .distinct()
     }

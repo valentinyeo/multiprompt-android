@@ -85,6 +85,18 @@ class SessionCacheStoreTest {
     }
 
     @Test
+    fun coldStartRestoresTheRepoFaviconHash() {
+        val backing = FakeBacking()
+        val hash = "c".repeat(64)
+        seeded(backing, session("a").copy(multibotSessionId = "s1", multibotRepoFaviconHash = hash))
+
+        val loaded = SessionCacheStore(backing).load("h1")
+
+        assertEquals(hash, loaded.single().multibotRepoFaviconHash)
+        assertEquals(hash, SessionCacheCodec.decode("h1", backing.values.getValue("host::h1")).single().multibotRepoFaviconHash)
+    }
+
+    @Test
     fun missingHostLoadsEmptyOnceWithoutDecoding() {
         val backing = FakeBacking()
         val counting = Counting()
