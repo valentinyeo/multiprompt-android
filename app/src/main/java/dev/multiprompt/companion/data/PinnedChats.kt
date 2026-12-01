@@ -88,6 +88,15 @@ class PinnedChatStore(context: Context) {
 
     fun removeHost(hostId: String): List<String> = save(PinnedChats.removeHost(load(), hostId))
 
+    fun applySynced(pins: Map<String, Boolean>): List<String> {
+        val current = load()
+        var next = current
+        pins.forEach { (key, pinned) ->
+            next = if (pinned) PinnedChats.pin(next, key) else PinnedChats.unpin(next, key)
+        }
+        return if (next == current) current else save(next)
+    }
+
     fun prune(listedNames: Map<String, Collection<String>>): List<String> {
         val current = load()
         val pruned = listedNames.entries.fold(current) { keys, (hostId, names) ->

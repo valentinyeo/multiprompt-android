@@ -1,0 +1,186 @@
+package dev.multiprompt.companion.account
+
+import dev.multiprompt.companion.data.SessionReadStore
+import dev.multiprompt.companion.model.HostProfile
+import dev.multiprompt.companion.model.TmuxSession
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MultibotSyncApplyTest {
+
+    private val profile = HostProfile(
+        id = "host-1",
+        label = "vps",
+        hostname = "host.example",
+        username = "dev",
+        keySecretId = "host_key_host-1",
+        passphraseSecretId = "passphrase_host-1",
+        hostKeyType = "ssh-ed25519",
+        hostKeyFingerprint = "SHA256:pinned",
+        hostKeys = listOf("ssh-ed25519 AAAAC3Nza"),
+    )
+
+    private val mapping = mapOf(0 to profile)
+
+    private val session = TmuxSession(
+        hostId = "host-1",
+        name = "work",
+        windows = 1,
+        attachedClients = 0,
+        lastActivityEpochSeconds = 1,
+        multibotSessionId = "session-1",
+        multibotAgent = "claude",
+    )
+
+    private fun entity(id: String, clock: Long, value: JSONObject?) = SyncEntity(id, clock, null, value)
+
+    private val layout = AccountLayout(
+        revision = 1,
+        workspaces = listOf("Old"),
+        tabs = listOf(AccountTab("Work", "work", 0, "Old")),
+    )
+
+    @Test
+    fun hostMetadataMergesWithoutTouchingLocalAuthentication() {
+        val merged = MultibotSyncApply.mergeHosts(
+            listOf(profile),
+            listOf(SyncHostValue("Renamed", "host.example", "dev", 22, true)),
+        )
+        val host = merged.single()
+        assertEquals("Renamed", host.label)
+        assertEquals("host_key_host-1", host.keySecretId)
+        assertEquals("passphrase_host-1", host.passphraseSecretId)
+        assertEquals(listOf("ssh-ed25519 AAAAC3Nza"), host.hostKeys)
+        assertEquals("SHA256:pinned", host.hostKeyFingerprint)
+    }
+
+    @Test
+    fun endpointMoveClearsPinnedKeysButKeepsTheSecretReference() {
+        val merged = MultibotSyncApply.mergeHosts(
+            listOf(profile),
+            listOf(SyncHostValue("vps", "host.example", "dev", 2222, false)),
+        )
+        val host = merged.single()
+        assertEquals(2222, host.port)
+        assertNull(host.hostKeyType)
+        assertNull(host.hostKeyFingerprint)
+        assertTrue(host.hostKeys.isEmpty())
+        assertEquals("host_key_host-1", host.keySecretId)
+        assertEquals("passphrase_host-1", host.passphraseSecretId)
+    }
+
+    @Test
+    fun newDesktopHostGetsItsOwnProfileWithoutBorrowingAnotherSecret() {
+        val merged = MultibotSyncApply.mergeHosts(
+            listOf(profile),
+            listOf(SyncHostValue("fresh", "fresh.example", "dev", 22, true)),
+        )
+        val added = merged.first { it.label == "fresh" }
+        assertNotEquals(profile.id, added.id)
+        assertNotEquals(profile.keySecretId, added.keySecretId)
+        assertEquals("fresh.example", added.hostname)
+    }
+
+    @Test
+    fun retiredHostsAreNeverResurrected() {
+        val merged = MultibotSyncApply.mergeHosts(
+            emptyList(),
+            listOf(SyncHostValue("old", "157.173.109.227", "dev", 22, false)),
+        )
+        assertTrue(merged.isEmpty())
+    }
+
+    @Test
+    fun layoutGainsWorkspaceGroupFavoriteAndInboxSettings() {
+        val merged = SyncSnapshot(
+            workspaces = mapOf("ws1" to entity("ws1", 10, JSONObject().put("id", "ws1").put("name", "App").put("position", 0))),
+            groups = mapOf("g1" to entity("g1", 10, JSONObject().put("id", "g1").put("name", "Backlog").put("workspace_id", "ws1"))),
+            sessionMeta = mapOf(
+                "vps:claude:work" to entity(
+                    "vps:claude:work",
+                    10,
+                    JSONObject().put("workspace_id", "ws1").put("group_id", "g1").put("face", 4)
+                        .put("last_input_ms", 1_500).put("muted", true),
+                ),
+            ),
+            favorites = mapOf("vps:claude:work" to SyncEntity("vps:claude:work", 10, null, true)),
+            inboxSplits = entity(
+                SyncInboxValue.ID,
+                10,
+                JSONObject().put("frequent", false).put("favorites", true).put("all", true).put("frequent_first", false),
+            ),
+        )
+        val applied = MultibotSyncApply.apply(merged, listOf(profile), layout, mapping, listOf(session))
+        val appliedLayout = applied.layout!!
+        val tab = appliedLayout.tabs.single()
+        assertEquals("App", tab.workspace)
+        assertEquals("Backlog", tab.group)
+        assertEquals(true, tab.favorite)
+        assertEquals(4, tab.face)
+        assertEquals(1_500L, tab.input)
+        assertEquals(true, tab.muted)
+        assertTrue(appliedLayout.workspaces.contains("App"))
+        assertEquals(false, appliedLayout.settings!!["frequent"])
+        assertEquals(false, appliedLayout.settings["frequent_first"])
+        assertEquals(listOf("Backlog"), appliedLayout.groupOrder)
+    }
+
+    @Test
+    fun faviconAndPinsMapOntoAndroidSessionKeys() {
+        val merged = SyncSnapshot(
+            sessionMeta = mapOf(
+                "vps:claude:work" to entity(
+                    "vps:claude:work",
+                    10,
+                    JSONObject().put("favicon", "icon.png").put("pinned", true),
+                ),
+            ),
+            faviconHashes = mapOf("icon.png" to "a".repeat(64)),
+        )
+        val applied = MultibotSyncApply.apply(merged, listOf(profile), layout, mapping, listOf(session))
+        val key = SessionReadStore.key("host-1", "work")
+        assertEquals("icon.png", applied.favicons[key])
+        assertEquals(true, applied.pins[key])
+        assertEquals("a".repeat(64), applied.faviconHashes.getValue("icon.png"))
+    }
+
+    @Test
+    fun favoriteTombstoneUnfavoritesTheSession() {
+        val merged = SyncSnapshot(
+            favorites = mapOf("vps:claude:work" to SyncEntity("vps:claude:work", 10, 10, null)),
+            sessionMeta = mapOf("vps:claude:work" to entity("vps:claude:work", 10, JSONObject())),
+        )
+        val starred = layout.copy(tabs = listOf(AccountTab("Work", "work", 0, "Old", favorite = true)))
+        val applied = MultibotSyncApply.apply(merged, listOf(profile), starred, mapping, listOf(session))
+        assertEquals(false, applied.layout!!.tabs.single().favorite)
+    }
+
+    @Test
+    fun malformedWorkspaceNamesNeverBreakTheLayout() {
+        val long = "x".repeat(40)
+        val merged = SyncSnapshot(
+            workspaces = mapOf("ws" to entity("ws", 10, JSONObject().put("id", "ws").put("name", long).put("position", 0))),
+        )
+        val applied = MultibotSyncApply.apply(merged, listOf(profile), layout, mapping, listOf(session))
+        assertNotNull(applied.layout)
+        assertFalse(applied.layout!!.workspaces.contains(long))
+    }
+
+    @Test
+    fun noLayoutMeansNoTabChangesButHostsAndIconsStillResolve() {
+        val merged = SyncSnapshot(
+            hosts = mapOf("vps" to entity("vps", 10, JSONObject().put("label", "vps").put("hostname", "host.example").put("user", "dev").put("port", 22).put("auto_deploy", true))),
+            sessionMeta = mapOf("vps:claude:work" to entity("vps:claude:work", 10, JSONObject().put("favicon", "icon.png"))),
+        )
+        val applied = MultibotSyncApply.apply(merged, listOf(profile), null, mapping, listOf(session))
+        assertNull(applied.layout)
+        assertEquals("icon.png", applied.favicons[SessionReadStore.key("host-1", "work")])
+        assertEquals("host.example", applied.hosts.single().hostname)
+    }
+}

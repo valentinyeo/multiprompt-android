@@ -77,6 +77,15 @@ import dev.multiprompt.companion.account.isHiddenAsMuted
 import dev.multiprompt.companion.account.isMutedSession
 import dev.multiprompt.companion.account.AccountLayoutStore
 import dev.multiprompt.companion.account.AccountTab
+import dev.multiprompt.companion.account.MultibotFaviconStore
+import dev.multiprompt.companion.account.MultibotLocalState
+import dev.multiprompt.companion.account.MultibotSyncApply
+import dev.multiprompt.companion.account.MultibotSyncClient
+import dev.multiprompt.companion.account.MultibotSyncEngine
+import dev.multiprompt.companion.account.MultibotSyncHttp
+import dev.multiprompt.companion.account.MultibotSyncStore
+import dev.multiprompt.companion.account.MultibotSyncTokens
+import dev.multiprompt.companion.account.SyncRun
 import dev.multiprompt.companion.account.PendingLayout
 import dev.multiprompt.companion.account.DeviceKeyEntry
 import dev.multiprompt.companion.account.DeviceKeyStatus
@@ -149,6 +158,7 @@ data class AppUiState(
     val signedIn: Boolean = false,
     val accountLayout: AccountLayout? = null,
     val botPhotoRevision: Long = 0,
+    val sessionFavicons: Map<String, String> = emptyMap(),
     val accountSyncing: Boolean = false,
     val accountPending: Boolean = false,
     val accountError: String? = null,
@@ -252,6 +262,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val sessionReads = app.sessionReadStore
     private val pinnedChats = app.pinnedChatStore
     private val botPhotos = BotPhotoCache(java.io.File(app.filesDir, "bot-photos"))
+    private val syncFavicons = MultibotFaviconStore(java.io.File(app.filesDir, "multibot-favicons"))
+    private val syncEngine = MultibotSyncEngine(
+        MultibotSyncClient(
+            MultibotSyncHttp(),
+            dev.multiprompt.companion.account.AccountHttpClient.ORIGIN,
+            MultibotSyncTokens({ app.syncAuth.accessToken() }, { app.syncAuth.invalidateAccess() }),
+        ),
+        MultibotSyncStore(java.io.File(app.filesDir, "multibot-sync")),
+        syncFavicons,
+    )
+    private var multibotSyncRunning = false
     private val sessionCache = app.sessionCacheStore
     private val dissolvedStore = app.dissolvedSessionStore
     private val crashReportStore = app.crashReportStore
@@ -2655,7 +2676,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         usedStampThrottle = UsedStampThrottle()
         _state.update { it.copy(signedIn = false, accountLayout = null, accountPending = false,
             accountError = null, pendingDevice = null, deviceApprovalBusy = false, deviceApprovalError = null,
-            workspaces = emptyList(), workspaceSplitIds = listOf(null), sessionWorkspaceIds = emptyMap()) }
+            workspaces = emptyList(), workspaceSplitIds = listOf(null), sessionWorkspaceIds = emptyMap(),
+            sessionFavicons = emptyMap()) }
         viewModelScope.launch { syncAuth.signOut() }
     }
 
@@ -2936,12 +2958,67 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update { it.copy(accountError = if (pendingLayout?.let { usedStampThrottle.shouldPush(it) } == true) "Account changed repeatedly; pending edits will retry" else null) }
                 val photoTabs = if (photosSynced) remote.tabs else emptyList()
                 if (withContext(Dispatchers.IO) { botPhotos.sync(photoTabs, syncAuth::botPhoto) } && generation == accountGeneration) publishAccountLayout(photosChanged = true)
+                syncMultibot(generation)
             } catch (e: Exception) {
                 if (generation == accountGeneration) _state.update { it.copy(signedIn = syncAuth.hasSession(), accountError = e.message ?: "Account offline; pending edits saved") }
             } finally {
                 accountRequestRunning = false
                 _state.update { it.copy(accountSyncing = false) }
             }
+        }
+    }
+
+    private fun syncMultibot(generation: Int) {
+        if (multibotSyncRunning || !syncAuth.hasSession()) return
+        val account = syncAuth.accountId() ?: return
+        val state = _state.value
+        val mapping = AccountHostMap.resolve(state.hosts, accountStore.hostOverrides())
+        val local = MultibotLocalState.build(
+            pendingLayout?.edited ?: state.accountLayout,
+            state.hosts,
+            mapping,
+            state.sessions,
+            state.pinnedSessionKeys,
+        )
+        multibotSyncRunning = true
+        viewModelScope.launch {
+            try {
+                val run = withContext(Dispatchers.IO) { runCatching { syncEngine.run(account, local) }.getOrNull() }
+                if (generation == accountGeneration && run is SyncRun.Done) applyMultibotRun(run)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+            } finally {
+                multibotSyncRunning = false
+            }
+        }
+    }
+
+    private fun applyMultibotRun(run: SyncRun.Done) {
+        val state = _state.value
+        val mapping = AccountHostMap.resolve(state.hosts, accountStore.hostOverrides())
+        val current = pendingLayout?.edited ?: state.accountLayout
+        val applied = MultibotSyncApply.apply(run.merged, state.hosts, current, mapping, state.sessions)
+        applied.hosts.filter { updated -> state.hosts.firstOrNull { it.id == updated.id } != updated }
+            .forEach(hosts::upsert)
+        val layout = applied.layout
+        val pending = pendingLayout
+        if (layout != null && current != null && pending != null && !layout.sameContent(current)) {
+            pendingLayout = pending.copy(edited = layout)
+            syncAuth.accountId()?.let { account -> runCatching { accountStore.save(account, pendingLayout!!) } }
+        }
+        val iconPaths = applied.favicons.mapNotNull { (android, basename) ->
+            run.iconFiles[basename]?.let { android to it }
+        }
+        if (iconPaths.isNotEmpty()) sessionReads.applySyncedFavicons(iconPaths)
+        val pins = if (applied.pins.isEmpty()) state.pinnedSessionKeys else pinnedChats.applySynced(applied.pins)
+        if (layout != null) publishAccountLayout()
+        _state.update {
+            it.copy(
+                hosts = hosts.load(),
+                pinnedSessionKeys = pins,
+                sessionFavicons = it.sessionFavicons + iconPaths,
+            )
         }
     }
 

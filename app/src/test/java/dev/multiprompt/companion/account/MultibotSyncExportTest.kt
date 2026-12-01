@@ -1,0 +1,137 @@
+package dev.multiprompt.companion.account
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MultibotSyncExportTest {
+
+    private val local = SyncLocalState(
+        hosts = listOf(SyncHostValue("vps", "host.example", "dev", 22, true)),
+        workspaces = listOf(SyncLocalWorkspace("App", 0), SyncLocalWorkspace("Ops", 1)),
+        groups = listOf(SyncLocalGroup("Backlog", "App")),
+        sessions = listOf(
+            SyncLocalSession(
+                key = "vps:claude:work",
+                workspaceName = "App",
+                groupName = "Backlog",
+                pinned = true,
+                muted = false,
+                face = 3,
+                lastUsedMs = 500,
+                lastInputMs = 600,
+                visits = listOf(100, 200),
+            ),
+        ),
+        favorites = setOf("vps:claude:work"),
+        inbox = SyncInboxValue(frequent = true, favorites = false, all = true, frequentFirst = false),
+    )
+
+    @Test
+    fun firstExportClocksEverythingAtNow() {
+        val snapshot = MultibotSyncExport.snapshot(SyncSnapshot.EMPTY, local, 1_000L)
+        assertEquals(1_000L, snapshot.hosts.getValue("vps").updatedAtMs)
+        assertEquals(1_000L, snapshot.workspaces.getValue("App").updatedAtMs)
+        assertEquals(1_000L, snapshot.groups.values.single().updatedAtMs)
+        assertEquals(1_000L, snapshot.sessionMeta.getValue("vps:claude:work").updatedAtMs)
+        assertEquals(true, snapshot.favorites.getValue("vps:claude:work").value)
+        assertEquals(1_000L, snapshot.inboxSplits!!.updatedAtMs)
+    }
+
+    @Test
+    fun unchangedContentKeepsItsClock() {
+        val first = MultibotSyncExport.snapshot(SyncSnapshot.EMPTY, local, 1_000L)
+        val second = MultibotSyncExport.snapshot(first, local, 9_999L)
+        assertTrue(first.sameContent(second))
+    }
+
+    @Test
+    fun changedContentClocksAboveThePreviousClock() {
+        val first = MultibotSyncExport.snapshot(SyncSnapshot.EMPTY, local, 1_000L)
+        val renamed = local.copy(hosts = listOf(SyncHostValue("vps", "host.example", "dev", 22, false)))
+        val second = MultibotSyncExport.snapshot(first, renamed, 500L)
+        assertEquals(1_001L, second.hosts.getValue("vps").updatedAtMs)
+        assertEquals(1_000L, second.workspaces.getValue("App").updatedAtMs)
+    }
+
+    @Test
+    fun unknownDesktopFieldsAreNeverClobbered() {
+        val remote = SyncSnapshot(
+            sessionMeta = mapOf(
+                "vps:claude:work" to SyncEntity(
+                    "vps:claude:work",
+                    10,
+                    null,
+                    JSONObject()
+                        .put("favicon", "desktop-icon.png")
+                        .put("hibernate_reply_boundary", JSONObject().put("archived_at_ms", 42))
+                        .put("workspace_id", "old"),
+                ),
+            ),
+            workspaces = mapOf(
+                "App" to SyncEntity("App", 10, null, JSONObject().put("id", "App").put("name", "App").put("color", "#fff")),
+            ),
+        )
+        val exported = MultibotSyncExport.snapshot(remote, local, 2_000L)
+        val meta = exported.sessionMeta.getValue("vps:claude:work").liveObject()!!
+        assertEquals("desktop-icon.png", meta.getString("favicon"))
+        assertEquals(42, meta.getJSONObject("hibernate_reply_boundary").getInt("archived_at_ms"))
+        assertEquals(true, meta.getBoolean("pinned"))
+        assertEquals(2_000L, exported.sessionMeta.getValue("vps:claude:work").updatedAtMs)
+    }
+
+    @Test
+    fun favoriteRemovalProducesATombstone() {
+        val remote = SyncSnapshot(
+            favorites = mapOf("vps:claude:work" to SyncEntity("vps:claude:work", 10, null, true)),
+        )
+        val removed = local.copy(favorites = emptySet(), removedFavorites = setOf("vps:claude:work"))
+        val exported = MultibotSyncExport.snapshot(remote, removed, 2_000L)
+        val entity = exported.favorites.getValue("vps:claude:work")
+        assertTrue(entity.deleted)
+        assertEquals(2_000L, entity.deletedAtMs)
+        assertEquals(null, entity.value)
+    }
+
+    @Test
+    fun accessIsNotClobberedForSessionsTheDeviceNeverSaw() {
+        val remote = SyncSnapshot(
+            sessionMeta = mapOf("vps:codex:other" to SyncEntity("vps:codex:other", 10, null, JSONObject().put("pinned", true))),
+            favorites = mapOf("vps:codex:other" to SyncEntity("vps:codex:other", 10, null, true)),
+        )
+        val exported = MultibotSyncExport.snapshot(remote, local, 2_000L)
+        assertEquals(10L, exported.sessionMeta.getValue("vps:codex:other").updatedAtMs)
+        assertEquals(10L, exported.favorites.getValue("vps:codex:other").updatedAtMs)
+    }
+
+    @Test
+    fun tombstonesAndHashesPassThroughUntouched() {
+        val remote = SyncSnapshot(
+            groups = mapOf("gone" to SyncEntity("gone", 10, 11, null)),
+            faviconHashes = mapOf("icon.png" to "a".repeat(64)),
+        )
+        val exported = MultibotSyncExport.snapshot(remote, local, 2_000L)
+        assertTrue(exported.groups.getValue("gone").deleted)
+        assertEquals("a".repeat(64), exported.faviconHashes.getValue("icon.png"))
+    }
+
+    @Test
+    fun pinnedIsOnlyWrittenWhenTheDevicePins() {
+        val unpinned = local.copy(sessions = local.sessions.map { it.copy(pinned = false) })
+        val exported = MultibotSyncExport.snapshot(SyncSnapshot.EMPTY, unpinned, 1_000L)
+        assertFalse(exported.sessionMeta.getValue("vps:claude:work").liveObject()!!.has("pinned"))
+    }
+
+    @Test
+    fun exportedSnapshotAlwaysMatchesTheSchemaShape() {
+        val snapshot = MultibotSyncExport.snapshot(SyncSnapshot.EMPTY, local, 1_000L)
+        val text = snapshot.json().toString()
+        listOf(
+            "schema_version", "hosts", "workspaces", "groups", "session_meta",
+            "favorites", "inbox_splits", "favicon_hashes",
+        ).forEach { field -> assertTrue("Missing $field", text.contains("\"$field\"")) }
+        assertEquals(1, snapshot.json().getInt("schema_version"))
+    }
+}

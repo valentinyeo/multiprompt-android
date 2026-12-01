@@ -1,0 +1,118 @@
+package dev.multiprompt.companion.account
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+object MultibotSyncExport {
+
+    fun snapshot(previous: SyncSnapshot, local: SyncLocalState, now: Long): SyncSnapshot {
+        val hosts = LinkedHashMap(previous.hosts)
+        local.hosts.forEach { host ->
+            val entity = entity(
+                id = host.label,
+                previous = previous.hosts[host.label],
+                defaults = host.json(),
+                now = now,
+            ) { value ->
+                value.put("label", host.label).put("hostname", host.hostname).put("user", host.user)
+                    .put("port", host.port).put("auto_deploy", host.autoDeploy)
+            }
+            hosts[entity.id] = entity
+        }
+
+        val workspaceIds = LinkedHashMap<String, String>()
+        val workspaces = LinkedHashMap(previous.workspaces)
+        local.workspaces.forEach { workspace ->
+            val known = previous.workspaces.values.firstOrNull {
+                !it.deleted && (it.liveObject()?.opt("name") as? String) == workspace.name
+            }
+            val id = known?.id ?: workspace.name
+            workspaceIds[workspace.name] = id
+            val entity = entity(id, previous.workspaces[id], JSONObject().put("id", id).put("name", workspace.name), now) { value ->
+                value.put("name", workspace.name).put("position", workspace.position)
+            }
+            workspaces[entity.id] = entity
+        }
+
+        val groups = LinkedHashMap(previous.groups)
+        local.groups.forEach { group ->
+            val workspaceId = workspaceIds[group.workspaceName] ?: group.workspaceName
+            val known = previous.groups.values.firstOrNull {
+                !it.deleted && (it.liveObject()?.opt("name") as? String) == group.name
+            }
+            val id = known?.id ?: "$workspaceId::${group.name}"
+            val defaults = JSONObject().put("id", id).put("name", group.name).put("workspace_id", workspaceId)
+            val entity = entity(id, previous.groups[id], defaults, now) { value -> value.put("name", group.name) }
+            groups[entity.id] = entity
+        }
+
+        val sessionMeta = LinkedHashMap(previous.sessionMeta)
+        local.sessions.forEach { session ->
+            val defaults = JSONObject()
+            val entity = entity(session.key, previous.sessionMeta[session.key], defaults, now) { value ->
+                session.workspaceName?.let { name -> workspaceIds[name]?.let { value.put("workspace_id", it) } }
+                session.groupName?.let { name ->
+                    groups.values.firstOrNull { !it.deleted && (it.liveObject()?.opt("name") as? String) == name }
+                        ?.id?.let { value.put("group_id", it) }
+                }
+                if (session.pinned) value.put("pinned", true)
+                value.put("muted", session.muted)
+                    .put("last_used_ms", session.lastUsedMs)
+                session.face?.let { value.put("face", it) } ?: value.remove("face")
+                session.lastInputMs?.let { value.put("last_input_ms", it) } ?: value.remove("last_input_ms")
+                if (session.visits.isEmpty()) value.remove("frequent_visits_ms")
+                else value.put("frequent_visits_ms", JSONArray(session.visits))
+            }
+            sessionMeta[entity.id] = entity
+        }
+
+        val favorites = LinkedHashMap(previous.favorites)
+        (local.favorites + local.removedFavorites).sorted().forEach { key ->
+            val before = previous.favorites[key]
+            favorites[key] = when {
+                key in local.removedFavorites -> before?.takeIf { it.deleted } ?: tombstone(key, before, now)
+                before != null && !before.deleted && before.value == true -> before
+                else -> SyncEntity(key, clock(before, now), null, true, before?.extra ?: JSONObject())
+            }
+        }
+
+        val inbox = local.inbox?.let { value ->
+            val previousEntity = previous.inboxSplits
+            entity(SyncInboxValue.ID, previousEntity, value.json(), now) { target ->
+                target.put("frequent", value.frequent).put("favorites", value.favorites)
+                    .put("all", value.all).put("frequent_first", value.frequentFirst)
+            }
+        } ?: previous.inboxSplits
+
+        return SyncSnapshot(
+            hosts = hosts,
+            workspaces = workspaces,
+            groups = groups,
+            sessionMeta = sessionMeta,
+            favorites = favorites,
+            inboxSplits = inbox,
+            faviconHashes = previous.faviconHashes,
+            extra = previous.extra,
+        )
+    }
+
+    private fun entity(
+        id: String,
+        previous: SyncEntity?,
+        defaults: JSONObject,
+        now: Long,
+        owned: (JSONObject) -> Unit,
+    ): SyncEntity {
+        val value = previous?.liveObject()?.let(::copyJson) ?: JSONObject()
+        defaults.keys().forEach { key -> if (!value.has(key)) value.put(key, copyAny(defaults.get(key))) }
+        owned(value)
+        if (previous != null && !previous.deleted && previous.liveObject()?.toString() == value.toString()) return previous
+        return SyncEntity(id, clock(previous, now), null, value, previous?.extra ?: JSONObject())
+    }
+
+    private fun tombstone(id: String, previous: SyncEntity?, now: Long): SyncEntity =
+        SyncEntity(id, clock(previous, now), clock(previous, now), null, previous?.extra ?: JSONObject())
+
+    private fun clock(previous: SyncEntity?, now: Long): Long =
+        maxOf(now, (previous?.effectiveClock ?: -1L) + 1)
+}

@@ -49,6 +49,8 @@ class SyncAuthManager(context: Context, private val http: AccountHttp = AccountH
         mutex.withLock { auth.accessToken(clearRejectedSession = false) }
     }
 
+    fun invalidateAccess() = auth.invalidateAccess()
+
     suspend fun buildAuthorizationIntent(): Intent = withContext(Dispatchers.IO) {
         mutex.withLock {
             CustomTabsIntent.Builder().build().intent.apply {

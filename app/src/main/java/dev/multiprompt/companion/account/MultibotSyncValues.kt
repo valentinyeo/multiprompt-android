@@ -1,0 +1,186 @@
+package dev.multiprompt.companion.account
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class SyncHostValue(
+    val label: String,
+    val hostname: String,
+    val user: String,
+    val port: Int,
+    val autoDeploy: Boolean,
+) {
+    fun json(): JSONObject = JSONObject().put("label", label).put("hostname", hostname).put("user", user)
+        .put("port", port).put("auto_deploy", autoDeploy)
+
+    companion object {
+        fun read(value: JSONObject?): SyncHostValue? {
+            if (value == null) return null
+            val label = value.opt("label") as? String ?: return null
+            val hostname = value.opt("hostname") as? String ?: return null
+            val user = value.opt("user") as? String ?: return null
+            val port = safeClock(value.opt("port")) ?: return null
+            if (label.isEmpty() || label.length > 128 || hostname.isEmpty() || hostname.length > 253) return null
+            if (user.isEmpty() || user.length > 64 || port > 65_535) return null
+            val deploy = value.opt("auto_deploy")
+            return SyncHostValue(label, hostname, user, port.toInt(), deploy is Boolean && deploy)
+        }
+    }
+}
+
+data class SyncFolder(val host: String?, val path: String)
+
+data class SyncWorkspaceValue(
+    val id: String,
+    val name: String,
+    val favicon: String?,
+    val color: String?,
+    val position: Long,
+    val archived: Boolean,
+    val snoozed: Boolean,
+    val folders: List<SyncFolder>,
+    val lastActiveSession: String?,
+) {
+    companion object {
+        fun read(entity: SyncEntity): SyncWorkspaceValue? {
+            val value = entity.liveObject() ?: return null
+            val name = value.opt("name") as? String ?: return null
+            if (name.isEmpty() || name.length > 128) return null
+            val folders = value.opt("folders") as? JSONArray
+            val parsedFolders = if (folders == null) emptyList() else (0 until folders.length()).mapNotNull { index ->
+                val folder = folders.opt(index) as? JSONObject ?: return@mapNotNull null
+                val path = folder.opt("path") as? String ?: return@mapNotNull null
+                SyncFolder(folder.opt("host") as? String, path)
+            }
+            val favicon = value.opt("favicon") as? String
+            return SyncWorkspaceValue(
+                id = entity.id,
+                name = name,
+                favicon = favicon?.takeIf(::isSafeBasename),
+                color = value.opt("color") as? String,
+                position = safeClock(value.opt("position")) ?: 0L,
+                archived = value.opt("archived") == true,
+                snoozed = value.opt("snoozed") == true,
+                folders = parsedFolders,
+                lastActiveSession = value.opt("last_active_session") as? String,
+            )
+        }
+    }
+}
+
+data class SyncGroupValue(
+    val id: String,
+    val name: String,
+    val workspaceId: String,
+    val color: String?,
+    val collapsed: Boolean,
+    val position: Long,
+) {
+    companion object {
+        fun read(entity: SyncEntity): SyncGroupValue? {
+            val value = entity.liveObject() ?: return null
+            val name = value.opt("name") as? String ?: return null
+            val workspaceId = value.opt("workspace_id") as? String ?: return null
+            if (name.isEmpty() || name.length > 64 || workspaceId.isEmpty()) return null
+            return SyncGroupValue(
+                id = entity.id,
+                name = name,
+                workspaceId = workspaceId,
+                color = value.opt("color") as? String,
+                collapsed = value.opt("collapsed") == true,
+                position = safeClock(value.opt("position")) ?: 0L,
+            )
+        }
+    }
+}
+
+data class SyncSessionValue(
+    val id: String,
+    val workspaceId: String?,
+    val groupId: String?,
+    val starredGroupId: String?,
+    val pinned: Boolean,
+    val starredPinned: Boolean,
+    val muted: Boolean,
+    val face: Int?,
+    val color: String?,
+    val favicon: String?,
+    val lastUsedMs: Long,
+    val lastInputMs: Long?,
+    val visits: List<Long>,
+) {
+    companion object {
+        fun read(entity: SyncEntity): SyncSessionValue? {
+            val value = entity.liveObject() ?: return null
+            val face = safeClock(value.opt("face"))?.toInt()
+            if (face != null && face > 255) return null
+            val visits = value.opt("frequent_visits_ms") as? JSONArray
+            return SyncSessionValue(
+                id = entity.id,
+                workspaceId = value.opt("workspace_id") as? String,
+                groupId = value.opt("group_id") as? String,
+                starredGroupId = value.opt("starred_group_id") as? String,
+                pinned = value.opt("pinned") == true,
+                starredPinned = value.opt("starred_pinned") == true,
+                muted = value.opt("muted") == true,
+                face = face,
+                color = value.opt("color") as? String,
+                favicon = (value.opt("favicon") as? String)?.takeIf(::isSafeBasename),
+                lastUsedMs = safeClock(value.opt("last_used_ms")) ?: 0L,
+                lastInputMs = safeClock(value.opt("last_input_ms")),
+                visits = if (visits == null) emptyList() else (0 until visits.length()).mapNotNull { safeClock(visits.opt(it)) },
+            )
+        }
+    }
+}
+
+data class SyncInboxValue(
+    val frequent: Boolean,
+    val favorites: Boolean,
+    val all: Boolean,
+    val frequentFirst: Boolean,
+) {
+    fun json(): JSONObject = JSONObject().put("frequent", frequent).put("favorites", favorites)
+        .put("all", all).put("frequent_first", frequentFirst)
+
+    companion object {
+        const val ID = "inbox_splits"
+
+        fun read(entity: SyncEntity?): SyncInboxValue? {
+            val value = entity?.liveObject() ?: return null
+            return SyncInboxValue(
+                frequent = value.opt("frequent") != false,
+                favorites = value.opt("favorites") != false,
+                all = value.opt("all") != false,
+                frequentFirst = value.opt("frequent_first") != false,
+            )
+        }
+    }
+}
+
+data class SyncLocalWorkspace(val name: String, val position: Long)
+
+data class SyncLocalGroup(val name: String, val workspaceName: String)
+
+data class SyncLocalSession(
+    val key: String,
+    val workspaceName: String?,
+    val groupName: String?,
+    val pinned: Boolean,
+    val muted: Boolean,
+    val face: Int?,
+    val lastUsedMs: Long,
+    val lastInputMs: Long?,
+    val visits: List<Long>,
+)
+
+data class SyncLocalState(
+    val hosts: List<SyncHostValue> = emptyList(),
+    val workspaces: List<SyncLocalWorkspace> = emptyList(),
+    val groups: List<SyncLocalGroup> = emptyList(),
+    val sessions: List<SyncLocalSession> = emptyList(),
+    val favorites: Set<String> = emptySet(),
+    val unfavorited: Set<String> = emptySet(),
+    val removedFavorites: Set<String> = emptySet(),
+    val inbox: SyncInboxValue? = null,
+)

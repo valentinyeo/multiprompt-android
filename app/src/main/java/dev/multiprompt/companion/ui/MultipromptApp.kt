@@ -297,6 +297,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import dev.multiprompt.companion.upload.DeviceFile
 import dev.multiprompt.companion.upload.ScreencastUploader
 import java.io.ByteArrayOutputStream
+import java.io.File
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
 import java.time.ZonedDateTime
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.launch
@@ -350,7 +353,9 @@ fun MultipromptApp(viewModel: MainViewModel) {
             onOpenSettings = openUpdateSettings,
         )
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            AppScreens(viewModel, openUpdateSettings)
+            CompositionLocalProvider(LocalSessionFavicons provides state.sessionFavicons) {
+                AppScreens(viewModel, openUpdateSettings)
+            }
             if (state.signedIn) state.pendingDevice?.let { device ->
                 DeviceApprovalPrompt(
                     device = device,
@@ -2688,6 +2693,8 @@ private fun AgentBadge(agent: AgentKind) {
 
 private val LocalOpenSession = staticCompositionLocalOf<String?> { null }
 
+private val LocalSessionFavicons = staticCompositionLocalOf<Map<String, String>> { emptyMap() }
+
 private class BotSelection(val keys: Set<String>, val onToggle: (TmuxSession) -> Unit)
 
 private val LocalBotSelection = staticCompositionLocalOf<BotSelection?> { null }
@@ -2703,6 +2710,7 @@ private fun SessionLeadingIcon(session: TmuxSession, unread: Boolean) {
     }
     val tint = if (unread) Kit.TextSecondary else Kit.TextMuted
     val day = LocalSunlight.current
+    val favicon = LocalSessionFavicons.current[SessionReadStore.key(session.hostId, session.name)]
     Box(
         Modifier
             .size(16.dp)
@@ -2710,12 +2718,21 @@ private fun SessionLeadingIcon(session: TmuxSession, unread: Boolean) {
             .semantics { contentDescription = "Session icon ${session.name}" },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            glyph,
-            null,
-            Modifier.size(if (day) 12.dp else 16.dp),
-            tint = if (day) Color.White else tint,
-        )
+        if (favicon != null) {
+            AsyncImage(
+                model = File(favicon),
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                contentScale = ContentScale.Fit,
+            )
+        } else {
+            Icon(
+                glyph,
+                null,
+                Modifier.size(if (day) 12.dp else 16.dp),
+                tint = if (day) Color.White else tint,
+            )
+        }
     }
 }
 

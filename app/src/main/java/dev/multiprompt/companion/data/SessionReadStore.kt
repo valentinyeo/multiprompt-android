@@ -232,6 +232,22 @@ class SessionReadStore(context: Context) {
 
     fun shownBotPicture(session: TmuxSession): String? = shownBotPictureByKey(key(session.hostId, session.name))
 
+    fun syncedFavicon(session: TmuxSession): String? =
+        preferences.getString(FAVICON_PREFIX + key(session.hostId, session.name), null)
+
+    fun applySyncedFavicons(paths: Map<String, String?>) {
+        val editor = preferences.edit()
+        var changed = false
+        paths.forEach { (sessionKey, path) ->
+            val prefKey = FAVICON_PREFIX + sessionKey
+            if (preferences.getString(prefKey, null) != path) {
+                changed = true
+                if (path == null) editor.remove(prefKey) else editor.putString(prefKey, path)
+            }
+        }
+        if (changed) editor.apply()
+    }
+
     private fun shownBotPictureByKey(sessionKey: String): String? =
         botPictureByKey(sessionKey) ?: preferences.getString(BOT_SYNCED_PHOTO_PREFIX + sessionKey, null)
 
@@ -386,6 +402,7 @@ class SessionReadStore(context: Context) {
                     it.startsWith("$ARCHIVE_UNTIL_PREFIX$prefix") ||
                     it.startsWith("$FONT_SCALE_PREFIX$prefix") ||
                     it.startsWith("$MANUAL_FONT_SCALE_PREFIX$prefix") ||
+                    it.startsWith("$FAVICON_PREFIX$prefix") ||
                     it.startsWith("$DISPLAY_NAME_PREFIX$prefix")
                     || it.startsWith("$INTERACTION_PREFIX$prefix")
             }
@@ -415,6 +432,7 @@ class SessionReadStore(context: Context) {
         private const val BOT_FACE_PREFIX = "bot_face::"
         private const val BOT_COLOR_PREFIX = "bot_color::"
         private const val BOT_PICTURE_PREFIX = "bot_picture::"
+        private const val FAVICON_PREFIX = "favicon::"
         private const val BOT_SYNCED_PHOTO_PREFIX = "bot_synced_photo::"
         private const val PINNED_PAGE_PREFIX = "pinned_page::"
         private const val DISPLAY_NAME_PREFIX = "display_name::"
@@ -437,7 +455,7 @@ class SessionReadStore(context: Context) {
         private val SESSION_KEYED_PREFIXES = listOf(
             UNREAD_MESSAGE_PREFIX, UNREAD_COUNT_PREFIX, ARCHIVE_PREFIX, ARCHIVE_UNTIL_PREFIX,
             MANUAL_FONT_SCALE_PREFIX, DRAFT_PREFIX, BOT_FACE_PREFIX, BOT_COLOR_PREFIX,
-            BOT_PICTURE_PREFIX, BOT_SYNCED_PHOTO_PREFIX, PINNED_PAGE_PREFIX, DISPLAY_NAME_PREFIX,
+            BOT_PICTURE_PREFIX, BOT_SYNCED_PHOTO_PREFIX, FAVICON_PREFIX, PINNED_PAGE_PREFIX, DISPLAY_NAME_PREFIX,
             INTERACTION_PREFIX,
         )
 

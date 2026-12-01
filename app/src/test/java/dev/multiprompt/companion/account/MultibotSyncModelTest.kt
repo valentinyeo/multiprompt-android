@@ -1,0 +1,157 @@
+package dev.multiprompt.companion.account
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+class MultibotSyncModelTest {
+
+    private val empty = """{"schema_version":1,"hosts":{},"workspaces":{},"groups":{},"session_meta":{},"favorites":{},"inbox_splits":null,"favicon_hashes":{}}"""
+
+    private val full = """{"schema_version":1,"hosts":{"vps":{"id":"vps","updated_at_ms":1730000000000,"deleted_at_ms":null,"value":{"label":"vps","hostname":"host.example","user":"dev","port":22,"auto_deploy":true}}},"workspaces":{"ws1":{"id":"ws1","updated_at_ms":1730000000100,"deleted_at_ms":null,"value":{"folders":[{"host":null,"path":"/srv/app"}],"favicon":null,"id":"ws1","name":"App","color":null,"archived":false,"snoozed":false,"snoozed_until_ms":null,"position":0,"last_active_session":null}}},"groups":{"g1":{"id":"g1","updated_at_ms":1730000000200,"deleted_at_ms":1730000000300,"value":null}},"session_meta":{"vps:claude:work":{"id":"vps:claude:work","updated_at_ms":1730000000400,"deleted_at_ms":null,"value":{"workspace_id":"ws1","group_id":null,"pinned":true,"last_input_ms":1730000000400,"last_used_ms":1730000000400,"frequent_visits_ms":[1730000000400],"hibernate_reply_boundary":{"archived_at_ms":1730000000400},"future_field":{"nested":true}}}},"favorites":{"vps:claude:work":{"id":"vps:claude:work","updated_at_ms":1730000000500,"deleted_at_ms":null,"value":true}},"inbox_splits":{"id":"inbox_splits","updated_at_ms":1730000000600,"deleted_at_ms":null,"value":{"frequent":false,"favorites":true,"all":true,"frequent_first":false}},"favicon_hashes":{"icon.png":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}"""
+
+    @Test
+    fun emptySnapshotRoundTripsExactly() {
+        val snapshot = SyncSnapshot.parse(empty.toByteArray())
+        assertEquals(empty, snapshot.json().toString())
+        assertTrue(snapshot.sameContent(SyncSnapshot.EMPTY))
+    }
+
+    @Test
+    fun fullSnapshotRoundTripsExactly() {
+        val snapshot = SyncSnapshot.parse(full.toByteArray())
+        assertEquals(full, snapshot.json().toString())
+        assertTrue(SyncSnapshot.parse(snapshot.json()).sameContent(snapshot))
+    }
+
+    @Test
+    fun unknownValueFieldsSurviveRoundTrip() {
+        val snapshot = SyncSnapshot.parse(full)
+        val text = snapshot.json().toString()
+        assertTrue(text.contains("\"hibernate_reply_boundary\""))
+        assertTrue(text.contains("\"future_field\""))
+        assertTrue(text.contains("\"nested\":true"))
+    }
+
+    @Test
+    fun tombstonesAndFavoritesSurviveRoundTrip() {
+        val snapshot = SyncSnapshot.parse(full)
+        val group = snapshot.groups.getValue("g1")
+        assertTrue(group.deleted)
+        assertEquals(1730000000300L, group.deletedAtMs)
+        assertNull(group.liveValue())
+        assertEquals(true, snapshot.favorites.getValue("vps:claude:work").value)
+        assertTrue(snapshot.json().toString().contains("\"deleted_at_ms\":1730000000300"))
+        assertTrue(snapshot.json().toString().contains("\"value\":null"))
+    }
+
+    @Test
+    fun typedReadersExposeKnownFields() {
+        val snapshot = SyncSnapshot.parse(full)
+        val host = requireNotNull(SyncHostValue.read(snapshot.hosts.getValue("vps")))
+        assertEquals("host.example", host.hostname)
+        assertEquals(22, host.port)
+        val meta = requireNotNull(SyncSessionValue.read(snapshot.sessionMeta.getValue("vps:claude:work")))
+        assertTrue(meta.pinned)
+        assertEquals(1730000000400L, meta.lastInputMs)
+        assertEquals(listOf(1730000000400L), meta.visits)
+        val inbox = requireNotNull(SyncInboxValue.read(snapshot.inboxSplits))
+        assertEquals(false, inbox.frequent)
+        assertEquals(false, inbox.frequentFirst)
+        assertNull(SyncInboxValue.read(null))
+    }
+
+    @Test
+    fun unknownEntityFieldsSurvive() {
+        val text = full.replace(
+            "\"deleted_at_ms\":null,\"value\":{\"label\":\"vps\"",
+            "\"deleted_at_ms\":null,\"future_entity_field\":7,\"value\":{\"label\":\"vps\"",
+        )
+        val snapshot = SyncSnapshot.parse(text.toByteArray())
+        assertTrue(snapshot.json().toString().contains("\"future_entity_field\":7"))
+    }
+
+    @Test
+    fun rejectsBrokenContracts() {
+        val broken = listOf(
+            """{"schema_version":2,"hosts":{},"workspaces":{},"groups":{},"session_meta":{},"favorites":{},"inbox_splits":null,"favicon_hashes":{}}""",
+            """{"schema_version":1,"hosts":[],"workspaces":{},"groups":{},"session_meta":{},"favorites":{},"inbox_splits":null,"favicon_hashes":{}}""",
+            """{"schema_version":1,"hosts":{},"workspaces":{},"groups":{},"session_meta":{},"favorites":{},"inbox_splits":null}""",
+            """{"schema_version":1,"hosts":{"x":{"id":"x","updated_at_ms":-1,"deleted_at_ms":null,"value":null}},"workspaces":{},"groups":{},"session_meta":{},"favorites":{},"inbox_splits":null,"favicon_hashes":{}}""",
+            """{"schema_version":1,"hosts":{"x":{"id":"x","updated_at_ms":1.5,"deleted_at_ms":null,"value":null}},"workspaces":{},"groups":{},"session_meta":{},"favorites":{},"inbox_splits":null,"favicon_hashes":{}}""",
+            """{"schema_version":1,"hosts":{"x":{"id":"x","updated_at_ms":1,"deleted_at_ms":null,"value":"text"}},"workspaces":{},"groups":{},"session_meta":{},"favorites":{},"inbox_splits":null,"favicon_hashes":{}}""",
+            """{"schema_version":1,"hosts":{},"workspaces":{},"groups":{},"session_meta":{},"favorites":{},"inbox_splits":null,"favicon_hashes":{"../x":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}""",
+            """{"schema_version":1,"hosts":{},"workspaces":{},"groups":{},"session_meta":{},"favorites":{},"inbox_splits":null,"favicon_hashes":{"icon.png":"ABC"}}""",
+        )
+        broken.forEach { text ->
+            runCatching { SyncSnapshot.parse(text.toByteArray()) }
+                .onSuccess { fail("Accepted invalid snapshot: $text") }
+        }
+    }
+
+    @Test
+    fun snapshotLargerThanFourMiBIsRejected() {
+        val huge = "{\"schema_version\":1,\"hosts\":{},\"workspaces\":{},\"groups\":{},\"session_meta\":{},\"favorites\":{},\"inbox_splits\":null,\"favicon_hashes\":{},\"pad\":\"" +
+            "x".repeat(MULTIBOT_SYNC_MAX_SNAPSHOT_BYTES) + "\"}"
+        runCatching { SyncSnapshot.parse(huge.toByteArray()) }.onSuccess { fail("Accepted oversized snapshot") }
+    }
+
+    @Test
+    fun duplicateEntityIdsAreRejected() {
+        val text = """{"schema_version":1,"hosts":{"a":{"id":"same","updated_at_ms":1,"deleted_at_ms":null,"value":null},"b":{"id":"same","updated_at_ms":2,"deleted_at_ms":null,"value":null}},"workspaces":{},"groups":{},"session_meta":{},"favorites":{},"inbox_splits":null,"favicon_hashes":{}}"""
+        runCatching { SyncSnapshot.parse(text.toByteArray()) }.onSuccess { fail("Accepted duplicate ids") }
+    }
+
+    @Test
+    fun exportNeverCarriesCredentialsOrChatHistory() {
+        val profile = dev.multiprompt.companion.model.HostProfile(
+            id = "host-1",
+            label = "vps",
+            hostname = "host.example",
+            username = "dev",
+            keySecretId = "host_key_host-1",
+            passphraseSecretId = "passphrase_host-1",
+            hostKeyType = "ssh-ed25519",
+            hostKeyFingerprint = "SHA256:kept",
+            hostKeys = listOf("ssh-ed25519 AAAAC3Nza"),
+        )
+        val session = dev.multiprompt.companion.model.TmuxSession(
+            hostId = "host-1",
+            name = "work",
+            windows = 1,
+            attachedClients = 0,
+            lastActivityEpochSeconds = 1,
+            preview = "secret chat message",
+            title = "Secret title",
+        )
+        val state = MultibotLocalState.build(
+            layout = AccountLayout(
+                revision = 1,
+                workspaces = listOf("App"),
+                tabs = listOf(AccountTab("Work", "work", 0, "App")),
+            ),
+            profiles = listOf(profile),
+            mapping = mapOf(0 to profile),
+            sessions = listOf(session),
+            pinnedKeys = emptyList(),
+        )
+        val encoded = MultibotSyncExport.snapshot(SyncSnapshot.EMPTY, state, 1_000L).json().toString()
+        listOf("keySecretId", "host_key_host-1", "passphrase", "SHA256:kept", "AAAAC3Nza", "secret chat message", "Secret title")
+            .forEach { forbidden -> assertFalse("Leaked $forbidden", encoded.contains(forbidden)) }
+        assertTrue(encoded.contains("\"hostname\":\"host.example\""))
+        assertTrue(encoded.contains("\"vps:shell:work\""))
+    }
+
+    @Test
+    fun snapshotExtraKeysSurvive() {
+        val text = JSONObject(empty).put("future_top", JSONObject().put("a", 1)).toString()
+        val snapshot = SyncSnapshot.parse(text.toByteArray())
+        assertEquals(1, snapshot.extra.getJSONObject("future_top").getInt("a"))
+        assertTrue(snapshot.json().toString().contains("\"future_top\""))
+    }
+}
