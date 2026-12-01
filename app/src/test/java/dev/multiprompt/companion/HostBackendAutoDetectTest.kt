@@ -63,6 +63,7 @@ class HostBackendAutoDetectTest {
         }
         model.historyPrefetcher = { _, _ -> }
         model.historyWarmer = { _, _ -> }
+        app.hostStore.upsert(host)
         state.value = AppUiState(hosts = listOf(host))
         advance(0)
     }

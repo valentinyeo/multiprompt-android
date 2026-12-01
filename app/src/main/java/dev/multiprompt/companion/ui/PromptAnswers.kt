@@ -75,9 +75,8 @@ object PromptAnswers {
 object LatestPrompt {
     fun liveMultibotMessage(messages: List<ChatHistoryMessage>): MultibotMessage? {
         val lastUser = messages.indexOfLast { it.role == "user" }
-        return messages.drop(lastUser + 1).lastOrNull { message ->
-            message.multibot?.blocks?.any { it is MultibotMessageBlock.QuestionPrompt } == true
-        }?.multibot
+        return messages.drop(lastUser + 1).lastOrNull { it.role == "assistant" }?.multibot
+            ?.takeIf { message -> message.blocks.any { it is MultibotMessageBlock.QuestionPrompt } }
     }
 }
 

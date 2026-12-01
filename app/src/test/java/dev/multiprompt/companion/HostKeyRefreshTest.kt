@@ -8,6 +8,8 @@ import androidx.lifecycle.ViewModelStore
 import dev.multiprompt.companion.data.HostStore
 import dev.multiprompt.companion.model.HostProfile
 import dev.multiprompt.companion.ssh.PresentedHostKey
+import dev.multiprompt.companion.ssh.SshRepository
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -22,12 +24,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
-import java.net.InetAddress
-import java.net.ServerSocket
-import java.net.Socket
-import java.net.SocketException
-import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.concurrent.thread
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -134,53 +130,42 @@ class HostKeyRefreshTest {
 
     @Test
     fun trustDuringRunningRefreshQueuesExactlyOneFollowUp() {
-        val connections = CopyOnWriteArrayList<Socket>()
-        ServerSocket(0, 0, InetAddress.getByName("127.0.0.1")).use { server ->
-            val listener = thread(isDaemon = true) {
-                try {
-                    while (!server.isClosed) {
-                        val socket = server.accept()
-                        connections.add(socket)
-                        if (connections.size > 2) socket.close()
-                    }
-                } catch (exception: SocketException) {
-                    if (!server.isClosed) throw exception
-                }
-            }
-            try {
-                val local = host.copy(hostname = "127.0.0.1", port = server.localPort)
-                val other = local.copy(id = "other")
-                application.hostStore.upsert(local)
-                application.hostStore.upsert(other)
-                compose.runOnIdle {
-                    setState(AppUiState(hosts = listOf(local, other)))
-                    model.refresh()
-                }
-                compose.waitUntil {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    connections.size == 2
-                }
-                compose.runOnIdle {
-                    assertTrue(model.state.value.refreshing)
-                    setState(model.state.value.copy(pendingHostKeys = mapOf(local.id to presented, other.id to presented)))
-                    model.trustHostKey(local.id)
-                    model.refresh()
-                    model.trustHostKey(other.id)
-                    model.refresh()
-                    assertTrue(model.state.value.pendingHostKeys.isEmpty())
-                    assertTrue(HostStore(application).load().all { it.hostKeyFingerprint == presented.fingerprint })
-                    connections.forEach { it.close() }
-                }
-                compose.waitUntil {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    !model.state.value.refreshing
-                }
-                assertEquals(4, connections.size)
-            } finally {
-                server.close()
-                listener.join()
-                connections.forEach { it.close() }
-            }
+        val other = host.copy(id = "other")
+        val release = CompletableDeferred<Unit>()
+        val listings = mutableListOf<HostProfile>()
+        model.sessionLister = { candidate ->
+            listings += candidate
+            release.await()
+            SshRepository.HostSessions(emptyList())
+        }
+        application.hostStore.upsert(other)
+        compose.runOnIdle {
+            setState(AppUiState(hosts = listOf(host, other)))
+            model.refresh()
+        }
+        compose.waitUntil {
+            shadowOf(Looper.getMainLooper()).idle()
+            listings.size == 2
+        }
+        compose.runOnIdle {
+            assertTrue(model.state.value.refreshing)
+            setState(model.state.value.copy(pendingHostKeys = mapOf(host.id to presented, other.id to presented)))
+            model.trustHostKey(host.id)
+            model.refresh()
+            model.trustHostKey(other.id)
+            model.refresh()
+            assertTrue(model.state.value.pendingHostKeys.isEmpty())
+            assertTrue(HostStore(application).load().all { it.hostKeyFingerprint == presented.fingerprint })
+            release.complete(Unit)
+        }
+        compose.waitUntil {
+            shadowOf(Looper.getMainLooper()).idle()
+            !model.state.value.refreshing
+        }
+        compose.runOnIdle {
+            assertEquals(listOf(host.id, other.id, host.id, other.id), listings.map { it.id })
+            assertTrue(listings.take(2).all { it.hostKeyFingerprint == host.hostKeyFingerprint })
+            assertTrue(listings.drop(2).all { it.hostKeyFingerprint == presented.fingerprint })
         }
     }
 

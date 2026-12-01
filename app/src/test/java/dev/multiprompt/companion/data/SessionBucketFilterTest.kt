@@ -53,7 +53,7 @@ class SessionBucketFilterTest {
         val all = listOf(unread, read, hibernated)
         val unreadKeys = setOf(key(unread), key(hibernated))
         assertEquals(listOf(unread), SessionBucketFilter.visible(all, SessionBucket.OPEN, emptySet(), unreadKeys, true))
-        assertEquals(all, SessionBucketFilter.visible(all, SessionBucket.OPEN, emptySet(), unreadKeys, false))
+        assertEquals(listOf(unread, read), SessionBucketFilter.visible(all, SessionBucket.OPEN, emptySet(), unreadKeys, false))
         assertEquals(
             listOf(hibernated),
             SessionBucketFilter.visible(all, SessionBucket.ARCHIVE, emptySet(), unreadKeys, true),

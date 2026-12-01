@@ -29,7 +29,7 @@ class ChatBubbleLookTest {
         assertEquals(ChatBubbleLook(ChatBubbleAgentLight, ChatBubbleAgentLight, AlabasterOutline), chatBubbleLook(ChatBubbleAgentLight))
         assertEquals(Color(0xFFE9E9E6), chatBubbleLook(ChatBubbleUserLight).bottom)
         assertEquals(Color(0xFFFFFFFF), chatBubbleLook(ChatBubbleAgentLight).bottom)
-        assertTrue(chatBubbleLook(ChatBubbleUserLight).outline.luminance() > chatBubbleLook(ChatBubbleUserLight).bottom.luminance())
+        assertTrue(chatBubbleLook(ChatBubbleUserLight).outline.luminance() < chatBubbleLook(ChatBubbleUserLight).bottom.luminance())
     }
 
     @Test

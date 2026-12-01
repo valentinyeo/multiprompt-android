@@ -496,8 +496,10 @@ class SessionReadStore(context: Context) {
                     ?.removePrefix(REMINDER_PREFIX)
             }.toSet()
 
-        fun waitingForReply(session: TmuxSession): Boolean =
-            session.replyWaiting ?: TmuxText.isWaitingForInput(session.preview, session.agent)
+        fun waitingForReply(session: TmuxSession): Boolean {
+            val waiting = session.replyWaiting ?: TmuxText.isWaitingForInput(session.preview, session.agent)
+            return if (session.isMultibot) !session.multibotWorking && (session.multibotNeedsAttention || waiting) else waiting
+        }
 
         internal fun normalizeFontScale(scale: Float): Float =
             if (scale.isFinite()) scale.coerceIn(MIN_FONT_SCALE, MAX_FONT_SCALE) else DEFAULT_FONT_SCALE

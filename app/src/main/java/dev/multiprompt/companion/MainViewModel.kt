@@ -1353,20 +1353,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 sessionReads.isArchived(
                     session,
                     needsAttention = SessionReadStore.key(session.hostId, session.name) in needsAttentionNow,
-                    restoreReleased = final,
+                    restoreReleased = false,
                 )
             }
             .mapTo(mutableSetOf()) { SessionReadStore.key(it.hostId, it.name) }
-        val wokeKeys = mutableSetOf<String>()
         if (final) sessions.forEach { session ->
             val key = SessionReadStore.key(session.hostId, session.name)
             if (key in archivedKeys || sessionReads.archivedAt(session) == null) return@forEach
-            val woke = session.isMultibot && key in current.archivedSessionKeys && key in needsAttentionNow
+            val woke = session.isMultibot && key in needsAttentionNow
             sessionReads.restore(session)
-            if (woke) {
-                sessionReads.markUnread(session)
-                wokeKeys += key
-            }
+            if (woke && !sessionReads.isUnread(session)) sessionReads.markUnread(session)
         }
         val orderedWorkspaces = current.workspaces
         val workspaceSplitIds = listOf(null) + orderedWorkspaces.map { it.id }
@@ -1434,7 +1430,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         host.dismissedHostKeyFingerprint == "${key.type} ${key.fingerprint}"
                 }?.let { result.hostId to it }
             }.toMap(),
-            unreadSessionKeys = unreadKeys + wokeKeys,
+            unreadSessionKeys = unreadKeys,
             unreadCounts = unreadCounts,
             repliedSessionKeys = current.repliedSessionKeys + replied,
             archivedSessionKeys = archivedKeys,

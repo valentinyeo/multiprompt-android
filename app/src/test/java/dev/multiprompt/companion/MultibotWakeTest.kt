@@ -78,7 +78,7 @@ class MultibotWakeTest {
         multibotNeedsAttention = needsAttention,
     )
 
-    private fun refresh(current: AppUiState, session: TmuxSession): AppUiState {
+    private fun refresh(current: AppUiState, session: TmuxSession, final: Boolean = true): AppUiState {
         val resultClass = Class.forName("dev.multiprompt.companion.MainViewModel\$HostRefresh")
         val result = resultClass.getDeclaredConstructor(
             String::class.java, List::class.java, Map::class.java, String::class.java, PresentedHostKey::class.java,
@@ -89,7 +89,7 @@ class MultibotWakeTest {
         ).apply { isAccessible = true }
         return apply.invoke(
             model, current, listOf(host), mapOf(host.id to listOf(session)),
-            mapOf(host.id to result), true,
+            mapOf(host.id to result), final,
         ) as AppUiState
     }
 
@@ -123,7 +123,14 @@ class MultibotWakeTest {
         )
         assertEquals(listOf(key), inboxKeys(state))
         assertEquals(listOf(key, SessionReadStore.key(host.id, "read")), inboxKeys(state.copy(unreadOnly = false)))
-        assertEquals(listOf(key), inboxKeys(state.copy(sessionBucket = SessionBucket.ARCHIVE, unreadOnly = false)))
+        assertEquals(
+            listOf(SessionReadStore.key(host.id, "read"), key),
+            inboxKeys(state.copy(unreadOnly = false, newestSessionsAtBottom = false)),
+        )
+        assertEquals(
+            listOf(SessionReadStore.key(host.id, "hibernated")),
+            inboxKeys(state.copy(sessionBucket = SessionBucket.ARCHIVE, unreadOnly = false)),
+        )
     }
 
     @Test
@@ -149,6 +156,28 @@ class MultibotWakeTest {
         assertTrue(key in woke.unreadSessionKeys)
         assertEquals(listOf(key), visibleKeys(woke, SessionBucket.OPEN, unreadOnly = true))
         assertEquals(emptyList<String>(), visibleKeys(woke, SessionBucket.WAITING))
+        assertEquals(1, woke.unreadCounts[key])
+        assertEquals(null, application.sessionReadStore.archivedAt(asking))
+        val refreshed = refresh(woke, asking)
+        assertTrue(key in refreshed.unreadSessionKeys)
+        assertEquals(1, refreshed.unreadCounts[key])
+        application.sessionReadStore.markRead(asking)
+        assertFalse(key in refresh(refreshed, asking).unreadSessionKeys)
+    }
+
+    @Test
+    fun partialRefreshDoesNotLoseTheUnreadWakeOnTheFinalRefresh() {
+        val done = multibot(now, working = false, needsAttention = false, waiting = true)
+        application.sessionReadStore.archive(done)
+        val archived = AppUiState(hosts = listOf(host), sessions = listOf(done), archivedSessionKeys = setOf(key))
+        val asking = multibot(now + 5, working = false, needsAttention = true, waiting = false)
+        val partial = refresh(archived, asking, final = false)
+        assertFalse(key in partial.archivedSessionKeys)
+        assertEquals(now, application.sessionReadStore.archivedAt(asking))
+        val woke = refresh(partial, asking)
+        assertTrue(key in woke.unreadSessionKeys)
+        assertEquals(1, woke.unreadCounts[key])
+        assertEquals(null, application.sessionReadStore.archivedAt(asking))
     }
 
     @Test

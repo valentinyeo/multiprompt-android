@@ -1,7 +1,11 @@
 package dev.multiprompt.companion.ui
 
 import android.app.Application
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -9,6 +13,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import dev.multiprompt.companion.reader.ChatHistoryMessage
 import dev.multiprompt.companion.reader.MultibotMessage
 import dev.multiprompt.companion.reader.MultibotMessageBlock
@@ -54,10 +59,12 @@ class PromptAnswersTest {
     private fun render(promptBlock: MultibotMessageBlock.QuestionPrompt, onSelect: PromptOptionSender) {
         compose.setContent {
             MaterialTheme {
-                MultibotMessageBlocks(
-                    MultibotMessage(id = "m", role = "assistant", text = "", blocks = listOf(promptBlock)),
-                    onSelectPromptOption = onSelect,
-                )
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    MultibotMessageBlocks(
+                        MultibotMessage(id = "m", role = "assistant", text = "", blocks = listOf(promptBlock)),
+                        onSelectPromptOption = onSelect,
+                    )
+                }
             }
         }
     }
@@ -134,7 +141,7 @@ class PromptAnswersTest {
         compose.onNodeWithText("Create").performClick()
         compose.runOnIdle { assertEquals(listOf("1: Create"), sent) }
         compose.onNodeWithText("Keep").assertHasNoClickAction()
-        compose.onNodeWithText("Small").assertIsEnabled().performClick()
+        compose.onNodeWithText("Small").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(listOf("1: Create", "1: Small"), sent) }
         compose.onNodeWithText("Large").assertHasNoClickAction()
     }
