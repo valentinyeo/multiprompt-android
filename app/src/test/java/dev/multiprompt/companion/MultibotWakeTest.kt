@@ -76,6 +76,7 @@ class MultibotWakeTest {
         multibotAgent = "claude",
         multibotWorking = working,
         multibotNeedsAttention = needsAttention,
+        multibotUpdatedAtMs = activity * 1000L,
     )
 
     private fun refresh(current: AppUiState, session: TmuxSession, final: Boolean = true): AppUiState {
