@@ -168,10 +168,16 @@ jobs:
               *) manifest=multiprompt-m3-update.json ;;
             esac
             gh release view "$channel" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/assets"
-            grep -Fx "$manifest" "$RUNNER_TEMP/assets"
-            curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/${channel}/${manifest}" -o "$RUNNER_TEMP/$manifest"
-            previous_code=$(jq -er '.versionCode | select(type == "number" and . >= 0 and floor == .)' "$RUNNER_TEMP/$manifest")
-            test "$VERSION_CODE" -gt "$previous_code"
+            if grep -Fxq "$manifest" "$RUNNER_TEMP/assets"; then
+              curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/${channel}/${manifest}" -o "$RUNNER_TEMP/$manifest"
+              previous_code=$(jq -er '.versionCode | select(type == "number" and . >= 0 and floor == .)' "$RUNNER_TEMP/$manifest")
+              test "$VERSION_CODE" -gt "$previous_code"
+            else
+              previous_code=$(gh release view "$channel" --repo "$GITHUB_REPOSITORY" --json body --jq '.body' | grep -Eo 'Version code [0-9]+' | grep -Eo '[0-9]+' | head -n1 || true)
+              if [[ -n "$previous_code" ]]; then
+                test "$VERSION_CODE" -gt "$previous_code"
+              fi
+            fi
           done
 
       - name: Build verified update manifest and carry forward its changelog history

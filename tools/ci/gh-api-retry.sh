@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Run one gh command and retry it when GitHub's API answers with a transient 5xx.
-# A verified release must not be aborted by a single 502 from the Releases API.
 set -uo pipefail
 
 attempts="${GH_API_RETRY_ATTEMPTS:-3}"
