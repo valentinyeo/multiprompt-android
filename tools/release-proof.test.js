@@ -136,7 +136,8 @@ test('the update manifest copies the built release APK without a recording diges
 
 test('M3 baseline proof prefers the split artifact and still accepts historical combined releases', () => {
   const prepare = readFileSync(path.join(__dirname, 'app-name/prepare.sh'), 'utf8');
-  const selector = prepare.match(/python3 - "\$candidate\/artifacts\.json" <<'PY'\n([\s\S]*?)\nPY/)[1];
+  const selector = prepare.match(/python3 - "\$candidate\/artifacts\.json" <<'PY'\n([\s\S]*?)\nPY/)[1]
+    .replace('open(sys.argv[1], encoding="utf-8")', 'sys.stdin');
   const legacy = { name: 'multiprompt-companion-0.1.123', id: 1, expired: false };
   const split = { name: 'multiprompt-m3-0.1.123', id: 2, expired: false };
   for (const [artifacts, expected] of [
@@ -148,7 +149,7 @@ test('M3 baseline proof prefers the split artifact and still accepts historical 
     [[split, { ...split, id: 3 }], null],
     [[], null],
   ]) {
-    const result = spawnSync('python3', ['-B', '-c', selector, '/dev/stdin'], {
+    const result = spawnSync('python3', ['-B', '-c', selector], {
       input: JSON.stringify({ total_count: artifacts.length, artifacts }),
       encoding: 'utf8',
     });
