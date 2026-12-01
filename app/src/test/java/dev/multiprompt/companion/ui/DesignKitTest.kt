@@ -586,6 +586,16 @@ class DesignKitTest {
         }
     }
 
+    @Test
+    fun dayModeUnreadBlueStaysReadable() {
+        val day = kitPalette(true)
+        assertTrue("day unread blue must be dark, got ${day.accentUnread}", day.accentUnread.luminance() < 0.25f)
+        listOf("badge text" to day.page, "card" to day.surface, "sheet" to day.sheet).forEach { (name, background) ->
+            val ratio = contrast(day.accentUnread, background)
+            assertTrue("day unread blue on $name needs 4.5, got $ratio", ratio >= 4.5f)
+        }
+    }
+
     private fun contrast(a: Color, b: Color): Float {
         val first = a.luminance()
         val second = b.luminance()

@@ -41,8 +41,10 @@ class MainActivity : ComponentActivity() {
                 val windowBackground = remember(sunlight, background) {
                     if (sunlight) ColorDrawable(background.toArgb()) else darkWindowBackground
                 }
+                val barStyle = remember(sunlight) { systemBarStyle(sunlight) }
                 SideEffect {
                     window.setBackgroundDrawable(windowBackground)
+                    enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
                     WindowCompat.getInsetsController(window, window.decorView).apply {
                         isAppearanceLightStatusBars = sunlight
                         isAppearanceLightNavigationBars = sunlight
@@ -83,6 +85,12 @@ class MainActivity : ComponentActivity() {
         handleAuthIntent(intent)
         handleReplyIntent(intent)
         handleOpenUpdate(intent)
+    }
+
+    private fun systemBarStyle(sunlight: Boolean): SystemBarStyle = if (sunlight) {
+        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+    } else {
+        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
     }
 
     private fun handleOpenUpdate(intent: Intent) {

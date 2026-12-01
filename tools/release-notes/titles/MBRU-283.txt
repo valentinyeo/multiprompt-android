@@ -1,0 +1,1 @@
+Fix pinned page overlap, 3-button nav bar contrast, and Day badges

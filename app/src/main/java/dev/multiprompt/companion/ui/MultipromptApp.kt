@@ -4190,7 +4190,7 @@ internal fun ReaderScreen(
     Scaffold(
         floatingActionButtonPosition = androidx.compose.material3.FabPosition.Center,
         floatingActionButton = {
-            if (if (historyChat) chatListState.canScrollBackward else scrollState.canScrollForward) {
+            if (!pageOpen && !computerOpen && (if (historyChat) chatListState.canScrollBackward else scrollState.canScrollForward)) {
                 val count = if (historyChat) newBelow else 0
                 if (count > 0) {
                     KitSecondaryButton("↓ ${jumpCountLabel(count)}", onClick = scrollLive, modifier = Modifier.semantics { contentDescription = "Jump to newest, $count new" })
@@ -4200,7 +4200,7 @@ internal fun ReaderScreen(
             }
         },
         topBar = {
-            if (!computerOpen && searchOpen) ReaderSearchBar(
+            if (!pageOpen && !computerOpen && searchOpen) ReaderSearchBar(
                 query = searchQuery,
                 onQueryChange = {
                     searchQuery = it
@@ -4211,7 +4211,7 @@ internal fun ReaderScreen(
                 onPrevious = { stepSearch(true) },
                 onNext = { stepSearch(false) },
                 focusRequester = searchFocus,
-            ) else if (!computerOpen) ReaderTopBar(
+            ) else if (!pageOpen && !computerOpen) ReaderTopBar(
                 onWorkers = { workersOpen = true },
                 onBack = onBack,
                 session = session,
@@ -4665,7 +4665,7 @@ internal fun ReaderScreen(
             LaunchedEffect(connection, skillQuery != null) {
                 if (skillQuery != null) reloadSkills()
             }
-            FloatingBottomBar(
+            if (!pageOpen && !computerOpen) FloatingBottomBar(
                 Modifier.imePadding()
                     .background(MaterialTheme.colorScheme.background)
                     .padding(horizontal = ReaderScreenPadding, vertical = ReaderControlSpacing),
