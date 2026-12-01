@@ -42,7 +42,7 @@ class DeviceFile(
 
         internal fun extensionFor(mime: String?): String? {
             val type = mime.orEmpty().substringBefore(';').trim().lowercase()
-            if (type.isEmpty()) return null
+            if (type.isEmpty() || type == "application/octet-stream") return null
             val known = MimeTypeMap.getSingleton().getExtensionFromMimeType(type)?.trim()?.lowercase()
             if (!known.isNullOrEmpty()) return known
             return if (type.startsWith("image/")) "jpg" else null

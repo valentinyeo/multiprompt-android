@@ -1,0 +1,1 @@
+Fix jump-to-bottom errors in Multibot chats

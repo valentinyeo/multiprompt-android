@@ -29,6 +29,22 @@ class SessionReaderActionErrorTest {
         historyCache = ChatHistoryCache(temporary.newFolder()),
     )
 
+    @Test fun scrollLiveOnMultibotDoesNotShowAnUnsupportedActionError() {
+        reader().use { reader ->
+            assertNull(reader.state.value.actionError)
+            reader.scrollLive()
+            assertNull(reader.state.value.actionError)
+        }
+    }
+
+    @Test fun scrollBackPageOnMultibotDoesNotShowAnUnsupportedActionError() {
+        reader().use { reader ->
+            assertNull(reader.state.value.actionError)
+            reader.scrollBackPage()
+            assertNull(reader.state.value.actionError)
+        }
+    }
+
     @Test fun clearActionErrorRemovesTheLegacyOnlyActionNotice() {
         reader().use { reader ->
             reader.sendEnter()
