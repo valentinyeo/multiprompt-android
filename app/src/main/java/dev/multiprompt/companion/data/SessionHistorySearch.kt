@@ -29,8 +29,12 @@ object SessionHistorySearch {
         if (needle.length < MIN_QUERY_CHARS) return emptyList()
         val hits = ArrayList<SessionHistoryHit>()
         for (session in targets) {
-            search(session).forEach { hit -> hits += SessionHistoryHit(session, hit) }
-            if (hits.isNotEmpty()) break
+            if (hits.size >= MAX_HITS) break
+            val found = search(session)
+            for (hit in found) {
+                hits += SessionHistoryHit(session, hit)
+                if (hits.size >= MAX_HITS) break
+            }
         }
         return hits.take(MAX_HITS)
     }

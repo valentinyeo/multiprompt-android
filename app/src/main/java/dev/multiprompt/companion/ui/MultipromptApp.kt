@@ -1480,7 +1480,10 @@ internal fun SessionsScreen(
     }
     val historyQuery = searchQuery.trim()
     LaunchedEffect(searchVisible, historyQuery) {
-        if (!searchVisible || historyQuery.length < SessionHistorySearch.MIN_QUERY_CHARS) return@LaunchedEffect
+        if (!searchVisible || historyQuery.length < SessionHistorySearch.MIN_QUERY_CHARS) {
+            onClearHistory()
+            return@LaunchedEffect
+        }
         delay(SESSION_HISTORY_QUERY_DEBOUNCE_MS)
         onSearchHistory(historyQuery)
     }

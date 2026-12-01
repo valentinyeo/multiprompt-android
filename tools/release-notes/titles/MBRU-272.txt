@@ -1,0 +1,1 @@
+Fix Multibot full-history search stopping after first chat

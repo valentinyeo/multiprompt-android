@@ -56,16 +56,41 @@ class SessionHistorySearchTest {
     }
 
     @Test
-    fun theFirstChatWithHitsWinsAndTheListStaysBounded() {
-        val targets = listOf(chat("s1"), chat("s2", activity = 50))
-        var asked = 0
+    fun hitsAreCollectedAcrossEveryMatchingChat() {
+        val targets = listOf(chat("s1"), chat("s2", activity = 50), chat("s3", activity = 40))
+        val asked = mutableListOf<String>()
         val hits = runBlocking { SessionHistorySearch.results(targets, "needle") { session ->
-            asked++
-            if (session.name == "s1") listOf(MultibotSearchHit("m$asked", asked.toLong(), "needle $asked")) else listOf(MultibotSearchHit("x", 0, "needle"))
+            asked += session.name
+            listOf(MultibotSearchHit("${session.name}-1", 1, "needle ${session.name}"))
         } }
 
-        assertEquals(1, asked)
-        assertTrue(hits.size <= SessionHistorySearch.MAX_HITS)
+        assertEquals(listOf("s1", "s2", "s3"), asked)
+        assertEquals(listOf("s1", "s2", "s3"), hits.map { it.session.name })
+        assertEquals(3, SessionHistorySearch.matchedKeys(hits).size)
+    }
+
+    @Test
+    fun aChatWithNoHitsDoesNotStopTheSearch() {
+        val targets = listOf(chat("s1"), chat("s2", activity = 50))
+        val hits = runBlocking { SessionHistorySearch.results(targets, "needle") { session ->
+            if (session.name == "s1") emptyList() else listOf(MultibotSearchHit("m2", 2, "needle"))
+        } }
+
+        assertEquals(listOf("s2"), hits.map { it.session.name })
+    }
+
+    @Test
+    fun theHitListStopsAtTheCapAndSearchesNoFurtherChats() {
+        val targets = (1..20).map { chat("s$it", activity = (100 - it).toLong()) }
+        val asked = mutableListOf<String>()
+        val hits = runBlocking { SessionHistorySearch.results(targets, "needle") { session ->
+            asked += session.name
+            (0 until 50).map { MultibotSearchHit("${session.name}-$it", it.toLong(), "needle $it") }
+        } }
+
+        assertEquals(SessionHistorySearch.MAX_HITS, hits.size)
+        assertEquals(listOf("s1"), asked)
+        assertTrue(hits.all { it.session.name == "s1" })
         assertTrue(SessionHistorySearch.targets((1..20).map { chat("s$it", activity = it.toLong()) }, hosts).size <= SessionHistorySearch.MAX_CHATS)
     }
 

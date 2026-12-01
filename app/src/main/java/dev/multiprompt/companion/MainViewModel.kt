@@ -267,6 +267,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val inboxInteraction = MutableStateFlow(0L)
     private var sessionRefreshIntervalMs = SESSION_REFRESH_INTERVAL_MS
     private var sessionRefreshJob: kotlinx.coroutines.Job? = null
+    private var daemonHistorySearchJob: kotlinx.coroutines.Job? = null
+    private var daemonHistorySearchGen = 0
     private var lastSessionResults: Map<String, HostRefresh> = emptyMap()
     private val probedHostIds: MutableSet<String> = java.util.concurrent.CopyOnWriteArraySet<String>()
     internal var daemonReader: suspend (HostProfile) -> List<TmuxSession> = { host ->
@@ -2468,20 +2470,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun searchDaemonHistory(query: String) {
         val trimmed = query.trim()
+        val gen = ++daemonHistorySearchGen
+        daemonHistorySearchJob?.cancel()
+        daemonHistorySearchJob = null
         val targets = SessionHistorySearch.targets(_state.value.inboxSessions, _state.value.hosts)
         _state.update { it.copy(daemonHistory = emptyList()) }
         if (trimmed.length < SessionHistorySearch.MIN_QUERY_CHARS || targets.isEmpty()) return
-        viewModelScope.launch {
+        daemonHistorySearchJob = viewModelScope.launch {
             val hits = withContext(Dispatchers.IO) {
                 SessionHistorySearch.results(targets, trimmed) { session ->
                     runCatching { daemonHistorySearcher(session, trimmed) }.getOrDefault(emptyList())
                 }
             }
+            if (gen != daemonHistorySearchGen) return@launch
             _state.update { it.copy(daemonHistory = hits) }
         }
     }
 
     fun clearDaemonHistory() {
+        daemonHistorySearchGen++
+        daemonHistorySearchJob?.cancel()
+        daemonHistorySearchJob = null
         _state.update { it.copy(daemonHistory = emptyList()) }
     }
 
