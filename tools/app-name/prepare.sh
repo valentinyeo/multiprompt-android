@@ -255,12 +255,17 @@ assert isinstance(artifacts, list)
 assert type(payload.get("total_count")) is int
 assert payload["total_count"] == len(artifacts), "Incomplete artifact listing"
 matches = []
+legacy = []
 for item in artifacts:
     assert isinstance(item, dict)
     name = item.get("name")
-    if isinstance(name, str) and re.fullmatch(r"multiprompt-companion-[0-9A-Za-z][0-9A-Za-z._-]*", name):
+    if isinstance(name, str) and re.fullmatch(r"multiprompt-m3-[0-9A-Za-z][0-9A-Za-z._-]*", name):
         matches.append(item)
-assert len(matches) == 1, "Expected exactly one normal release artifact"
+    elif isinstance(name, str) and re.fullmatch(r"multiprompt-companion-[0-9A-Za-z][0-9A-Za-z._-]*", name):
+        legacy.append(item)
+if not matches:
+    matches = legacy
+assert len(matches) == 1, "Expected exactly one M3 or legacy combined release artifact"
 assert matches[0].get("expired") is False, "Release artifact expired"
 assert type(matches[0].get("id")) is int and matches[0]["id"] > 0
 print(matches[0]["name"])

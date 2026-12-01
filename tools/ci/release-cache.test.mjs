@@ -11,6 +11,7 @@ const jobBody = (source, job) => {
   assert.ok(chunk, `missing job ${job}`);
   return chunk.split(/^  [a-z][\w-]*:\n/m)[0];
 };
+const releaseJobs = ['build-and-publish', 'build-and-publish-m3'];
 const jobs = source => [...source.matchAll(/^  ([\w-]+):$/gm)].map(match => match[1]);
 const cacheJob = source => source.match(/^\s+GRADLE_BUILD_ACTION_CACHE_KEY_JOB:\s*(\S+)\s*$/m)?.[1];
 const gradleCi = readFileSync(new URL('../../.github/actions/gradle-ci/action.yml', import.meta.url), 'utf8');
@@ -34,27 +35,33 @@ test('shared Gradle setup pins 9.5.1, writes a strict home cache, and lets reade
 });
 
 test('a release never saves a Gradle cache that later releases restore', () => {
-  const release = jobBody(read('release.yml'), 'build-and-publish');
-  assert.equal(ciBlocks(release).length, 1, 'release.yml gradle-ci step count changed, recheck the cache rule');
-  assert.match(ciBlocks(release)[0], /^\s+read-only: true\s*$/m);
+  for (const job of releaseJobs) {
+    const release = jobBody(read('release.yml'), job);
+    assert.equal(ciBlocks(release).length, 1, `${job} gradle-ci step count changed, recheck the cache rule`);
+    assert.match(ciBlocks(release)[0], /^\s+read-only: true\s*$/m);
+  }
 });
 
 test('a merge to main starts the release at once instead of waiting for Android tests', () => {
   const release = read('release.yml');
   assert.match(release, /^  push:\n    branches: \[main\]$/m);
   assert.doesNotMatch(release, /workflow_run/);
-  assert.match(jobBody(release, 'build-and-publish'), /if: github\.ref == 'refs\/heads\/main'/);
+  for (const job of releaseJobs) {
+    assert.match(jobBody(release, job), /if: github\.ref == 'refs\/heads\/main'/);
+  }
   assert.doesNotMatch(release, /ref: \$\{\{/);
 });
 
 test('a release restores the cache entry that the Android tests build job writes', () => {
   const workflow = read('test.yml');
-  const target = cacheJob(read('release.yml'));
-  assert.ok(target, 'release.yml must name the job whose Gradle cache it restores: its own job has no cache entry because a release never writes');
-  assert.ok(jobs(workflow).includes(target), `${target} is not an Android tests job`);
-  const step = jobBody(workflow, target);
-  assert.match(step, /uses: \.\/\.github\/actions\/gradle-ci/);
-  assert.doesNotMatch(step, /read-only: true/, `${target} must write the cache a release restores`);
+  for (const job of releaseJobs) {
+    const target = cacheJob(jobBody(read('release.yml'), job));
+    assert.ok(target, `${job} must name the job whose Gradle cache it restores: its own job has no cache entry because a release never writes`);
+    assert.ok(jobs(workflow).includes(target), `${target} is not an Android tests job`);
+    const step = jobBody(workflow, target);
+    assert.match(step, /uses: \.\/\.github\/actions\/gradle-ci/);
+    assert.doesNotMatch(step, /read-only: true/, `${target} must write the cache a release restores`);
+  }
 });
 
 test('Android tests keeps its five jobs in parallel', () => {
@@ -76,7 +83,9 @@ test('test workflows keep saving the Gradle cache', () => {
 });
 
 test('Gradle steps retry a busy repository through one wrapper', () => {
-  assert.match(jobBody(read('release.yml'), 'build-and-publish'), /tools\/ci\/gradle-retry\.sh --no-daemon assembleRelease assembleM3/);
+  for (const [job, task] of [['build-and-publish', 'assembleRelease'], ['build-and-publish-m3', 'assembleM3']]) {
+    assert.match(jobBody(read('release.yml'), job), new RegExp(`tools/ci/gradle-retry\\.sh --no-daemon ${task}\\n`));
+  }
   const workflow = read('test.yml');
   assert.match(jobBody(workflow, 'build'), /run: tools\/ci\/gradle-retry\.sh --no-daemon .* assembleDebug/);
   for (const job of ['test', 'unit-tests', 'm3-unit-tests', 'lint']) {
