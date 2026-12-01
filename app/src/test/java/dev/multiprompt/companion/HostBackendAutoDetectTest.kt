@@ -9,6 +9,8 @@ import dev.multiprompt.companion.model.HostBackend
 import dev.multiprompt.companion.model.HostDraft
 import dev.multiprompt.companion.model.HostProfile
 import dev.multiprompt.companion.model.TmuxSession
+import dev.multiprompt.companion.ssh.PresentedHostKey
+import dev.multiprompt.companion.ssh.SshProblem
 import dev.multiprompt.companion.ssh.SshRepository
 import java.time.Duration
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -112,8 +114,36 @@ class HostBackendAutoDetectTest {
         assertTrue(legacyListings.all { it == host.id })
     }
 
-    @Test fun aHostSavedAsLegacyByTheUserIsNeverProbed() {
-        state.value = state.value.copy(hosts = listOf(host.copy(backendPinned = true)))
+    @Test fun anUntrustedHostKeyDoesNotBlockAutoDetectAfterTrust() {
+        val presented = PresentedHostKey("ssh-ed25519", "SHA256:trustme", changed = false, publicKey = "ssh-ed25519 dHJ1c3Q=")
+        model.daemonReader = { candidate ->
+            daemonProbes += candidate.id
+            if (candidate.hostKeyFingerprint != presented.fingerprint) throw SshProblem.HostKeyRequired(presented)
+            listOf(daemonSession.copy())
+        }
+        compose.runOnIdle { model.refresh() }
+        advance(0)
+        compose.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            model.state.value.pendingHostKeys.containsKey(host.id)
+        }
+        assertEquals(presented, model.state.value.pendingHostKeys[host.id])
+        val probesBeforeTrust = daemonProbes.count { it == host.id }
+        assertTrue(probesBeforeTrust >= 1)
+        assertTrue(legacyListings.isEmpty())
+
+        compose.runOnIdle { model.trustHostKey(host.id) }
+        advance(0)
+        compose.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            model.state.value.hosts.single().backend == HostBackend.MULTIBOT
+        }
+        assertTrue(daemonProbes.count { it == host.id } > probesBeforeTrust)
+        assertEquals(HostBackend.MULTIBOT, savedHost()?.backend)
+        assertEquals(listOf("multibot-chat"), model.state.value.sessions.map { it.name })
+    }
+
+    @Test fun aHostSavedAsLegacyByTheUserIsNeverProbed() {        state.value = state.value.copy(hosts = listOf(host.copy(backendPinned = true)))
         compose.runOnIdle { model.refresh() }
         advance(0)
         compose.waitUntil(5_000) {

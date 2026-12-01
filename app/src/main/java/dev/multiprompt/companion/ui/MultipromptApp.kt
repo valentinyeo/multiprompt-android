@@ -2710,34 +2710,25 @@ private val LocalBotSelection = staticCompositionLocalOf<BotSelection?> { null }
 private val LocalStartSelection = staticCompositionLocalOf<((TmuxSession) -> Unit)?> { null }
 
 @Composable
-private fun SessionLeadingIcon(session: TmuxSession, unread: Boolean) {
+private fun SessionLeadingIcon(session: TmuxSession) {
     val glyph = when {
         session.isMultibot -> Icons.Outlined.SmartToy
         session.liveChat -> Icons.Outlined.Terminal
         else -> Icons.Outlined.FolderOpen
     }
-    val tint = if (unread) Kit.TextSecondary else Kit.TextMuted
-    val day = LocalSunlight.current
+    val tint = Kit.TextMuted
     val favicon = LocalSessionFavicons.current[SessionReadStore.key(session.hostId, session.name)]
         ?: session.multibotRepoFaviconHash?.let { LocalRepoFavicons.current[it] }
-    val glyphSize = if (day) 12.dp else 16.dp
     Box(
         Modifier
             .size(16.dp)
-            .clip(CircleShape)
-            .background(if (day) AlabasterFaviconTile else Color.Transparent, CircleShape)
             .semantics { contentDescription = "Session icon ${session.name}" },
         contentAlignment = Alignment.Center,
     ) {
         if (favicon != null) {
             RepoFaviconImage(favicon, 16.dp)
         } else {
-            Icon(
-                glyph,
-                null,
-                Modifier.size(glyphSize),
-                tint = if (day) Color.White else tint,
-            )
+            Icon(glyph, null, Modifier.size(16.dp), tint = tint)
         }
     }
 }
@@ -2822,13 +2813,14 @@ private fun SessionCard(
         val highlighted = chosen || active
         val rowShape = RoundedCornerShape(14.dp)
         Box(
-            Modifier.fillMaxWidth().padding(horizontal = 6.dp).let { row ->
+            Modifier.fillMaxWidth().let { row ->
                 if (highlighted) {
-                    row.clip(rowShape)
+                    row.padding(horizontal = 6.dp)
+                        .clip(rowShape)
                         .background(if (active) Kit.SurfaceRaised else Kit.Surface, rowShape)
                         .border(Kit.OutlineWidth, Kit.Outline, rowShape)
                 } else {
-                    row
+                    row.background(Kit.Page).padding(horizontal = 6.dp)
                 }
             },
         ) {
@@ -2847,7 +2839,7 @@ private fun SessionCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Box(Modifier.height(20.dp), contentAlignment = Alignment.Center) {
-                    SessionLeadingIcon(session, unread)
+                    SessionLeadingIcon(session)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(
@@ -3211,7 +3203,7 @@ internal fun ReaderTopBar(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        SessionLeadingIcon(session, unread = false)
+                        SessionLeadingIcon(session)
                         Text(
                             session.displayName,
                             modifier = Modifier.weight(1f, fill = false),

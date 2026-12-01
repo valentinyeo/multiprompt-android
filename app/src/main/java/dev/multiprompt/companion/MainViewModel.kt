@@ -320,6 +320,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         multibotConnections.remove(host.id)?.second?.close()
                         legacyLister(host)
                     }
+                    is HostBackendDetector.ProbeResult.Deferred -> {
+                        probedHostIds -= host.id
+                        multibotConnections.remove(host.id)?.second?.close()
+                        throw probe.cause
+                    }
                 }
             }
             else -> legacyLister(host)
@@ -828,6 +833,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         if (existing != profile) {
             multibotConnections.remove(id)?.second?.close()
+            if (connectionIdentityChanged || importedKey != null) {
+                probedHostIds -= id
+            }
             closeWarmReaders()
             if (existing?.backend != profile.backend) {
                 sessionCache.removeHost(id)
@@ -947,6 +955,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun trustHostKey(hostId: String) {
         val presented = _state.value.pendingHostKeys[hostId] ?: return
         val host = _state.value.hosts.firstOrNull { it.id == hostId } ?: return
+        probedHostIds -= hostId
         hosts.upsert(
             host.copy(
                 hostKeyType = presented.type,
