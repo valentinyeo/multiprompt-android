@@ -10,6 +10,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.multiprompt.companion.model.HostBackend
 import dev.multiprompt.companion.reader.MultibotConnection
+import dev.multiprompt.companion.reader.MultibotDirectory
 import dev.multiprompt.companion.reader.MultibotProtocol
 import dev.multiprompt.companion.model.HostDraft
 import dev.multiprompt.companion.model.PlanUsage
@@ -390,6 +391,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val networkReturn = NetworkReturnWatcher(app.getSystemService(ConnectivityManager::class.java)) {
         viewModelScope.launch {
             ssh.dropServerLinks()
+            multibotConnections.values.forEach { (_, connection) -> connection.disconnect() }
             nudgeWarmReaders()
             if (inboxVisible.value) refresh()
         }
@@ -409,16 +411,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                     val directory = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                                         connection.directory.collect { event ->
                                             val previous = _state.value.sessions.filter { it.hostId == host.id }
-                                            val sessions = when (event) {
-                                                is MultibotProtocol.Event.Sessions -> event.sessions.map { it.toTmuxSession(host.id) }
-                                                is MultibotProtocol.Event.SessionUpdated -> previous.filterNot { it.name == event.session.id } + event.session.toTmuxSession(host.id)
-                                                is MultibotProtocol.Event.HarnessSwitched -> previous.filterNot { it.name == event.previous.id } + event.session.toTmuxSession(host.id)
-                                                is MultibotProtocol.Event.SessionArchived -> previous.map { if (it.name == event.sessionId) it.copy(multibotArchived = event.archived) else it }
-                                                else -> previous
-                                            }
+                                            val sessions = MultibotDirectory.sessions(previous, event, host.id)
                                             val result = HostRefresh(host.id, sessions)
-                                            lastSessionResults = lastSessionResults + (host.id to result)
-                                            _state.update { current -> applyRefresh(current, current.hosts, emptyMap(), lastSessionResults, final = true) }
+                                            if (_state.value.hosts.none { it.id == host.id }) return@collect
+                                            val latest = lastSessionResults + (host.id to result)
+                                            lastSessionResults = latest
+                                            _state.update { current -> applyRefresh(current, current.hosts, emptyMap(), latest, final = true) }
                                             sessionCache.save(host.id, sessions)
                                         }
                                     }
@@ -771,6 +769,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 section = AppSection.SESSIONS,
             )
         }
+        sessionRefreshJob?.cancel()
+        sessionRefreshJob = null
         refresh()
     }
 
@@ -804,6 +804,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteHost(host: HostProfile) {
+        sessionRefreshJob?.cancel()
+        sessionRefreshJob = null
         multibotConnections.remove(host.id)?.second?.close()
         hosts.delete(host.id)
         val remainingHosts = hosts.load()
@@ -1031,7 +1033,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val results = mutableMapOf<String, HostRefresh>()
                 if (!silent) {
-                    _state.update { applyRefresh(it, snapshot, cachedByHost, results, final = false) }
+                    _state.update { applyRefresh(it, snapshot, cachedByHost, emptyMap(), final = false) }
                     openPendingNotificationSession()
                 }
                 snapshot.map { host ->
@@ -1058,14 +1060,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 results.values.filter { it.error == null && it != lastSessionResults[it.hostId] }.forEach { result ->
                     sessionCache.save(result.hostId, result.sessions)
                 }
+                val settled = results.filterKeys { hostId -> _state.value.hosts.any { it.id == hostId } }
                 if (!silent || changed || _state.value.archivedSessionKeys.isNotEmpty()) {
-                    _state.update { applyRefresh(it, snapshot, cachedByHost, results, final = true) }
+                    _state.update { applyRefresh(it, snapshot, cachedByHost, settled, final = true) }
                 }
-                lastSessionResults = results.toMap()
-                sessionRefreshIntervalMs = if (!silent || changed || interaction != inboxInteraction.value) {
-                    SESSION_REFRESH_INTERVAL_MS
+                lastSessionResults = settled.toMap()
+                if (!silent) {
+                    sessionRefreshIntervalMs = SESSION_REFRESH_INTERVAL_MS
                 } else {
-                    (sessionRefreshIntervalMs * 2).coerceAtMost(MAX_SESSION_REFRESH_INTERVAL_MS)
+                    sessionRefreshIntervalMs = if (changed || interaction != inboxInteraction.value) {
+                        SESSION_REFRESH_INTERVAL_MS
+                    } else {
+                        (sessionRefreshIntervalMs * 2).coerceAtMost(MAX_SESSION_REFRESH_INTERVAL_MS)
+                    }
                 }
                 markInboxReady()
                 openPendingNotificationSession()
@@ -1073,7 +1080,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 syncReplyNotifications()
                 warmRecentHistories()
             } finally {
-                if (!silent) _state.update { it.copy(refreshing = false) }
+                if (!silent && sessionRefreshJob?.isActive != true) _state.update { it.copy(refreshing = false) }
                 sessionRefreshJob = null
             }
             if (trustRefreshQueued) {
@@ -1216,6 +1223,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         final: Boolean,
     ): AppUiState {
         val results = snapshot.mapNotNull { answered[it.id] }
+            .filter { result -> current.hosts.any { it.id == result.hostId } }
         val merged = RefreshMerge.merge(
             hostIds = snapshot.map { it.id },
             currentSessions = current.sessions,

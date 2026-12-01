@@ -19,6 +19,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
@@ -116,7 +117,7 @@ class MultibotConnection internal constructor(
         if (waiter != null && waiter.accepts(event)) {
             waiter.result.complete(event)
             if (event is MultibotProtocol.Event.SessionSpawned || event is MultibotProtocol.Event.SessionUpdated ||
-                event is MultibotProtocol.Event.SessionArchived) _directory.emit(event)
+                event is MultibotProtocol.Event.SessionArchived || event is MultibotProtocol.Event.HarnessSwitched) _directory.emit(event)
             return
         }
         when (event) {
@@ -147,6 +148,9 @@ class MultibotConnection internal constructor(
             withTimeout(timeoutMs) { result.await() }
         } catch (rejected: MultibotProtocol.DaemonError) {
             throw rejected
+        } catch (cancelled: CancellationException) {
+            if (cancelled is TimeoutCancellationException) disconnect()
+            throw cancelled
         } catch (failure: Exception) {
             disconnect()
             throw failure

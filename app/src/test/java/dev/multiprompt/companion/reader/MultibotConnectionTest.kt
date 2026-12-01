@@ -1,6 +1,7 @@
 package dev.multiprompt.companion.reader
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
@@ -335,5 +336,73 @@ class MultibotConnectionTest {
             assertFalse(failure is MultibotProtocol.DaemonError)
             assertEquals(listOf("hello", "send_prompt"), transport.sent)
         } finally { connection.close() }
+    }
+
+    @Test fun cancellingOneRequestKeepsTheSharedDaemonLink(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        try {
+            val events = Channel<MultibotProtocol.Event>(8)
+            val collector = launch(start = CoroutineStart.UNDISPATCHED) {
+                connection.directory.collect { events.trySend(it).getOrThrow() }
+            }
+            val abandoned = launch { connection.listSessions() }
+            transport.next("list_sessions")
+            abandoned.cancel()
+            abandoned.join()
+            assertFalse(transport.closed)
+            assertTrue(transport.writesAfterFailure == 0)
+            val again = async { connection.spawnSession("claude", "/repo", title = "Still alive") }
+            assertEquals("spawn_session", transport.next("spawn_session").getString("op"))
+            assertEquals(listOf("hello", "list_sessions", "spawn_session"), transport.sent)
+            transport.emit("""{"event":"session_spawned","session":{"id":"fresh","agent":"claude","title":"Still alive","cwd":"/repo","source_path":"/p.jsonl","updated_at_ms":1000,"working":false}}""")
+            assertEquals("fresh", again.await().session.id)
+            val spawned = withTimeout(5_000) { events.receive() } as MultibotProtocol.Event.SessionSpawned
+            assertEquals("fresh", spawned.session.id)
+            collector.cancel()
+        } finally { connection.close() }
+    }
+
+    @Test fun aTimedOutRequestStillDropsTheDeadLink(): Unit = runBlocking {
+        val first = Transport()
+        val second = Transport()
+        var opened = 0
+        val connection = MultibotConnection("h", { if (opened++ == 0) first else second }, 1_000)
+        try {
+            val silent = async { runCatching { connection.listSessions() } }
+            first.next("list_sessions")
+            val failure = withTimeout(10_000) { silent.await().exceptionOrNull() }
+            assertTrue(failure is kotlinx.coroutines.TimeoutCancellationException)
+            assertTrue(first.closed)
+            val again = async { connection.listSessions() }
+            second.next("list_sessions")
+            second.emit("""{"event":"sessions","sessions":[]}""")
+            assertTrue(again.await().isEmpty())
+            assertEquals(2, opened)
+        } finally { connection.close() }
+    }
+
+    @Test fun harnessSwitchedReachesTheDirectoryWhileItsWaiterCompletes(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        val events = Channel<MultibotProtocol.Event>(8)
+        val collector = launch(start = CoroutineStart.UNDISPATCHED) {
+            connection.directory.collect { events.trySend(it).getOrThrow() }
+        }
+        try {
+            val previous = MultibotSessionSummary("s1", "antigravity", "Demo", "/repo", "/p", 1000, false)
+            val switched = async {
+                connection.switchHarness(previous, MultibotHarnessChoice("codex", null, "Codex"), MultibotHandoverContext(emptyList()))
+            }
+            transport.next("switch_harness")
+            transport.emit("""{"event":"harness_switched","previous":{"id":"s1","agent":"antigravity","title":"Demo","cwd":"/repo","source_path":"/p","updated_at_ms":1000,"working":false},"session":{"id":"s2","agent":"codex","title":"Demo","cwd":"/repo","source_path":"/next","updated_at_ms":2000,"working":false}}""")
+            assertEquals("s2", switched.await().session.id)
+            val event = withTimeout(5_000) { events.receive() } as MultibotProtocol.Event.HarnessSwitched
+            assertEquals("s1", event.previous.id)
+            assertEquals("s2", event.session.id)
+        } finally {
+            collector.cancel()
+            connection.close()
+        }
     }
 }
