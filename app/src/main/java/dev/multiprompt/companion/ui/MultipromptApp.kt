@@ -2183,6 +2183,11 @@ internal fun SessionsScreen(
             sessionListState.scrollToItem(0)
         }
     }
+    val newestRowKey = sessionGroups.firstNotNullOfOrNull { it.items.firstOrNull() }?.let { "${it.hostId}:${it.name}" }
+    SideEffect {
+        val atNewest = sessionListState.firstVisibleItemIndex == 0 && sessionListState.firstVisibleItemScrollOffset == 0
+        if (listEnd.keepsNewestAtEnd(newestRowKey, atNewest)) sessionListState.requestScrollToItem(0)
+    }
     val listHostErrors = remember(state.hostErrors) { state.hostErrors }
     val listCachedHostIds = remember(state.cachedHostIds) { state.cachedHostIds }
     val listAccountLayout = remember(state.accountLayout) { state.accountLayout }
