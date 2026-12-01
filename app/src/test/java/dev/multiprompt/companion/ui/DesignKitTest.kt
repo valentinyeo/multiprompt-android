@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.luminance
@@ -38,6 +39,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performScrollTo
 import java.io.File
 import java.time.Duration
@@ -204,6 +207,11 @@ class DesignKitTest {
         }
         compose.onNodeWithText("Favorites").performClick()
         compose.runOnIdle { assertEquals(1, clicks) }
+        compose.onNodeWithTag("split-selected").performTouchInput {
+            click(Offset(center.x, 1f))
+            click(Offset(center.x, height.toFloat() - 1f))
+        }
+        compose.runOnIdle { assertEquals("Padding above and below the pill stays clickable", 3, clicks) }
     }
 
     @Test

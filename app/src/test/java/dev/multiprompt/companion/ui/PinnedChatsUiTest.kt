@@ -131,7 +131,7 @@ class PinnedChatsUiTest {
 
     @Test
     fun pinningInNewestAtBottomOrderPutsThePinnedRowAtTheVisualTop() {
-        val many = listOf(first, second) + (1..20).map { index ->
+        val many = listOf(first, second) + (1..40).map { index ->
             TmuxSession(host.id, "row-$index", 1, 0, 100L - index)
         }
         state.value = state.value.copy(
@@ -151,9 +151,9 @@ class PinnedChatsUiTest {
         compose.waitForIdle()
 
         compose.onNodeWithText("beta").assertIsDisplayed()
-        compose.onNodeWithText("row-20").assertIsDisplayed()
-        assertTrue(topY("beta") < topY("row-20"))
-        assertTrue(topY("row-20") < topY("row-19"))
+        compose.onNodeWithText("row-40").assertIsDisplayed()
+        assertTrue(topY("beta") < topY("row-40"))
+        assertTrue(topY("row-40") < topY("row-39"))
         compose.onNodeWithText("alpha").assertDoesNotExist()
 
         compose.onNodeWithText("beta").performTouchInput { longClick() }
@@ -166,7 +166,7 @@ class PinnedChatsUiTest {
 
         compose.onNodeWithText("alpha").assertIsDisplayed()
         assertTrue(topY("beta") < topY("alpha"))
-        compose.onNodeWithText("row-20").assertDoesNotExist()
+        compose.onNodeWithText("row-40").assertDoesNotExist()
     }
 
     @Test

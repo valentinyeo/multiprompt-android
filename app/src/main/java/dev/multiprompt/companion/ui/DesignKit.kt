@@ -365,7 +365,7 @@ internal fun KitSplitPill(
 ) {
     val colors = kit()
     Box(
-        modifier.minimumInteractiveComponentSize().clickable(role = Role.Button, onClick = onClick),
+        modifier.clickable(role = Role.Button, onClick = onClick).minimumInteractiveComponentSize(),
         contentAlignment = Alignment.Center,
     ) {
         Box(

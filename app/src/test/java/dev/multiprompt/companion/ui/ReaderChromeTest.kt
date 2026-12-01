@@ -166,12 +166,12 @@ class ReaderChromeTest {
         compose.onNodeWithContentDescription("Start dictation").assertDoesNotExist()
         compose.onNodeWithTag("dictation-pill").assertIsDisplayed()
         compose.onNodeWithTag("dictation-stop").assertIsDisplayed()
-        compose.onNodeWithTag("dictation-timer").assertIsDisplayed()
+        compose.onNodeWithTag("dictation-timer", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText(f.session.displayName, useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Messaging", substring = true).assertDoesNotExist()
         val stop = compose.onNodeWithTag("dictation-stop").getUnclippedBoundsInRoot()
-        val meter = compose.onNodeWithTag("dictation-meter").getUnclippedBoundsInRoot()
-        val timer = compose.onNodeWithTag("dictation-timer").getUnclippedBoundsInRoot()
+        val meter = compose.onNodeWithTag("dictation-meter", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val timer = compose.onNodeWithTag("dictation-timer", useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertTrue("the whole pill is one stop button: $stop $meter $timer",
             meter.left >= stop.left && timer.right <= stop.right && meter.right <= timer.left)
         assertTrue("stop, meter, timer share one row: $stop $meter $timer",
