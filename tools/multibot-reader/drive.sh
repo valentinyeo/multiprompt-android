@@ -81,6 +81,15 @@ tap_desc Back
 wait_for_text Inbox
 tap_text 'Android claude'
 wait_for_text NEWEST_ANDROID_215_claude
+wait_for_absence 'Edited'
+wait_for_absence 'tool call' lacks
+shot multibot-tools-hidden
+python3 "$scripts/mpa" proof --name multibot-tools-hidden --require-text NEWEST_ANDROID_215_claude --forbid-text Edited --forbid-text 'tool call'
+tap_desc 'Session actions'
+tap_text Display
+tap_text 'Show tool calls'
+wait_for_absence 'Show tool calls'
+tap_node text-containing 'tool call'
 tap_node text 'Edited'
 wait_for_text TOOL_OUTPUT_218
 wait_for_text '+added'
@@ -90,6 +99,10 @@ wait_for_text 'Verify Wave 4 todos'
 shot multibot-tools
 python3 "$scripts/mpa" proof --name multibot-tools --require-text 'Edited' --require-text 'config.json' --require-text TOOL_OUTPUT_218 --require-text='+added' --require-text='-removed' --require-text 'Verify Wave 4 todos'
 tap_node text 'Edited'
+tap_desc 'Session actions'
+tap_text Display
+tap_text 'Hide tool calls'
+wait_for_absence 'Edited'
 sudo rm -f /home/verifyssh/.multibot/claude-release
 fill 'Message Android claude' FIRST_ANDROID_216
 tap_desc 'Send prompt'

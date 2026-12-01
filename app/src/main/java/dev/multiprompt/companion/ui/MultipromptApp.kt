@@ -3492,6 +3492,7 @@ internal fun ReaderScreen(
         if (searchOpen) runCatching { searchFocus.requestFocus() }
     }
     var menuPage by remember(connection) { mutableStateOf(ReaderMenuPage.MAIN) }
+    var showToolCalls by remember(session.hostId, session.name) { mutableStateOf(false) }
     val multibotHarnesses by connection.harnesses.collectAsState()
     var multibotOptionsOpen by remember(connection) { mutableStateOf(false) }
     var apiKeyDialogVisible by remember(connection) { mutableStateOf(false) }
@@ -4617,6 +4618,15 @@ internal fun ReaderScreen(
                                 }
                             }
                             ReaderMenuPage.DISPLAY -> {
+                                if (session.isMultibot) {
+                                    KitMenuRow(
+                                        label = if (showToolCalls) "Hide tool calls" else "Show tool calls",
+                                        onClick = {
+                                            menuExpanded = false
+                                            showToolCalls = !showToolCalls
+                                        },
+                                    )
+                                }
                                 KitMenuRow(
                                     label = if (technicalMode) "Hide terminal details" else "Show terminal details",
                                     onClick = {
@@ -5337,6 +5347,7 @@ internal fun ReaderScreen(
                 onFindCount = { historyFindCount = it },
                 mentionChats = mentionChats,
                 onSessionLink = onOpenMentionedSession,
+                showToolCalls = showToolCalls,
                 bottomPadding = padding.calculateBottomPadding(),
                 modifier = Modifier.padding(horizontal = ReaderScreenPadding)
                     .transformable(state = transcriptTransform, canPan = { false })

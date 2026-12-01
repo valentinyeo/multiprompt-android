@@ -1,0 +1,1 @@
+Hide tool calls by default and cluster them like Multi Bot Desktop

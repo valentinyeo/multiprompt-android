@@ -41,6 +41,7 @@ import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.SubcomposeAsyncImageContent
+import dev.multiprompt.companion.reader.ChatHistoryMessage
 import dev.multiprompt.companion.reader.MultibotDiffBlock
 import dev.multiprompt.companion.reader.MultibotMessage
 import dev.multiprompt.companion.reader.MultibotMessageBlock
@@ -66,23 +67,146 @@ internal object MultibotRowContent {
             message.blocks.all { it is MultibotMessageBlock.ToolUse || it is MultibotMessageBlock.Text }
 }
 
+internal object MultibotToolVisibility {
+    fun isToolOnly(message: ChatHistoryMessage): Boolean {
+        val multibot = message.multibot ?: return false
+        return message.text.isBlank() && message.delivery == null && multibot.blocks.isNotEmpty() &&
+            multibot.blocks.all { it is MultibotMessageBlock.ToolUse || (it is MultibotMessageBlock.Text && it.text.isBlank()) } &&
+            multibot.todos.isEmpty()
+    }
+
+    fun project(messages: List<ChatHistoryMessage>, showToolCalls: Boolean): List<ChatHistoryMessage> {
+        if (messages.none { isToolOnly(it) }) return messages
+        if (!showToolCalls) return messages.filterNot { isToolOnly(it) }
+        val projected = ArrayList<ChatHistoryMessage>(messages.size)
+        val run = ArrayList<ChatHistoryMessage>()
+        fun flush() {
+            if (run.size == 1) projected += run.single() else if (run.size > 1) projected += merge(run)
+            run.clear()
+        }
+        messages.forEach { message ->
+            if (message.role == "assistant" && isToolOnly(message)) {
+                run += message
+            } else {
+                flush()
+                projected += message
+            }
+        }
+        flush()
+        return projected
+    }
+
+    fun visibleKey(messages: List<ChatHistoryMessage>, projected: List<ChatHistoryMessage>, key: String?): String? {
+        if (key == null || messages === projected) return key
+        val visible = projected.mapTo(HashSet()) { it.key }
+        if (key in visible) return key
+        val start = messages.indexOfFirst { it.key == key }
+        if (start < 0) return key
+        return messages.subList(start, messages.size).firstOrNull { it.key in visible }?.key
+    }
+
+    private fun merge(run: List<ChatHistoryMessage>): ChatHistoryMessage {
+        val first = run.first()
+        val tools = run.flatMap { message -> message.multibot?.blocks.orEmpty().filterIsInstance<MultibotMessageBlock.ToolUse>() }
+        return first.copy(end = run.last().end, multibot = first.multibot?.copy(blocks = tools))
+    }
+}
+
+private val LiveIdleToolNames = setOf("system", "checkpoint")
+private val LiveRunningStatuses = setOf("running", "pending", "in_progress", "started")
+private const val LiveActivityMaxLength = 48
+
+internal fun liveTurnTools(messages: List<ChatHistoryMessage>): List<MultibotMessageBlock.ToolUse> {
+    val start = messages.indexOfLast { it.role == "user" && !it.pending } + 1
+    return messages.subList(start, messages.size).flatMap { message ->
+        message.multibot?.blocks.orEmpty().filterIsInstance<MultibotMessageBlock.ToolUse>()
+    }
+}
+
+internal fun liveActivityLabel(tools: List<MultibotMessageBlock.ToolUse>): String {
+    val real = tools.filter { it.name.lowercase() !in LiveIdleToolNames }
+    val tool = real.lastOrNull { it.status.lowercase() in LiveRunningStatuses } ?: real.lastOrNull() ?: return "Working"
+    val target = toolRow(tool).target
+    val name = tool.name.lowercase()
+    val label = when {
+        name.contains("think") -> "Thinking"
+        else -> when (toolVerb(tool.name)) {
+            "Read" -> if (target.isEmpty()) "Reading file" else "Reading $target"
+            "Edited" -> if (target.isEmpty()) "Editing file" else "Editing $target"
+            "Ran" -> "Running command"
+            "Searched" -> if (name.contains("web")) "Searching the web" else "Searching codebase"
+            "Updated tasks" -> "Updating tasks"
+            else -> "Using ${tool.name}"
+        }
+    }
+    return if (label.length > LiveActivityMaxLength) label.take(LiveActivityMaxLength - 1).trimEnd() + "…" else label
+}
+
 @Composable
 internal fun MultibotMessageBlocks(
     message: MultibotMessage,
     remoteImageLoader: (suspend (String) -> File?)? = null,
     sunlight: Boolean = false,
     onSelectPromptOption: PromptOptionSender? = null,
+    showToolCalls: Boolean = true,
+    clusterTools: Boolean = false,
 ) {
+    var clusterExpanded by remember(message.id, showToolCalls) { mutableStateOf(false) }
+    val firstTool = message.blocks.indexOfFirst { it is MultibotMessageBlock.ToolUse }
+    val toolCount = message.blocks.count { it is MultibotMessageBlock.ToolUse }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        message.blocks.forEach { block ->
+        message.blocks.forEachIndexed { index, block ->
             when (block) {
-                is MultibotMessageBlock.ToolUse -> MultibotToolCard(block, sunlight)
+                is MultibotMessageBlock.ToolUse -> when {
+                    !showToolCalls -> Unit
+                    !clusterTools -> MultibotToolCard(block, sunlight)
+                    else -> {
+                        if (index == firstTool) {
+                            MultibotToolClusterChip(message.id, toolCount, clusterExpanded, sunlight) { clusterExpanded = !clusterExpanded }
+                        }
+                        if (clusterExpanded) MultibotToolCard(block, sunlight)
+                    }
+                }
                 is MultibotMessageBlock.Image -> MultibotImage(block, remoteImageLoader)
                 is MultibotMessageBlock.QuestionPrompt -> MultibotPromptCard(block, onSelectPromptOption)
                 else -> Unit
             }
         }
         MultibotTodos(message.todos)
+    }
+}
+
+@Composable
+private fun MultibotToolClusterChip(id: String, count: Int, expanded: Boolean, sunlight: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.insetRow(sunlight)
+            .testTag("tool-cluster-$id")
+            .clickable(onClickLabel = if (expanded) "Collapse tool calls" else "Expand tool calls", onClick = onToggle)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(if (expanded) "⌄" else "›", style = Kit.Hint, color = Kit.TextMuted)
+        Text(if (count == 1) "1 tool call" else "$count tool calls", style = Kit.Hint, color = Kit.TextMuted)
+    }
+}
+
+@Composable
+internal fun MultibotLiveActivity(tools: List<MultibotMessageBlock.ToolUse>, sunlight: Boolean) {
+    var expanded by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            Modifier.insetRow(sunlight)
+                .testTag("chat-live-activity")
+                .clickable(onClickLabel = if (expanded) "Collapse tool calls" else "Expand tool calls") { expanded = !expanded }
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(if (expanded) "⌄" else "›", style = Kit.Hint, color = Kit.TextMuted)
+            Text(liveActivityLabel(tools), style = Kit.Hint, color = Kit.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (expanded) tools.forEach { MultibotToolCard(it, sunlight) }
     }
 }
 

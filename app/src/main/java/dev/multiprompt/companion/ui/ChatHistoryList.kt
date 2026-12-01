@@ -57,6 +57,7 @@ import dev.multiprompt.companion.ssh.TmuxText
 import dev.multiprompt.companion.reader.PendingQuestion
 import dev.multiprompt.companion.reader.PiLoginPrompt
 import dev.multiprompt.companion.reader.MultibotMessage
+import dev.multiprompt.companion.reader.MultibotMessageBlock
 import dev.multiprompt.companion.reader.MultibotTodoItem
 import dev.multiprompt.companion.reader.ChatHistoryMessage
 import dev.multiprompt.companion.reader.ReaderState
@@ -109,6 +110,7 @@ internal fun ChatHistoryView(
     onSessionLink: ((String) -> Unit)? = null,
     remoteImageLoader: (suspend (String) -> java.io.File?)? = null,
     onSelectPromptOption: PromptOptionSender? = null,
+    showToolCalls: Boolean = false,
 ) {
     if (TypingProbe.enabled) SideEffect { TypingProbe.composed("ChatHistoryView") }
     val historySource by connection.chatHistorySource.collectAsState()
@@ -242,6 +244,7 @@ internal fun ChatHistoryView(
             mentionChats = mentionChats,
             onSessionLink = onSessionLink,
             onSelectPromptOption = onSelectPromptOption,
+            showToolCalls = showToolCalls,
         )
 
     }
@@ -288,29 +291,34 @@ internal fun ChatHistoryList(
     onSessionLink: ((String) -> Unit)? = null,
     remoteImageLoader: (suspend (String) -> java.io.File?)? = null,
     onSelectPromptOption: PromptOptionSender? = null,
+    showToolCalls: Boolean = false,
 ) {
     if (TypingProbe.enabled) SideEffect { TypingProbe.composed("ChatHistoryList") }
     val presentation = remember(messages, agent, collapsePendingReactions) {
         if (agent == AgentKind.CLAUDE) ChatReactions.present(messages, collapsePendingReactions)
         else ChatReactions.Presentation(messages, emptyMap())
     }
+    val visible = remember(presentation.messages, showToolCalls) { MultibotToolVisibility.project(presentation.messages, showToolCalls) }
+    val liveTools = remember(presentation.messages, showToolCalls) {
+        if (showToolCalls) emptyList<MultibotMessageBlock.ToolUse>() else liveTurnTools(presentation.messages)
+    }
     val livePrompt = remember(messages) { LatestPrompt.liveMultibotMessage(messages) }
     val pillSkills = remember(skills, agent) {
         if (agent == AgentKind.CLAUDE) NativeSkills.catalogue(skills) else skills
     }
-    val findHits = remember(presentation.messages, findQuery) {
-        if (findQuery.isBlank()) emptyList() else ChatFind.find(presentation.messages.map { ChatFind.display(it.role, it.text) }, findQuery)
+    val findHits = remember(visible, findQuery) {
+        if (findQuery.isBlank()) emptyList() else ChatFind.find(visible.map { ChatFind.display(it.role, it.text) }, findQuery)
     }
     val activeFind = findHits.getOrNull(if (findHits.isEmpty()) -1 else findIndex.coerceIn(0, findHits.lastIndex))
     val hitsByMessage = remember(findHits) { findHits.groupBy { it.message } }
     SideEffect { onFindCount(findHits.size) }
     val showDots = working || awaitingReply(presentation.messages, questions.size)
     val leading = ChatOpenAnchor.leading(questions.size, showDots)
-    val piLogin = remember(presentation.messages) {
-        PiLoginPrompt.current(presentation.messages)
+    val piLogin = remember(visible) {
+        PiLoginPrompt.current(visible)
     }
-    val firstUnreadKey = remember(presentation.messages, unreadMessageKey, unreadSinceEpochSeconds) {
-        ChatOpenAnchor.unreadKey(presentation.messages, unreadMessageKey, unreadSinceEpochSeconds)
+    val firstUnreadKey = remember(presentation.messages, visible, unreadMessageKey, unreadSinceEpochSeconds) {
+        MultibotToolVisibility.visibleKey(presentation.messages, visible, ChatOpenAnchor.unreadKey(presentation.messages, unreadMessageKey, unreadSinceEpochSeconds))
     }
     var openHold by remember(listState) { mutableStateOf(unreadMessageKey != null || unreadSinceEpochSeconds != null) }
     val nearTop by rememberUpdatedState(onNearTop)
@@ -331,9 +339,8 @@ internal fun ChatHistoryList(
     }
     LaunchedEffect(focusKey) { if (focusKey != null) highlightedKey = focusKey }
     val context = LocalContext.current
-    LaunchedEffect(pendingJump, presentation.messages, hasOlder, loaded, questions, showDots) {
+    LaunchedEffect(pendingJump, visible, hasOlder, loaded, questions, showDots) {
         val request = pendingJump ?: return@LaunchedEffect
-        val visible = presentation.messages
         val keys = visible.map { it.key }
         val texts = visible.map { it.text }
         val before = visible.indexOfFirst { it.key == request.message.key }.takeIf { it >= 0 }
@@ -355,7 +362,7 @@ internal fun ChatHistoryList(
         }
     }
     val atBottom = !listState.canScrollBackward && pendingJump == null
-    val anchorPosition = ChatOpenAnchor.listIndex(presentation.messages, firstUnreadKey, leading)
+    val anchorPosition = ChatOpenAnchor.listIndex(visible, firstUnreadKey, leading)
     val holdingForUnread = openHold && anchorPosition != null
     val newest = messages.lastOrNull()
     LaunchedEffect(newest?.key, newest?.text, newest?.pending, questions) {
@@ -365,7 +372,7 @@ internal fun ChatHistoryList(
         val hit = activeFind ?: return@LaunchedEffect
         if (findQuery.isBlank()) return@LaunchedEffect
         openHold = false
-        val listIndex = leading + (presentation.messages.lastIndex - hit.message)
+        val listIndex = leading + (visible.lastIndex - hit.message)
         if (listIndex >= 0) listState.scrollToItem(listIndex)
     }
     LaunchedEffect(followRequest) {
@@ -392,10 +399,10 @@ internal fun ChatHistoryList(
     var newBelow by remember { mutableStateOf(0) }
     var previousMessages by remember { mutableStateOf<List<ChatHistoryMessage>?>(null) }
     val scrolledUp = listState.canScrollBackward
-    LaunchedEffect(messages) {
+    LaunchedEffect(visible) {
         val before = previousMessages
-        previousMessages = messages
-        if (scrolledUp && before != null) newBelow += newRepliesBetween(before, messages)
+        previousMessages = visible
+        if (scrolledUp && before != null) newBelow += newRepliesBetween(before, visible)
     }
     LaunchedEffect(listState) {
         snapshotFlow { listState.canScrollBackward }.distinctUntilChanged().collect { if (!it) newBelow = 0 }
@@ -418,7 +425,16 @@ internal fun ChatHistoryList(
         verticalArrangement = Arrangement.spacedBy(if (LocalReaderStyle.current) ReaderMessageSpacing else 10.dp),
         contentPadding = if (LocalReaderStyle.current) androidx.compose.foundation.layout.PaddingValues(top = ReaderFloatingInset + WindowInsets.statusBars.asPaddingValues().calculateTopPadding(), bottom = ReaderMessageSpacing + bottomPadding) else androidx.compose.foundation.layout.PaddingValues(bottom = bottomPadding),
     ) {
-        if (showDots) item(key = "working") { WorkingDots() }
+        if (showDots) item(key = "working") {
+            if (liveTools.isEmpty()) {
+                WorkingDots()
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MultibotLiveActivity(liveTools, sunlight)
+                    WorkingDots()
+                }
+            }
+        }
         questions.asReversed().forEach { question ->
             item(key = "question:${question.callId}:${question.index}") {
                 QuestionChoices(question, enabled = onQuestionChoice != null, error = questionError) { choices, other ->
@@ -426,19 +442,20 @@ internal fun ChatHistoryList(
                 }
             }
         }
-        itemsIndexed(presentation.messages.asReversed(), key = { _, message -> message.key }, contentType = { _, message -> message.role }) { index, message ->
+        itemsIndexed(visible.asReversed(), key = { _, message -> message.key }, contentType = { _, message -> message.role }) { index, message ->
             Column {
                 if (message.key == firstUnreadKey) {
                     Text("New", color = MaterialTheme.colorScheme.primary, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
                 }
-                val previous = presentation.messages.getOrNull(presentation.messages.lastIndex - index - 1)
+                val previous = visible.getOrNull(visible.lastIndex - index - 1)
                 if (LocalReaderStyle.current && previous != null && previous.role != message.role) Spacer(Modifier.height(10.dp))
-                val messageIndex = presentation.messages.lastIndex - index
+                val messageIndex = visible.lastIndex - index
                 HistoryBubble(if (message.role == "user") ChatMention.visible(message.text) else message.text, message.role, message.pending, fontScale, sunlight, replyGate, onReply, pillSkills,
                     mentionChats = mentionChats, onSessionLink = onSessionLink,
                     multibotMessage = message.multibot, remoteImageLoader = remoteImageLoader,
                     onSelectPromptOption = onSelectPromptOption.takeIf { message.multibot == livePrompt },
-                    sessionTodos = multibotTodos.takeIf { message.key == presentation.messages.lastOrNull { it.multibot != null }?.key && it != message.multibot?.todos }.orEmpty(),
+                    sessionTodos = multibotTodos.takeIf { message.key == visible.lastOrNull { it.multibot != null }?.key && it != message.multibot?.todos }.orEmpty(),
+                    showToolCalls = showToolCalls,
                     piLogin = piLogin?.takeIf { it.index == messageIndex }?.prompt,
                     messageId = message.requestId, sessionName = sessionName, onMarkUnread = { openHold = false; onMarkUnread(message.key) },
                     key = message.key, highlighted = highlightedKey == message.key,
@@ -467,7 +484,7 @@ internal fun ChatHistoryList(
                 }
             }
         }
-        if (presentation.messages.isEmpty() && !loadFailed) {
+        if (visible.isEmpty() && !loadFailed) {
             item(key = "empty") {
                 Text(if (loaded) "No messages yet" else "Loading conversation…", fontSize = fontSize,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
@@ -506,6 +523,7 @@ private fun HistoryBubble(
     multibotMessage: MultibotMessage? = null,
     sessionTodos: List<MultibotTodoItem> = emptyList(),
     onSelectPromptOption: PromptOptionSender? = null,
+    showToolCalls: Boolean = false,
 ) {
     val fontSize = chatFontSize((14f * fontScale).sp, fontScale)
     val isUser = role == "user"
@@ -593,7 +611,7 @@ private fun HistoryBubble(
                     skills = skills,
                 )
             }
-            multibotMessage?.let { MultibotMessageBlocks(it, remoteImageLoader, sunlight, onSelectPromptOption) }
+            multibotMessage?.let { MultibotMessageBlocks(it, remoteImageLoader, sunlight, onSelectPromptOption, showToolCalls = showToolCalls, clusterTools = true) }
             MultibotTodos(sessionTodos, key)
         }
         if (piLogin != null) PiLoginPromptCard(piLogin)
