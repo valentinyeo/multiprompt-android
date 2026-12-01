@@ -37,14 +37,22 @@ class FileUploadTest {
         assertTrue(command.contains("/uploads/_____whoami____"))
         assertTrue(command.contains("/a_b__.zip"))
         assertFalse(command.contains("whoami)"))
-        assertTrue(command.contains("ln -T -- \$t/data \$f"))
+        assertTrue(command.contains("ln -T -- \$t/data \$f 2>/dev/null || { [ ! -e \$f ] && [ ! -L \$f ] && ln -- \$t/data \$f 2>/dev/null; }"))
         assertTrue(command.contains("mktemp -d \$d/.staging."))
-        assertTrue(command.contains("[ \$(wc -c < \$t/data) -eq 12345 ]"))
+        assertTrue(command.contains("[ \$(wc -c < \$t/data | tr -d ' ') -eq 12345 ]"))
         assertTrue(command.contains("HUP INT TERM"))
         assertTrue(command.contains("-mmin +1440"))
         assertTrue(command.contains("printf %s\\\\n \$f"))
         assertFalse(command.contains('@'))
         assertFalse(command.contains("<dir>") || command.contains("<size>") || command.contains("<file>"))
+    }
+
+    @Test
+    fun theLinkStepNeverNeedsGnuOnlyFlagsAndIgnoresPaddedByteCounts() {
+        val command = FileUpload.command("chat", "a.png", 12)
+        assertTrue(command.contains("|| { [ ! -e \$f ] && [ ! -L \$f ] && ln -- \$t/data \$f 2>/dev/null; }"))
+        assertTrue(command.contains("tr -d ' ')"))
+        assertFalse(command.contains("\""))
     }
 
     @Test

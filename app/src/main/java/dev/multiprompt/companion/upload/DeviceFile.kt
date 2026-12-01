@@ -3,6 +3,7 @@ package dev.multiprompt.companion.upload
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import java.io.IOException
 import java.io.InputStream
 
@@ -27,7 +28,30 @@ class DeviceFile(
                 resolver.openInputStream(uri) ?: throw IOException("Could not read the selected file")
             }
             if (size < 0) size = open().use(::countBytes)
-            return DeviceFile(name.ifBlank { uri.lastPathSegment.orEmpty() }, size, open)
+            val mime = runCatching { resolver.getType(uri) }.getOrNull()
+            return DeviceFile(displayName(name, uri.lastPathSegment.orEmpty(), mime), size, open)
+        }
+
+        internal fun displayName(reported: String, lastPathSegment: String, mime: String?): String {
+            val name = reported.ifBlank { lastPathSegment }
+            val extension = extensionFor(mime)
+            if (name.isBlank()) return extension?.let { "file.$it" } ?: "file"
+            if (hasExtension(name) || extension == null) return name
+            return "$name.$extension"
+        }
+
+        internal fun extensionFor(mime: String?): String? {
+            val type = mime.orEmpty().substringBefore(';').trim().lowercase()
+            if (type.isEmpty()) return null
+            val known = MimeTypeMap.getSingleton().getExtensionFromMimeType(type)?.trim()?.lowercase()
+            if (!known.isNullOrEmpty()) return known
+            return if (type.startsWith("image/")) "jpg" else null
+        }
+
+        private fun hasExtension(name: String): Boolean {
+            val file = name.substringAfterLast('/').substringAfterLast('\\')
+            val dot = file.lastIndexOf('.')
+            return dot > 0 && dot < file.length - 1
         }
 
         internal fun countBytes(input: InputStream): Long {

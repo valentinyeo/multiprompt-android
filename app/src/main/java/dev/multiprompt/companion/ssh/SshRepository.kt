@@ -616,7 +616,14 @@ class SshRepository(private val secrets: SecretStorage) {
             throw SshProblem.Connection(failure)
         }
         val status = result.exit as? SessionExit.Status
-        if (status == null || status.code != 0L) throw SshProblem.Connection(failure)
+        if (status == null || status.code != 0L) {
+            val detail = result.stderr.lineSequence()
+                .map { it.trim('\r', ' ', '\t') }
+                .lastOrNull { it.isNotEmpty() }
+                .orEmpty()
+                .take(200)
+            throw SshProblem.Connection(if (detail.isBlank()) failure else "$failure: $detail")
+        }
         FileUpload.parsePath(result.stdout, remoteName)
             ?: throw SshProblem.Connection("$failure: the server did not say where it saved it")
     }

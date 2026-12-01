@@ -3703,9 +3703,23 @@ internal fun ReaderScreen(
             readerScope.launch {
                 val uploadedUrls = buildList {
                     uris.forEach { uri ->
-                        runCatching { screencast.upload(uri) }
+                        runCatching {
+                            if (session.isMultibot) {
+                                withContext(Dispatchers.IO) {
+                                    connection.sendFile(DeviceFile.from(draftContext.contentResolver, uri))
+                                }
+                            } else {
+                                screencast.upload(uri)
+                            }
+                        }
                             .onSuccess(::add)
-                            .onFailure { imageUploadError = it.message ?: "Image upload failed" }
+                            .onFailure {
+                                imageUploadError = it.message ?: if (session.isMultibot) {
+                                    "Could not send the image to the server"
+                                } else {
+                                    "Image upload failed"
+                                }
+                            }
                     }
                 }
                 if (uploadedUrls.isNotEmpty()) {
@@ -3713,6 +3727,25 @@ internal fun ReaderScreen(
                 }
                 imageUploading = false
             }
+        }
+    }
+    val pickImages: () -> Unit = {
+        if (session.isMultibot) {
+            imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        } else {
+            readerScope.launch {
+                imageUploading = true
+                try {
+                    if (screencast.prepare()) {
+                        imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    } else {
+                        imageKeyDialogVisible = true
+                    }
+                } finally {
+                    imageUploading = false
+                }
+            }
+            Unit
         }
     }
     val filePicker = rememberLauncherForActivityResult(
@@ -4155,10 +4188,13 @@ internal fun ReaderScreen(
             harnesses = multibotHarnesses,
             workers = session.multibotSubworkers.size,
             onSelect = { connection.setMultibotOptions(it) },
-            onAttach = {
+            onAddImage = {
                 multibotOptionsOpen = false
-                attachMenuSection = null
-                attachMenuExpanded = true
+                pickImages()
+            },
+            onAddFile = {
+                multibotOptionsOpen = false
+                filePicker.launch(arrayOf("*/*"))
             },
             onSwitchAi = {
                 multibotOptionsOpen = false
@@ -5007,16 +5043,8 @@ internal fun ReaderScreen(
                                     icon = Icons.Outlined.OutlinedImage,
                                     onClick = {
                                         attachMenuExpanded = false
-                                        readerScope.launch {
-                                            imageUploading = true
-                                            try {
-                                                if (screencast.prepare()) imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                                                else imageKeyDialogVisible = true
-                                            } finally {
-                                                imageUploading = false
-                                            }
-                                        }
-                                    },
+                                        pickImages()
+                                    }
                                 )
                                 KitMenuRow(
                                     label = "Add file",
@@ -6484,7 +6512,8 @@ internal fun MultibotOptionsSheet(
     harnesses: List<MultibotHarnessChoice>,
     workers: Int,
     onSelect: (MultibotSessionOptions) -> Unit,
-    onAttach: () -> Unit,
+    onAddImage: () -> Unit,
+    onAddFile: () -> Unit,
     onSwitchAi: () -> Unit,
     onWorkers: () -> Unit,
     onDismiss: () -> Unit,
@@ -6533,7 +6562,8 @@ internal fun MultibotOptionsSheet(
             }
         }
         KitRowPills(Modifier.testTag("options-quick-actions")) {
-            KitOptionPill(text = "Attach file", selected = false, onClick = onAttach)
+            KitOptionPill(text = "Add image", selected = false, onClick = onAddImage)
+            KitOptionPill(text = "Add file", selected = false, onClick = onAddFile)
             KitOptionPill(text = "Switch AI", selected = false, onClick = onSwitchAi)
             if (workers > 0) KitOptionPill(text = "Workers ($workers)", selected = false, onClick = onWorkers)
         }

@@ -42,7 +42,8 @@ class ChatOptionsTrayTest {
                 harnesses = emptyList(),
                 workers = 0,
                 onSelect = { selected = it },
-                onAttach = {},
+                onAddImage = {},
+                onAddFile = {},
                 onSwitchAi = {},
                 onWorkers = {},
                 onDismiss = {},
@@ -79,7 +80,8 @@ class ChatOptionsTrayTest {
                 harnesses = emptyList(),
                 workers = 0,
                 onSelect = { selected = it },
-                onAttach = {},
+                onAddImage = {},
+                onAddFile = {},
                 onSwitchAi = {},
                 onWorkers = {},
                 onDismiss = {},
@@ -93,8 +95,9 @@ class ChatOptionsTrayTest {
         compose.runOnIdle { assertEquals("sonnet", selected.model) }
     }
 
-    @Test fun optionsSheetKeepsAttachSwitchAiAndWorkersReachable() {
-        var attached = 0
+    @Test fun optionsSheetKeepsAddImageAddFileSwitchAiAndWorkersReachable() {
+        var images = 0
+        var files = 0
         var switched = 0
         var workers = 0
         render {
@@ -104,18 +107,21 @@ class ChatOptionsTrayTest {
                 harnesses = emptyList(),
                 workers = 3,
                 onSelect = {},
-                onAttach = { attached++ },
+                onAddImage = { images++ },
+                onAddFile = { files++ },
                 onSwitchAi = { switched++ },
                 onWorkers = { workers++ },
                 onDismiss = {},
             )
         }
         compose.onNodeWithTag("options-quick-actions", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Attach file").performClick()
+        compose.onNodeWithText("Add image").performClick()
+        compose.onNodeWithText("Add file").performClick()
         compose.onNodeWithText("Switch AI").performClick()
         compose.onNodeWithText("Workers (3)").performClick()
         compose.runOnIdle {
-            assertEquals(1, attached)
+            assertEquals(1, images)
+            assertEquals(1, files)
             assertEquals(1, switched)
             assertEquals(1, workers)
         }

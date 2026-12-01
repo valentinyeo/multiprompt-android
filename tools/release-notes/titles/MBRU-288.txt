@@ -1,0 +1,1 @@
+Fix Multibot image attachments to upload directly to server

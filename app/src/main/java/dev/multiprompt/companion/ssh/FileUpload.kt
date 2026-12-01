@@ -13,9 +13,10 @@ object FileUpload {
         """trap '\''[ -z @p ] || kill @p 2>/dev/null || :; rm -rf -- @t'\'' 0; trap '\''exit 1'\'' HUP INT TERM; """ +
         "exec 3<&0; if dd if=/dev/null of=/dev/null status=progress 2>/dev/null; " +
         "then dd bs=65536 status=progress <&3 > @t/data & else cat <&3 > @t/data & fi; " +
-        "p=@!; exec 3<&-; wait @p; p=; [ @(wc -c < @t/data) -eq <size> ] || exit 1; " +
-        "f=@d/<file>; n=0; until ln -T -- @t/data @f 2>/dev/null; do [ -e @f ] || [ -L @f ] || exit 1; " +
-        "n=@((n+1)); f=@d/@n-<file>; done; rm -rf -- @t; trap - 0 HUP INT TERM; " +
+        """p=@!; exec 3<&-; wait @p; p=; [ @(wc -c < @t/data | tr -d '\'' '\'') -eq <size> ] || exit 1; """ +
+        "f=@d/<file>; n=0; until ln -T -- @t/data @f 2>/dev/null || " +
+        "{ [ ! -e @f ] && [ ! -L @f ] && ln -- @t/data @f 2>/dev/null; }; " +
+        "do [ -e @f ] || [ -L @f ] || exit 1; n=@((n+1)); f=@d/@n-<file>; done; rm -rf -- @t; trap - 0 HUP INT TERM; " +
         """printf %s\\n @f'""").replace('@', '$')
 
     fun remoteName(displayName: String): String {
