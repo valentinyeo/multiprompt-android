@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -49,7 +50,7 @@ class ReaderStyleTest {
                         assertEquals(Color(0xFF1A1A1A), agent)
                         assertEquals(FontFamily.SansSerif, family)
                         assertEquals(ReaderCardShape, shape)
-                        assertEquals(18f, (shape as androidx.compose.foundation.shape.RoundedCornerShape).topStart.value)
+                        assertEquals(androidx.compose.foundation.shape.RoundedCornerShape(18.dp), shape)
                     }
                     Column {
                         ChatBubble(true, false) { Text("User message") }
