@@ -111,6 +111,27 @@ def write_archive(session_id, source_path):
     store_path.write_text(json.dumps({'archived': store}))
 
 
+def held():
+    marker = ROOT / 'claude-held'
+    deadline = time.monotonic() + 30
+    while not marker.exists() and time.monotonic() < deadline:
+        time.sleep(0.2)
+    assert marker.exists(), 'Claude stub never entered the held first turn'
+    assert marker.read_text() == 'FIRST_ANDROID_216'
+    assert not (ROOT / 'claude-release').exists(), 'First turn released before cancellation'
+    transcript = path('claude').read_text()
+    assert 'CLAUDE_STUB_REPLY' not in transcript, 'First turn completed before cancellation'
+    assert 'QUEUED_ANDROID_216' not in transcript, 'Queued turn reached the harness'
+    return {'held': marker.read_text(), 'released': False}
+
+
+def cancelled():
+    state = held()
+    cancels = [r for r in requests() if r['op'] == 'cancel_queued_prompt' and r['session_id'] == 'android-claude']
+    assert len(cancels) == 1 and cancels[0]['message_id'], cancels
+    return {**state, 'cancelled_message_id': cancels[0]['message_id']}
+
+
 def proof():
     log = requests()
     forbidden = set(request['op'] for request in log) - {'hello', 'list_sessions', 'watch_directory', 'unwatch_directory', 'watch_session', 'unwatch_session', 'read_history',
@@ -128,6 +149,8 @@ def proof():
     assert 'android-claude' not in json.loads((ROOT / 'archive.json').read_text()).get('archived', {})
     transcript = path('claude').read_text()
     assert 'TOOL_OUTPUT_218' in transcript and 'Verify Wave 4 todos' in transcript
+    assert 'FIRST_ANDROID_216' in transcript and 'CLAUDE_STUB_REPLY' in transcript
+    assert 'QUEUED_ANDROID_216' not in transcript, 'Cancelled queued turn reached the harness'
     assert any(r['op'] == 'list_lifecycle_sessions' for r in log), log
     assert any(r['op'] == 'read_history' and r.get('before_offset', 0) > 0 for r in log), log
     for agent in ['antigravity', 'claude']:
@@ -197,6 +220,10 @@ elif sys.argv[1] == 'append':
     append(sys.argv[2], sys.argv[3], sys.argv[4])
 elif sys.argv[1] == 'archive':
     write_archive(sys.argv[2], str(path('antigravity')))
+elif sys.argv[1] == 'held':
+    print(json.dumps(held()))
+elif sys.argv[1] == 'cancelled':
+    print(json.dumps(cancelled()))
 elif sys.argv[1] == 'proof':
     proof()
 else:

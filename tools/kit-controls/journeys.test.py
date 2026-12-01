@@ -7,12 +7,71 @@ import os
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
+import runpy
+import contextlib
+import io
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / ".claude/skills/verify-multiprompt-android/scripts"
 
 
 class ControlJourneyTest(unittest.TestCase):
+    def test_multibot_first_turn_waits_for_explicit_release_even_after_sixty_seconds(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            home = Path(directory)
+            transcript = home / '.claude/projects/-home-verifyssh/android-claude.jsonl'
+            transcript.parent.mkdir(parents=True)
+            (home / '.multibot').mkdir()
+            gate = home / '.multibot/claude-release'
+            elapsed = 0
+
+            def advance(seconds):
+                nonlocal elapsed
+                self.assertFalse(transcript.exists(), 'The held turn must not complete before release')
+                elapsed += 20
+                if elapsed >= 120:
+                    gate.touch()
+
+            with patch('pathlib.Path', side_effect=lambda value: home if value == '/home/verifyssh' else Path(value)), \
+                    patch('sys.argv', ['claude', '-p', 'FIRST_ANDROID_216']), \
+                    patch('time.time', side_effect=lambda: elapsed), patch('time.sleep', side_effect=advance), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                runpy.run_path(str(ROOT / 'tools/multibot-reader/claude-stub.py'), run_name='__main__')
+            self.assertGreaterEqual(elapsed, 120)
+            self.assertTrue(gate.exists())
+            messages = [json.loads(line)['message'] for line in transcript.read_text().splitlines()]
+            self.assertEqual(messages[0]['content'], 'FIRST_ANDROID_216')
+            self.assertEqual(messages[1]['content'][0]['text'], 'CLAUDE_STUB_REPLY')
+
+    def test_multibot_cancel_proof_rejects_early_release_or_delivery(self):
+        for broken in ('none', 'released', 'first-replied', 'queued-delivered', 'no-cancel', 'wrong-session'):
+            with self.subTest(broken=broken), tempfile.TemporaryDirectory(dir=ROOT) as directory:
+                home = Path(directory)
+                root = home / '.multibot'
+                root.mkdir()
+                (root / 'claude-held').write_text('FIRST_ANDROID_216')
+                if broken == 'released':
+                    (root / 'claude-release').touch()
+                transcript = home / '.claude/projects/-home-verifyssh/android-claude.jsonl'
+                transcript.parent.mkdir(parents=True)
+                transcript.write_text({'first-replied': 'CLAUDE_STUB_REPLY', 'queued-delivered': 'QUEUED_ANDROID_216'}.get(broken, ''))
+                request = {'op': 'cancel_queued_prompt', 'session_id': 'android-claude', 'message_id': 'queue-216'}
+                if broken == 'wrong-session':
+                    request['session_id'] = 'android-codex'
+                (root / 'android-requests.jsonl').write_text('' if broken == 'no-cancel' else json.dumps(request) + '\n')
+                output = io.StringIO()
+                with patch('pathlib.Path', side_effect=lambda value: home if value == '/home/verifyssh' else Path(value)), \
+                        patch('sys.argv', ['fixture.py', 'cancelled']), contextlib.redirect_stdout(output):
+                    if broken == 'none':
+                        runpy.run_path(str(ROOT / 'tools/multibot-reader/fixture.py'), run_name='__main__')
+                        self.assertEqual(json.loads(output.getvalue()), {
+                            'held': 'FIRST_ANDROID_216', 'released': False, 'cancelled_message_id': 'queue-216',
+                        })
+                    else:
+                        with self.assertRaises(AssertionError):
+                            runpy.run_path(str(ROOT / 'tools/multibot-reader/fixture.py'), run_name='__main__')
+
     def test_pins_scroll_away_from_the_pinned_end_in_both_list_orders(self):
         source = (SCRIPTS / 'pins-drive.sh').read_text()
         helpers = source[source.index('pins_top() {'):source.index('pins_instrument pins-seed')]
