@@ -12,9 +12,14 @@ data class BotLook(val picture: String?, val face: Int?, val color: Int?)
 class SessionReadStore(context: Context) {
     private val preferences = context.getSharedPreferences("session_read_state", Context.MODE_PRIVATE)
 
-    fun isUnread(session: TmuxSession): Boolean =
-        preferences.getBoolean("$WAKE_UNREAD_PREFIX${key(session.hostId, session.name)}", false) ||
+    fun isUnread(session: TmuxSession): Boolean {
+        if (session.isMultibot) {
+            attentionOverride(session.multibotWaitingForPermission, session.multibotEscalation, session.multibotBlockedReason)?.let { return it }
+            if (session.multibotLastTurnOrigin in QUIET_TURN_ORIGINS && !session.multibotNeedsAttention) return false
+        }
+        return preferences.getBoolean("$WAKE_UNREAD_PREFIX${key(session.hostId, session.name)}", false) ||
             session.replyActivityEpochSeconds > preferences.getLong(key(session.hostId, session.name), 0L)
+    }
 
     fun readAt(session: TmuxSession): Long = preferences.getLong(key(session.hostId, session.name), 0L)
 
@@ -130,6 +135,8 @@ class SessionReadStore(context: Context) {
                 nowEpochSeconds = System.currentTimeMillis() / 1000,
                 needsAttention = if (session.isMultibot) session.multibotNeedsAttention else needsAttention,
                 waitingForPermission = session.multibotWaitingForPermission,
+                escalation = session.multibotEscalation,
+                blockedReason = session.multibotBlockedReason,
                 working = session.multibotWorking,
                 lastTurnOrigin = session.multibotLastTurnOrigin,
                 agent = session.multibotAgent,
@@ -530,10 +537,22 @@ class SessionReadStore(context: Context) {
                     ?.removePrefix(REMINDER_PREFIX)
             }.toSet()
 
+        private val QUIET_TURN_ORIGINS = setOf("background", "system", "cross_session")
+
+        private fun attentionOverride(waitingForPermission: Boolean, escalation: String?, blockedReason: String?): Boolean? = when {
+            waitingForPermission -> true
+            escalation == "silent" -> false
+            !blockedReason.isNullOrBlank() || escalation == "notify" -> true
+            else -> null
+        }
+
         fun waitingForReply(session: TmuxSession): Boolean {
+            if (session.isMultibot) {
+                attentionOverride(session.multibotWaitingForPermission, session.multibotEscalation, session.multibotBlockedReason)?.let { return it }
+                if (session.multibotLastTurnOrigin in QUIET_TURN_ORIGINS && !session.multibotNeedsAttention) return false
+            }
             val waiting = session.replyWaiting ?: TmuxText.isWaitingForInput(session.preview, session.agent)
-            return if (session.isMultibot) session.multibotWaitingForPermission ||
-                (!session.multibotWorking && (session.multibotNeedsAttention || waiting)) else waiting
+            return if (session.isMultibot) !session.multibotWorking && (session.multibotNeedsAttention || waiting) else waiting
         }
 
         internal fun normalizeFontScale(scale: Float): Float =
@@ -554,12 +573,14 @@ class SessionReadStore(context: Context) {
             lastAssistantMs: Long? = null,
             archivedAssistantMs: Long? = null,
             archivedAtMs: Long = archivedAtEpochSeconds * 1000,
+            escalation: String? = null,
+            blockedReason: String? = null,
         ): Boolean {
-            if (waitingForPermission) return false
+            attentionOverride(waitingForPermission, escalation, blockedReason)?.let { return !it }
             if (resumeAtEpochSeconds != null) return nowEpochSeconds < resumeAtEpochSeconds
             if (agent == "shell" || working) return true
             if (needsAttention) return false
-            if (lastTurnOrigin == "cross_session") return true
+            if (lastTurnOrigin in QUIET_TURN_ORIGINS) return true
             val newReply = (lastAssistantId != null && lastAssistantId != archivedAssistantId) ||
                 (lastAssistantMs != null && lastAssistantMs > maxOf(archivedAtMs, archivedAssistantMs ?: 0L))
             return !newReply

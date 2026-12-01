@@ -63,9 +63,7 @@ object SessionSearch {
             maxOf(
                 localUsed * 1000L,
                 layoutUsed * 1000L,
-                session.multibotUpdatedAtMs,
-                session.lastActivityEpochSeconds * 1000L,
-                session.outputActivityEpochSeconds * 1000L,
+                session.multibotLastAssistantMs ?: session.multibotUpdatedAtMs,
             )
         } else {
             maxOf(localUsed, layoutUsed) * 1000L

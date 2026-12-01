@@ -60,6 +60,69 @@ class DeepWorkWakeTest {
     }
 
     @Test
+    fun notifyAndBlockedWakeAndStayUnreadRegardlessOfReadBoundaryOrReminder() {
+        for (origin in listOf("human", "background", "system", "cross_session")) {
+            for (agent in listOf("claude", "shell")) {
+                for (working in listOf(false, true)) {
+                    for (alert in listOf(done.copy(multibotEscalation = "notify"), done.copy(multibotBlockedReason = "Sign in again"))) {
+                        val session = alert.copy(multibotLastTurnOrigin = origin, multibotAgent = agent, multibotWorking = working)
+                        store.archiveUntil(done, Long.MAX_VALUE)
+                        val boundary = store.readAt(session)
+                        assertFalse(store.isArchived(session, needsAttention = false))
+                        assertTrue(SessionReadStore.waitingForReply(session))
+                        assertTrue(store.isUnread(session))
+                        assertEquals(boundary, store.readAt(session))
+                        store.markRead(session)
+                        assertTrue(store.isUnread(session))
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun silentSuppressesEvenBlockedAttentionNewRepliesAndAnExpiredReminderUnlessPermissionIsWaiting() {
+        for (origin in listOf("human", "background", "system", "cross_session")) {
+            store.archiveUntil(done, 1)
+            val session = done.copy(
+                multibotLastTurnOrigin = origin, multibotEscalation = "silent", multibotBlockedReason = "Quota reached",
+                multibotNeedsAttention = true, multibotLastAssistantId = "new", replyAtEpochSeconds = Long.MAX_VALUE / 1000,
+            )
+            store.markUnread(session, preserveReadBoundary = true)
+            assertTrue(store.isArchived(session, needsAttention = true))
+            assertFalse(SessionReadStore.waitingForReply(session))
+            assertFalse(store.isUnread(session))
+            val permission = session.copy(multibotWaitingForPermission = true, multibotWorking = true)
+            assertFalse(store.isArchived(permission, needsAttention = false))
+            store.markRead(permission)
+            assertTrue(SessionReadStore.waitingForReply(permission))
+            assertTrue(store.isUnread(permission))
+        }
+    }
+
+    @Test
+    fun routineBackgroundSystemAndCrossSessionTurnsStayReadEvenWithANewReplyOrUnreadLatch() {
+        for (origin in listOf("background", "system", "cross_session")) {
+            for (reason in listOf(null, "", "   ")) {
+                store.archive(done)
+                val session = done.copy(
+                    multibotLastTurnOrigin = origin, multibotBlockedReason = reason,
+                    multibotLastAssistantId = "new", multibotLastAssistantMs = System.currentTimeMillis() + 10_000,
+                    replyAtEpochSeconds = System.currentTimeMillis() / 1000 + 10, replyWaiting = true,
+                )
+                store.markUnread(session, preserveReadBoundary = true)
+                assertTrue(store.isArchived(session, needsAttention = false))
+                assertFalse(SessionReadStore.waitingForReply(session))
+                assertFalse(store.isUnread(session))
+                val attention = session.copy(multibotNeedsAttention = true)
+                assertFalse(store.isArchived(attention, needsAttention = false))
+                assertTrue(SessionReadStore.waitingForReply(attention))
+                assertTrue(store.isUnread(attention))
+            }
+        }
+    }
+
+    @Test
     fun newCompletedReplyIdOrTimestampWakesWithoutAttention() {
         store.archive(done)
         assertFalse(store.isArchived(done.copy(multibotLastAssistantId = "reply-2"), needsAttention = false))
@@ -69,7 +132,7 @@ class DeepWorkWakeTest {
 
     @Test
     fun attentionEscalationsWakeHumanSystemAndCrossSessionTurns() {
-        for (origin in listOf("human", "cross_session", "system")) {
+        for (origin in listOf("human", "cross_session", "system", "background")) {
             store.archive(done)
             assertFalse(store.isArchived(done.copy(multibotLastTurnOrigin = origin, multibotNeedsAttention = true), needsAttention = false))
         }

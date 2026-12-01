@@ -195,6 +195,35 @@ class SessionSearchTest {
     }
 
     @Test
+    fun multibotRecencyUsesAssistantMillisAndIgnoresMidTurnUpdates() {
+        val olderReply = multibot("older", 9_000_900, working = true).copy(multibotLastAssistantMs = 1_000_100)
+        val newerReply = multibot("newer", 1_000_900).copy(multibotLastAssistantMs = 1_000_900)
+        assertEquals(listOf(newerReply, olderReply), SessionSearch.newestFirst(listOf(olderReply, newerReply)))
+        val toolUpdate = olderReply.copy(
+            multibotUpdatedAtMs = 99_000_000, lastActivityEpochSeconds = 99_000, outputActivityEpochSeconds = 99_000,
+        )
+        assertEquals(listOf("newer", "older"), SessionSearch.newestFirst(listOf(newerReply, toolUpdate)).map { it.name })
+    }
+
+    @Test
+    fun multibotRecencyFallsBackToUpdatedAtOnlyForNullAssistantMillis() {
+        val reply = multibot("reply", 99_000_000).copy(multibotLastAssistantMs = 1_000_500)
+        val noReply = multibot("no-reply", 1_000_900).copy(lastActivityEpochSeconds = 99_000, outputActivityEpochSeconds = 99_000)
+        val zeroReply = multibot("zero", 99_000_000).copy(multibotLastAssistantMs = 0)
+        assertEquals(listOf(noReply, reply, zeroReply), SessionSearch.newestFirst(listOf(zeroReply, reply, noReply)))
+    }
+
+    @Test
+    fun localInteractionStillMovesAMultibotChatAboveItsLastAssistantReply() {
+        val used = multibot("used", 99_000_000).copy(multibotLastAssistantMs = 1_000_100)
+        val reply = multibot("reply", 1_000_900).copy(multibotLastAssistantMs = 1_000_900)
+        assertEquals(
+            listOf(used, reply),
+            SessionSearch.newestFirst(listOf(reply, used), mapOf(SessionReadStore.key("host-1", "used") to 1_001L)),
+        )
+    }
+
+    @Test
     fun localInteractionNewerThanServerUpdateMovesTheSessionUp() {
         val serverNewer = multibot("server-newer", 1_700_000_000_000L)
         val usedHere = multibot("used-here", 1_600_000_000_000L)

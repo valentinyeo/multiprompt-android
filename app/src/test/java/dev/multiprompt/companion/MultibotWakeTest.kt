@@ -222,7 +222,61 @@ class MultibotWakeTest {
         assertTrue(key in woke.unreadSessionKeys)
         assertEquals(boundary, application.sessionReadStore.readAt(asking))
         application.sessionReadStore.markRead(asking)
-        assertFalse(key in refresh(woke, asking).unreadSessionKeys)
+        assertTrue(key in refresh(woke, asking).unreadSessionKeys)
+    }
+
+    @Test
+    fun explicitAlertsWakeDoneWithBlueDotsAcrossOriginsWorkingStateAndPartialRefreshes() {
+        val done = multibot(now, working = true, needsAttention = false, waiting = false)
+        for (origin in listOf("human", "background", "system", "cross_session")) {
+            for (alert in listOf(done.copy(multibotEscalation = "notify"), done.copy(multibotBlockedReason = "Sign in again"))) {
+                application.sessionReadStore.archiveUntil(done, Long.MAX_VALUE)
+                val boundary = application.sessionReadStore.readAt(done)
+                val archived = AppUiState(hosts = listOf(host), sessions = listOf(done), archivedSessionKeys = setOf(key))
+                val asking = alert.copy(multibotLastTurnOrigin = origin)
+                val partial = refresh(archived, asking, final = false)
+                assertFalse(key in partial.archivedSessionKeys)
+                assertTrue(key in partial.unreadSessionKeys)
+                val woke = refresh(partial, asking)
+                assertFalse(key in woke.archivedSessionKeys)
+                assertTrue(key in woke.unreadSessionKeys)
+                assertEquals(1, woke.unreadCounts[key])
+                assertEquals(boundary, application.sessionReadStore.readAt(asking))
+                application.sessionReadStore.markRead(asking)
+                assertTrue(key in refresh(woke, asking).unreadSessionKeys)
+            }
+        }
+    }
+
+    @Test
+    fun silentSuppressesBlueDotsAndDoneWakeUntilPermissionIsWaiting() {
+        val done = multibot(now, working = false, needsAttention = false, waiting = true)
+        application.sessionReadStore.archive(done)
+        val archived = AppUiState(hosts = listOf(host), sessions = listOf(done), archivedSessionKeys = setOf(key))
+        val silent = done.copy(
+            multibotEscalation = "silent", multibotBlockedReason = "Quota reached", multibotNeedsAttention = true,
+            multibotLastAssistantId = "new", replyAtEpochSeconds = now + 10,
+        )
+        application.sessionReadStore.markUnread(silent, preserveReadBoundary = true)
+        val stayed = refresh(archived, silent)
+        assertTrue(key in stayed.archivedSessionKeys)
+        assertFalse(key in stayed.unreadSessionKeys)
+        val asking = silent.copy(multibotWaitingForPermission = true, multibotWorking = true)
+        val woke = refresh(stayed, asking)
+        assertFalse(key in woke.archivedSessionKeys)
+        assertTrue(key in woke.unreadSessionKeys)
+    }
+
+    @Test
+    fun routineBackgroundTurnsHaveNoBlueDotEvenOutsideDone() {
+        val done = multibot(now, working = false, needsAttention = false, waiting = true)
+        for (origin in listOf("background", "system", "cross_session")) {
+            val routine = done.copy(multibotLastTurnOrigin = origin, multibotLastAssistantId = "new")
+            application.sessionReadStore.markUnread(routine, preserveReadBoundary = true)
+            val state = refresh(AppUiState(hosts = listOf(host), sessions = listOf(done)), routine)
+            assertFalse(key in state.unreadSessionKeys)
+            assertTrue(key in refresh(state, routine.copy(multibotNeedsAttention = true)).unreadSessionKeys)
+        }
     }
 
     @Test
