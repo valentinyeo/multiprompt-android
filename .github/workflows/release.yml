@@ -91,29 +91,25 @@ jobs:
           keyPassword=$KEY_PASSWORD
           EOF
 
-      - name: Build signed APKs
+      - name: Build signed release APK
         timeout-minutes: 15
         run: >-
-          tools/ci/gradle-retry.sh --no-daemon assembleRelease assembleM3
+          tools/ci/gradle-retry.sh --no-daemon assembleRelease
           -PversionCode="$VERSION_CODE"
           -PversionName="$VERSION_NAME"
 
-      - name: Check the baseline profile is compiled into both APKs
+      - name: Check the baseline profile is compiled into the release APK
         timeout-minutes: 5
-        run: node tools/baseline-profile.mjs apk app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/m3/app-m3.apk
+        run: node tools/baseline-profile.mjs apk app/build/outputs/apk/release/app-release.apk
 
-      - name: Retain the R8 mapping of both APKs for retrace
+      - name: Retain the release R8 mapping for retrace
         timeout-minutes: 5
         run: |
           mkdir -p build/r8-mapping
-          for pair in release:multiprompt-companion m3:multiprompt-m3; do
-            variant=${pair%%:*}
-            name=${pair##*:}
-            mapping="app/build/outputs/mapping/$variant/mapping.txt"
-            test -s "$mapping"
-            cp "$mapping" "build/r8-mapping/$name-mapping.txt"
-            cp "$mapping" "build/r8-mapping/$name-$VERSION_NAME-mapping.txt"
-          done
+          mapping=app/build/outputs/mapping/release/mapping.txt
+          test -s "$mapping"
+          cp "$mapping" "build/r8-mapping/multiprompt-companion-mapping.txt"
+          cp "$mapping" "build/r8-mapping/multiprompt-companion-$VERSION_NAME-mapping.txt"
           wc -l build/r8-mapping/*.txt
 
       - name: Upload the R8 mapping as a release artifact
@@ -125,60 +121,24 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      - name: Enable emulator acceleration
-        timeout-minutes: 2
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      - name: Prepare launch evidence
-        timeout-minutes: 2
-        run: mkdir -p build/release-launch-evidence
-
-      - name: Launch signed M3 APK
-        id: release-launch
-        uses: reactivecircus/android-emulator-runner@v2.34.0
-        timeout-minutes: 5
-        with:
-          api-level: 35
-          arch: x86_64
-          target: default
-          emulator-boot-timeout: 180
-          emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -feature -Vulkan -verbose > /tmp/android-proof-emulator.log 2>&1
-          script: bash tools/release-launch.sh
-
-      - name: Upload launch evidence
-        timeout-minutes: 5
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-launch-evidence
-          path: build/release-launch-evidence/
-          if-no-files-found: warn
-
       - name: Reject older releases
         timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for channel in android-latest android-m3-latest; do
-            case "$channel" in
-              android-latest) manifest=multiprompt-companion-update.json ;;
-              *) manifest=multiprompt-m3-update.json ;;
-            esac
-            gh release view "$channel" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/assets"
-            if grep -Fxq "$manifest" "$RUNNER_TEMP/assets"; then
-              curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/${channel}/${manifest}" -o "$RUNNER_TEMP/$manifest"
-              previous_code=$(jq -er '.versionCode | select(type == "number" and . >= 0 and floor == .)' "$RUNNER_TEMP/$manifest")
+          channel=android-latest
+          manifest=multiprompt-companion-update.json
+          gh release view "$channel" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/assets"
+          if grep -Fxq "$manifest" "$RUNNER_TEMP/assets"; then
+            curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/${channel}/${manifest}" -o "$RUNNER_TEMP/$manifest"
+            previous_code=$(jq -er '.versionCode | select(type == "number" and . >= 0 and floor == .)' "$RUNNER_TEMP/$manifest")
+            test "$VERSION_CODE" -gt "$previous_code"
+          else
+            previous_code=$(gh release view "$channel" --repo "$GITHUB_REPOSITORY" --json body --jq '.body' | grep -Eo 'Version code [0-9]+' | grep -Eo '[0-9]+' | head -n1 || true)
+            if [[ -n "$previous_code" ]]; then
               test "$VERSION_CODE" -gt "$previous_code"
-            else
-              previous_code=$(gh release view "$channel" --repo "$GITHUB_REPOSITORY" --json body --jq '.body' | grep -Eo 'Version code [0-9]+' | grep -Eo '[0-9]+' | head -n1 || true)
-              if [[ -n "$previous_code" ]]; then
-                test "$VERSION_CODE" -gt "$previous_code"
-              fi
             fi
-          done
+          fi
 
       - name: Build verified update manifest and carry forward its changelog history
         timeout-minutes: 5
@@ -188,6 +148,7 @@ jobs:
           release_dir=build/android-release
           mkdir -p "$release_dir"
           cp "$source_apk" "$release_dir/multiprompt-companion.apk"
+          cp "$source_apk" "$release_dir/app-release.apk"
           sha256=$(sha256sum "$release_dir/multiprompt-companion.apk" | cut -d' ' -f1)
           size=$(stat -c%s "$release_dir/multiprompt-companion.apk")
 
@@ -230,7 +191,6 @@ jobs:
 
       - name: Publish fixed android-latest channel
         timeout-minutes: 5
-        if: success() && steps.release-launch.outcome == 'success'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -255,6 +215,169 @@ jobs:
               --repo "$GITHUB_REPOSITORY"
           fi
 
+      - uses: actions/upload-artifact@v4
+        timeout-minutes: 10
+        with:
+          name: multiprompt-companion-${{ env.VERSION_NAME }}
+          path: |
+            build/android-release/*
+            build/r8-mapping/*
+          if-no-files-found: error
+
+  build-and-publish-m3:
+    timeout-minutes: 55
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    env:
+      GRADLE_BUILD_ACTION_CACHE_KEY_JOB: build
+      GRADLE_BUILD_ACTION_CACHE_KEY_PREFIX: robolectric-warm-v1 # gitleaks:allow
+    steps:
+      - uses: actions/checkout@v4
+        timeout-minutes: 5
+        with:
+          fetch-depth: 0
+
+      - name: Scan release history for secrets
+        timeout-minutes: 10
+        run: |
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz | tar -xz -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" detect --no-banner --source . --redact --log-opts "$GITHUB_SHA"
+
+      - uses: actions/setup-java@v4
+        timeout-minutes: 5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: ./.github/actions/gradle-ci
+        timeout-minutes: 10
+        with:
+          read-only: true
+
+      - name: Resolve version
+        timeout-minutes: 2
+        shell: bash
+        env:
+          REQUESTED: ${{ inputs.version_name }}
+        run: |
+          requested="$REQUESTED"
+          if [[ -n "$requested" ]]; then
+            version_name="$requested"
+          else
+            version_name="0.1.${GITHUB_RUN_NUMBER}"
+          fi
+          if [[ ! "$version_name" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid version name: $version_name" >&2
+            exit 1
+          fi
+          echo "VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$version_name" >> "$GITHUB_ENV"
+
+      - name: Restore release signing key
+        timeout-minutes: 2
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          for value in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [[ -z "${!value}" ]]; then
+              echo "Missing required GitHub secret: $value" >&2
+              exit 1
+            fi
+          done
+          mkdir -p signing
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > signing/multiprompt-companion.jks
+          cat > keystore.properties <<EOF
+          storeFile=signing/multiprompt-companion.jks
+          storePassword=$KEYSTORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+
+      - name: Build signed M3 APK
+        timeout-minutes: 15
+        run: >-
+          tools/ci/gradle-retry.sh --no-daemon assembleM3
+          -PversionCode="$VERSION_CODE"
+          -PversionName="$VERSION_NAME"
+
+      - name: Check the baseline profile is compiled into the M3 APK
+        timeout-minutes: 5
+        run: node tools/baseline-profile.mjs apk app/build/outputs/apk/m3/app-m3.apk
+
+      - name: Retain the M3 R8 mapping for retrace
+        timeout-minutes: 5
+        run: |
+          mkdir -p build/r8-mapping
+          mapping=app/build/outputs/mapping/m3/mapping.txt
+          test -s "$mapping"
+          cp "$mapping" "build/r8-mapping/multiprompt-m3-mapping.txt"
+          cp "$mapping" "build/r8-mapping/multiprompt-m3-$VERSION_NAME-mapping.txt"
+          wc -l build/r8-mapping/*.txt
+
+      - name: Upload the R8 mapping as a release artifact
+        timeout-minutes: 5
+        uses: actions/upload-artifact@v4
+        with:
+          name: r8-mapping-m3-${{ env.VERSION_NAME }}
+          path: build/r8-mapping/
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Enable emulator acceleration
+        timeout-minutes: 2
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Prepare launch evidence
+        timeout-minutes: 2
+        run: mkdir -p build/release-launch-evidence
+
+      - name: Launch signed M3 APK
+        id: release-launch
+        uses: reactivecircus/android-emulator-runner@v2.34.0
+        timeout-minutes: 5
+        with:
+          api-level: 35
+          arch: x86_64
+          target: default
+          emulator-boot-timeout: 180
+          emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -feature -Vulkan -verbose > /tmp/android-proof-emulator.log 2>&1
+          script: bash tools/release-launch.sh
+
+      - name: Upload launch evidence
+        timeout-minutes: 5
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-launch-evidence
+          path: build/release-launch-evidence/
+          if-no-files-found: warn
+
+      - name: Reject older releases
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          channel=android-m3-latest
+          manifest=multiprompt-m3-update.json
+          gh release view "$channel" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/assets"
+          if grep -Fxq "$manifest" "$RUNNER_TEMP/assets"; then
+            curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/${channel}/${manifest}" -o "$RUNNER_TEMP/$manifest"
+            previous_code=$(jq -er '.versionCode | select(type == "number" and . >= 0 and floor == .)' "$RUNNER_TEMP/$manifest")
+            test "$VERSION_CODE" -gt "$previous_code"
+          else
+            previous_code=$(gh release view "$channel" --repo "$GITHUB_REPOSITORY" --json body --jq '.body' | grep -Eo 'Version code [0-9]+' | grep -Eo '[0-9]+' | head -n1 || true)
+            if [[ -n "$previous_code" ]]; then
+              test "$VERSION_CODE" -gt "$previous_code"
+            fi
+          fi
+
       - name: Build M3 update manifest and carry forward its changelog history
         timeout-minutes: 5
         shell: bash
@@ -263,6 +386,7 @@ jobs:
           release_dir=build/android-m3
           mkdir -p "$release_dir"
           cp "$source_apk" "$release_dir/multiprompt-m3.apk"
+          cp "$source_apk" "$release_dir/app-m3.apk"
           sha256=$(sha256sum "$release_dir/multiprompt-m3.apk" | cut -d' ' -f1)
           size=$(stat -c%s "$release_dir/multiprompt-m3.apk")
 
@@ -334,9 +458,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         timeout-minutes: 10
         with:
-          name: multiprompt-companion-${{ env.VERSION_NAME }}
+          name: multiprompt-m3-${{ env.VERSION_NAME }}
           path: |
-            build/android-release/*
             build/android-m3/*
             build/r8-mapping/*
           if-no-files-found: error
