@@ -28,13 +28,13 @@ class MultibotQueuedTrayTest {
         assertEquals(listOf(MultibotQueuedPrompt("q-1", "")), blank.multibotQueued)
         val filled = blank.queueMultibot(MultibotQueuedPrompt("q-1", "Write the changelog"))
         assertEquals(listOf(MultibotQueuedPrompt("q-1", "Write the changelog")), filled.multibotQueued)
-        assertEquals(blank, filled.queueMultibot(MultibotQueuedPrompt("q-1", "")))
+        assertEquals(filled, filled.queueMultibot(MultibotQueuedPrompt("q-1", "")))
         assertEquals(filled, filled.queueMultibot(MultibotQueuedPrompt("q-1", "Write the changelog")))
         assertTrue(filled.messages.none { it.pending })
     }
 
     @Test fun reconnectDropsQueuedItemsThatAlreadyLanded() {
-        val queued = ChatHistory(multibotHostId = "h")
+        val queued = ChatHistory("s", multibotHostId = "h")
             .queueMultibot(MultibotQueuedPrompt("q-1", "Landed while offline"))
             .queueMultibot(MultibotQueuedPrompt("q-2", "Still queued on reconnect"))
         val settled = MultibotMessage("m-1", "user", "Landed while offline", 1_000)
@@ -64,6 +64,7 @@ class MultibotQueuedTrayTest {
         val connection = MultibotConnection("h", { transport }, 5_000)
         val session = MultibotSessionSummary("s", "claude", "Demo", "/repo", "/p.jsonl", 1000, false).toTmuxSession("h")
         val reader = reader(connection, session)
+        val lease = reader.observe(pane = false)
         try {
             reader.start()
             val chat = reader.chatHistory(AgentKind.CLAUDE, "/repo")
@@ -82,7 +83,7 @@ class MultibotQueuedTrayTest {
             withTimeout(5_000) { chat.state.first { state -> state.history.multibotQueued.any { it.queueId == "q-2" } } }
             val queued = chat.state.value.history.multibotQueued
             assertEquals(listOf(MultibotQueuedPrompt("q-2", "Second try")), queued)
-        } finally { reader.close(); connection.close() }
+        } finally { lease.close(); reader.close(); connection.close() }
     }
 
     @Test fun editingASettledPromptKeepsItAndSendsNothing(): Unit = runBlocking {
@@ -90,6 +91,7 @@ class MultibotQueuedTrayTest {
         val connection = MultibotConnection("h", { transport }, 5_000)
         val session = MultibotSessionSummary("s", "claude", "Demo", "/repo", "/p.jsonl", 1000, false).toTmuxSession("h")
         val reader = reader(connection, session)
+        val lease = reader.observe(pane = false)
         try {
             reader.start()
             val chat = reader.chatHistory(AgentKind.CLAUDE, "/repo")
@@ -104,7 +106,7 @@ class MultibotQueuedTrayTest {
             assertEquals(listOf(MultibotQueuedPrompt("q-3", "Already running")), chat.state.value.history.multibotQueued)
             assertEquals(1, transport.sent.count { it == "cancel_queued_prompt" })
             assertFalse(transport.sent.contains("send_prompt"))
-        } finally { reader.close(); connection.close() }
+        } finally { lease.close(); reader.close(); connection.close() }
     }
 
     @Test fun sendNowCancelsTheQueuedPromptBeforeSteeringIt(): Unit = runBlocking {
@@ -112,6 +114,7 @@ class MultibotQueuedTrayTest {
         val connection = MultibotConnection("h", { transport }, 5_000)
         val session = MultibotSessionSummary("s", "claude", "Demo", "/repo", "/p.jsonl", 1000, false).toTmuxSession("h")
         val reader = reader(connection, session)
+        val lease = reader.observe(pane = false)
         try {
             reader.start()
             val chat = reader.chatHistory(AgentKind.CLAUDE, "/repo")
@@ -127,7 +130,7 @@ class MultibotQueuedTrayTest {
             withTimeout(5_000) { reader.state.first { it.completedActions == 1L } }
             assertTrue(chat.state.value.history.multibotQueued.isEmpty())
             assertFalse(transport.sent.contains("send_prompt"))
-        } finally { reader.close(); connection.close() }
+        } finally { lease.close(); reader.close(); connection.close() }
     }
 
     @Test fun sendNowPutsTheItemBackWhenTheDaemonAlreadyRanIt(): Unit = runBlocking {
@@ -135,6 +138,7 @@ class MultibotQueuedTrayTest {
         val connection = MultibotConnection("h", { transport }, 5_000)
         val session = MultibotSessionSummary("s", "claude", "Demo", "/repo", "/p.jsonl", 1000, false).toTmuxSession("h")
         val reader = reader(connection, session)
+        val lease = reader.observe(pane = false)
         try {
             reader.start()
             val chat = reader.chatHistory(AgentKind.CLAUDE, "/repo")
@@ -149,7 +153,7 @@ class MultibotQueuedTrayTest {
             assertEquals(listOf(MultibotQueuedPrompt("q-5", "Already gone")), chat.state.value.history.multibotQueued)
             assertEquals(QueuedEdit.TOO_LATE_NOTICE, reader.state.value.actionError)
             assertFalse(transport.sent.contains("steer_session"))
-        } finally { reader.close(); connection.close() }
+        } finally { lease.close(); reader.close(); connection.close() }
     }
 
     @Test fun deleteKeepsTheItemWhenTheDaemonCannotCancelIt(): Unit = runBlocking {
@@ -157,6 +161,7 @@ class MultibotQueuedTrayTest {
         val connection = MultibotConnection("h", { transport }, 5_000)
         val session = MultibotSessionSummary("s", "claude", "Demo", "/repo", "/p.jsonl", 1000, false).toTmuxSession("h")
         val reader = reader(connection, session)
+        val lease = reader.observe(pane = false)
         try {
             reader.start()
             val chat = reader.chatHistory(AgentKind.CLAUDE, "/repo")
@@ -169,7 +174,7 @@ class MultibotQueuedTrayTest {
             transport.emit("""{"event":"prompt_status","session_id":"s","message_id":"q-6","status":"not_found"}""")
             withTimeout(5_000) { chat.state.first { state -> state.history.multibotQueued.any { it.queueId == "q-6" } } }
             assertEquals(listOf(MultibotQueuedPrompt("q-6", "Keep me")), chat.state.value.history.multibotQueued)
-        } finally { reader.close(); connection.close() }
+        } finally { lease.close(); reader.close(); connection.close() }
     }
 
     private fun reader(connection: MultibotConnection, session: dev.multiprompt.companion.model.TmuxSession) = SessionReaderConnection(

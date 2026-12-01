@@ -506,6 +506,7 @@ class SessionReaderConnection(
         val connection = multibotConnection ?: return QueuedEdit.Outcome.TooLate
         val session = multibotSession ?: return QueuedEdit.Outcome.TooLate
         if (text.isBlank()) return QueuedEdit.Outcome.Lost("Message is empty or invalid")
+        val history = multibotHistory ?: (chatHistory(agent, session.workingDirectory) as MultibotHistoryReader)
         val cancelled = try {
             connection.cancelQueuedPrompt(session, messageId)
         } catch (cancelled: CancellationException) {
@@ -514,6 +515,7 @@ class SessionReaderConnection(
             return QueuedEdit.Outcome.TooLate
         }
         if (!queuedCancelSettled(cancelled)) return QueuedEdit.Outcome.TooLate
+        history.clearQueued(messageId)
         return when (val admission = sendMultibotPrompt(text)) {
             is PromptAdmission.Rejected -> QueuedEdit.Outcome.Lost(admission.reason)
             else -> QueuedEdit.Outcome.Sent(admission)
@@ -521,7 +523,7 @@ class SessionReaderConnection(
     }
 
     private fun queuedCancelSettled(status: MultibotProtocol.Event.PromptStatus): Boolean =
-        status.status in setOf("canceled", "cancelled", "sent")
+        status.status in setOf("canceled", "cancelled")
 
     fun sendRuntimeCommand(command: String): Boolean {
         if (rejectMutation()) return false
