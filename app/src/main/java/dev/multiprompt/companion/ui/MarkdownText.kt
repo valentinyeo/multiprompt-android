@@ -148,7 +148,7 @@ fun MarkdownText(
             modifier,
             fontWeight,
             fontStyle,
-            mentionInlineContent(rendered, textFontSize, onSessionLink),
+            mentionInlineContent(rendered, textFontSize, textColor, onSessionLink),
         )
     }
     @Composable
@@ -497,21 +497,24 @@ private fun MarkdownTable(
                     val length = runs.sumOf { it.text.length }
                     cellAt += length
                     if (c < columns - 1) cellAt += 1
+                    val rendered = markdownChatAnnotated(
+                        runs,
+                        linkColor,
+                        cellCodeColor,
+                        cellCodeBg,
+                        FontFamily.Monospace,
+                        mentionChats,
+                        onSessionLink,
+                    ) { openMarkdownUrl(context, it) }
+                    val cellFontSize = if (LocalReaderStyle.current) ReaderCodeTextSize * (fontSize.value / ReaderTextSize.value) else if (LocalMaterial3.current) MaterialTheme.typography.bodyMedium.fontSize * (fontSize.value / 15f) else (fontSize.value * 0.92f).sp
                     MarkdownLinkedText(
-                        markdownChatAnnotated(
-                            runs,
-                            linkColor,
-                            cellCodeColor,
-                            cellCodeBg,
-                            FontFamily.Monospace,
-                            mentionChats,
-                            onSessionLink,
-                        ) { openMarkdownUrl(context, it) }.marked.marking(at, matchHits, activeHit, kitColors),
-                        fontSize = if (LocalReaderStyle.current) ReaderCodeTextSize * (fontSize.value / ReaderTextSize.value) else if (LocalMaterial3.current) MaterialTheme.typography.bodyMedium.fontSize * (fontSize.value / 15f) else (fontSize.value * 0.92f).sp,
+                        rendered.marked.marking(at, matchHits, activeHit, kitColors),
+                        fontSize = cellFontSize,
                         lineHeight = if (LocalReaderStyle.current) ReaderCodeLineHeight * (fontSize.value / ReaderTextSize.value) else TextUnit.Unspecified,
                         color = color,
                         modifier = Modifier.testTag("md-cell").padding(horizontal = 8.dp, vertical = 5.dp),
                         fontWeight = if (rowIndex == 0) { if (LocalMaterial3.current) FontWeight.SemiBold else FontWeight.Bold } else FontWeight.Normal,
+                        inlineContent = mentionInlineContent(rendered, cellFontSize, color, onSessionLink),
                     )
                 }
                 if (rowIndex < rows.lastIndex) cellAt += 1
@@ -632,15 +635,16 @@ private fun AnnotatedString.Builder.appendChatSessionLinked(
 private fun mentionInlineContent(
     rendered: ChatInlineText,
     fontSize: TextUnit,
+    textColor: Color,
     onSessionLink: ((String) -> Unit)?,
 ): Map<String, InlineTextContent> {
     if (rendered.mentions.isEmpty()) return emptyMap()
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val badge = with(density) { MentionBadgeSize.roundToPx() }
-    val clickable = onSessionLink != null
-    val textStyle = TextStyle(fontFamily = chatFontFamily(), fontSize = fontSize, lineHeight = fontSize)
-    return remember(rendered, fontSize, density, badge, clickable) {
+    val open = onSessionLink
+    val textStyle = TextStyle(fontFamily = chatFontFamily(), fontSize = fontSize, lineHeight = fontSize, color = textColor)
+    return remember(rendered, fontSize, textColor, density, badge, open) {
         rendered.mentions.associate { mention ->
             val measured = measurer.measure(AnnotatedString(mention.label), style = textStyle).size
             val height = maxOf(measured.height, badge).coerceAtLeast(1)
@@ -652,8 +656,11 @@ private fun mentionInlineContent(
                     PlaceholderVerticalAlign.TextCenter,
                 ),
             ) { _ ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    MentionTargetBadge(mention.session, clickable) { onSessionLink?.invoke(mention.session) }
+                Row(
+                    modifier = if (open != null) Modifier.clickable(onClickLabel = "Open ${mention.session}") { open(mention.session) } else Modifier,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MentionTargetBadge(mention.session)
                     BasicText(mention.label, style = textStyle, maxLines = 1)
                 }
             }
@@ -664,13 +671,12 @@ private fun mentionInlineContent(
 internal val MentionBadgeSize = 14.dp
 
 @Composable
-internal fun MentionTargetBadge(session: String, clickable: Boolean, onClick: (() -> Unit)?) {
+internal fun MentionTargetBadge(session: String) {
     val tint = LiveMention.badgeColor(LocalSunlight.current)
     Box(
         Modifier
             .size(MentionBadgeSize)
-            .background(tint.copy(alpha = 0.18f), RoundedCornerShape(percent = 50))
-            .then(if (clickable && onClick != null) Modifier.clickable(onClickLabel = "Open $session", onClick = onClick) else Modifier),
+            .background(tint.copy(alpha = 0.18f), RoundedCornerShape(percent = 50)),
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.size(6.dp).background(tint, RoundedCornerShape(percent = 50)))

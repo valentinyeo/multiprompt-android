@@ -2,7 +2,9 @@ package dev.multiprompt.companion.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
+import dev.multiprompt.companion.reader.ChatSessionLink
 import dev.multiprompt.companion.reader.MentionChat
+import dev.multiprompt.companion.reader.SessionNameSpan
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -53,6 +55,45 @@ class MarkdownSessionLinkTest {
         assertTrue(styles.any { it.item.color == SlateInlineCode })
         assertTrue(styles.any { it.item.background == Color.DarkGray })
         assertTrue(styles.any { it.item.fontFamily == FontFamily.Monospace })
+    }
+
+    private fun willTrace(text: String) = chatRuns(LiveMention.visible(text))
+
+    @Test fun aWireMentionWithASessionIdResolvesToOneMentionSlot() {
+        val rendered = willTrace("Check with @HT Product Lead{live-product-5511} before merging.")
+        assertEquals("Check with @HT Product Lead before merging.", rendered.marked.text)
+        val slot = rendered.mentions.single()
+        assertEquals("@HT Product Lead", slot.label)
+        assertEquals("live-product-5511", slot.session)
+    }
+
+    @Test fun aWireMentionResolvesThroughTheWholeRenderPipeline() {
+        val shown = LiveMention.visible("Ask @HT Product Lead{live-product-5511} now.")
+        assertEquals(
+            listOf(SessionNameSpan(4, 20, "live-product-5511")),
+            ChatSessionLink.spans(shown, chats),
+        )
+        assertEquals("@HT Product Lead", shown.substring(4, 20))
+    }
+
+    @Test fun aTableCellCarriesItsOwnMentionSlot() {
+        val table = MarkdownParser.parse(
+            LiveMention.visible("| Owner | Target |\n| --- | --- |\n| @HT Product Lead{live-product-5511} | done |"),
+        ).filterIsInstance<MdBlock.Table>().single()
+        val rendered = markdownChatAnnotated(
+            table.rows.single().first(),
+            Color.Gray,
+            Color.Black,
+            Color.DarkGray,
+            FontFamily.Monospace,
+            chats,
+            {},
+            null,
+        )
+        val slot = rendered.mentions.single()
+        assertEquals("@HT Product Lead", slot.label)
+        assertEquals("live-product-5511", slot.session)
+        assertEquals("@HT Product Lead", rendered.marked.text)
     }
 
     @Test fun renderedQuoteDropsChevrons() {

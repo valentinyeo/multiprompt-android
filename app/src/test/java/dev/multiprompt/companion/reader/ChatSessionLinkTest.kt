@@ -37,4 +37,18 @@ class ChatSessionLinkTest {
     @Test fun matchingRespectsDisplayedCase() {
         assertTrue(ChatSessionLink.spans("Ask multi bot android verifiy.", chats).isEmpty())
     }
+
+    @Test fun aStrippedAtNameStillLinksTheWholeMention() {
+        val shown = dev.multiprompt.companion.ui.LiveMention.visible("Ask @HT Product Lead{live-product-5511} next.")
+        assertEquals("Ask @HT Product Lead next.", shown)
+        assertEquals(listOf(SessionNameSpan(4, 20, "live-product-5511")), ChatSessionLink.spans(shown, chats))
+    }
+
+    @Test fun anAtSignInsideAWordStaysUnlinked() {
+        assertTrue(ChatSessionLink.spans("mail me@HT Product Lead now.", chats).isEmpty())
+    }
+
+    @Test fun anAtNameThatRunsOnStaysUnlinked() {
+        assertTrue(ChatSessionLink.spans("Hi @HT Product Leadhandover.", chats).isEmpty())
+    }
 }

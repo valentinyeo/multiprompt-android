@@ -37,10 +37,16 @@ object ChatSessionLink {
                 index = brace.end
                 continue
             }
-            val named = nameLinkAt(text, index, names)
+            val named = if (boundaryBefore(text, index)) nameLinkAt(text, index, names, index) else null
             if (named != null) {
                 found += named
                 index = named.end
+                continue
+            }
+            val atNamed = atNameLinkAt(text, index, names)
+            if (atNamed != null) {
+                found += atNamed
+                index = atNamed.end
                 continue
             }
             index++
@@ -75,14 +81,20 @@ object ChatSessionLink {
         return SessionNameSpan(nameStart, i, session.second)
     }
 
-    private fun nameLinkAt(text: String, pos: Int, names: List<Pair<String, String>>): SessionNameSpan? {
-        if (!boundaryBefore(text, pos)) return null
+    private fun nameLinkAt(text: String, pos: Int, names: List<Pair<String, String>>, start: Int): SessionNameSpan? {
         for ((name, session) in names) {
-            if (!text.regionMatches(pos, name, 0, name.length, ignoreCase = false)) continue
+            if (!text.regionMatches(pos, name, 0, name.length)) continue
             val after = pos + name.length
             if (!boundaryAfter(text, after)) continue
-            return SessionNameSpan(pos, after, session)
+            return SessionNameSpan(start, after, session)
         }
         return null
+    }
+
+    private fun atNameLinkAt(text: String, pos: Int, names: List<Pair<String, String>>): SessionNameSpan? {
+        if (text[pos] != '@' || !boundaryBefore(text, pos)) return null
+        val nameStart = pos + 1
+        if (nameStart >= text.length) return null
+        return nameLinkAt(text, nameStart, names, pos)
     }
 }
