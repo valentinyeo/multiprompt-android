@@ -94,6 +94,10 @@ internal object Kit {
         @Composable get() = kit().accentQueued
     val Danger: Color
         @Composable get() = kit().danger
+    val DictationPill: Color
+        @Composable get() = kit().dictationPill
+    val DictationInk: Color
+        @Composable get() = kit().dictationInk
 
     val OutlineWidth = ReaderOutlineWidth
     val CardShape = RoundedCornerShape(20.dp)
@@ -126,10 +130,11 @@ internal object Kit {
 internal fun Modifier.kitSurface(
     shape: androidx.compose.ui.graphics.Shape = Kit.PillShape,
     fill: Color? = null,
+    border: Color? = null,
 ): Modifier {
     val colors = kit()
     val paint = fill ?: colors.surface
-    return background(paint, shape).border(Kit.OutlineWidth, colors.outline, shape).clip(shape)
+    return background(paint, shape).border(Kit.OutlineWidth, border ?: colors.outline, shape).clip(shape)
 }
 
 @Composable
@@ -146,11 +151,11 @@ internal fun KitMiniButton(
         modifier
             .size(Kit.MiniControlSize)
             .alpha(if (enabled) 1f else 0.45f)
-            .kitSurface(CircleShape)
+            .clip(CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, description, Modifier.size(Kit.MiniIconSize), tint = tint ?: colors.text)
+        Icon(icon, description, Modifier.size(Kit.MiniIconSize), tint = tint ?: colors.textMuted)
     }
 }
 
@@ -174,10 +179,15 @@ internal fun KitOptionPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = kit()
     Box(
         modifier
             .height(Kit.MiniControlSize)
-            .kitSurface(Kit.PillShape, if (selected) Kit.SurfaceRaised else Kit.Surface)
+            .kitSurface(
+                Kit.PillShape,
+                if (selected) colors.surfaceRaised else colors.surface,
+                if (selected) colors.text else null,
+            )
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
@@ -185,7 +195,7 @@ internal fun KitOptionPill(
         Text(
             text,
             style = Kit.Hint.copy(fontWeight = FontWeight.Medium),
-            color = if (selected) Kit.Text else Kit.TextMuted,
+            color = if (selected) colors.text else colors.textMuted,
             maxLines = 1,
             softWrap = false,
         )
@@ -446,9 +456,10 @@ internal fun KitQueuedTray(
 }
 
 @Composable
-internal fun KitQueuedTag(text: String = "Queued") {
+internal fun KitQueuedTag(modifier: Modifier = Modifier, text: String = "Queued") {
     Text(
         text,
+        modifier = modifier,
         style = Kit.Label.copy(letterSpacing = 0.5.sp),
         color = Kit.AccentQueued,
         maxLines = 1,

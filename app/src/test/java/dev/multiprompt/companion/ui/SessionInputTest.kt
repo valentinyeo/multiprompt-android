@@ -189,15 +189,6 @@ class SessionInputTest {
         compose.onNode(hasSetTextAction()).assertTextEquals("buy milk and eggs.")
     }
 
-    @Test fun aCanceledStopNeverAppliesTheFinalTranscript() {
-        render()
-        val dictation = f.field<MutableStateFlow<DictationState>>(f.app.deepgramDictation, "_state")
-        compose.runOnIdle { dictation.value = DictationState(DictationStatus.LISTENING, "buy", true, sessionKey = "${f.host.id}::one") }
-        compose.onNodeWithContentDescription("Cancel dictation").performClick()
-        compose.runOnIdle { dictation.value = DictationState(DictationStatus.IDLE, "buy milk", true, sessionKey = "${f.host.id}::one") }
-        compose.onNodeWithText("buy milk").assertDoesNotExist()
-    }
-
     @Test fun terminalKeystrokesStampInputNotVisitsAndQueriesDoNot() {
         val tracker = TerminalInputTracker { f.model.stampSessionInput(f.session) }
         tracker.isCtrlActive()

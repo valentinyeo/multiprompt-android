@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -43,33 +42,24 @@ private const val LevelBars = 9
 internal fun DictationPill(
     level: StateFlow<Float>,
     enabled: Boolean,
-    onCancel: () -> Unit,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier.height(Kit.ControlInnerSize).kitSurface(Kit.PillShape, Kit.SurfaceRaised)
-            .padding(start = 4.dp, end = 8.dp)
-            .testTag("dictation-pill"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Box(
-            Modifier.size(28.dp).clip(CircleShape).background(Kit.Text)
+    val ink = Kit.DictationInk
+    Box(modifier.testTag("dictation-pill"), contentAlignment = Alignment.Center) {
+        Row(
+            Modifier.height(Kit.ControlInnerSize).clip(Kit.PillShape).background(Kit.DictationPill, Kit.PillShape)
                 .clickable(enabled = enabled, role = Role.Button, onClick = onStop)
                 .semantics { contentDescription = "Stop dictation" }
-                .testTag("dictation-stop"),
-            contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Default.Stop, null, Modifier.size(14.dp), tint = Kit.Page) }
-        LevelMark(level, Kit.Text)
-        DictationClock(Kit.TextSecondary)
-        Box(
-            Modifier.size(24.dp).clip(CircleShape).background(Kit.Outline)
-                .clickable(enabled = enabled, role = Role.Button, onClick = onCancel)
-                .semantics { contentDescription = "Cancel dictation" }
-                .testTag("dictation-cancel"),
-            contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Default.Close, null, Modifier.size(14.dp), tint = Kit.TextSecondary) }
+                .testTag("dictation-stop")
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(Icons.Default.Stop, null, Modifier.size(12.dp), tint = ink)
+            LevelMark(level, ink)
+            DictationClock(ink)
+        }
     }
 }
 

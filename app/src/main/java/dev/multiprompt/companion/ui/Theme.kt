@@ -287,6 +287,8 @@ internal data class KitPalette(
     val accentUnread: Color,
     val accentQueued: Color,
     val danger: Color,
+    val dictationPill: Color,
+    val dictationInk: Color,
 )
 
 internal fun kitPalette(sunlight: Boolean) = if (sunlight) {
@@ -303,6 +305,8 @@ internal fun kitPalette(sunlight: Boolean) = if (sunlight) {
         accentUnread = AlabasterAccentUnread,
         accentQueued = Color(0xFF9A6414),
         danger = Color(0xFFA2191F),
+        dictationPill = Color(0xFF18181B),
+        dictationInk = Color(0xFFFFFFFF),
     )
 } else {
     KitPalette(
@@ -318,6 +322,8 @@ internal fun kitPalette(sunlight: Boolean) = if (sunlight) {
         accentUnread = ReaderChoiceBlue,
         accentQueued = ReaderQueuedAmber,
         danger = ReaderDanger,
+        dictationPill = ReaderForeground,
+        dictationInk = Color(0xFF18181B),
     )
 }
 

@@ -8,7 +8,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.outlined.Image as OutlinedImage
 import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import android.text.format.DateUtils
@@ -94,13 +95,13 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Mic
@@ -3169,10 +3170,10 @@ internal fun ReaderTopBar(
                     Modifier.align(Alignment.CenterStart),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    KitRoundButton(onClick = onBack, modifier = Modifier.minimumInteractiveComponentSize(), icon = Icons.AutoMirrored.Filled.ArrowBack, description = "Back")
+                    KitRoundButton(onClick = onBack, modifier = Modifier.minimumInteractiveComponentSize(), icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft, description = "Back")
                 }
                 Row(
-                    Modifier.align(Alignment.Center).padding(horizontal = Kit.ControlInnerSize + ReaderScreenPadding),
+                    Modifier.align(Alignment.Center).padding(horizontal = Kit.ControlHeight + ReaderScreenPadding + Kit.ControlGap),
                     horizontalArrangement = Arrangement.Center,
                 ) {
                     Row(
@@ -3455,7 +3456,6 @@ internal fun ReaderScreen(
     }
     var mentionPicks by remember(connection) { mutableStateOf(emptyList<MentionChat>()) }
     var dictationBefore by remember(connection) { mutableStateOf(DictationDraft.captured("")) }
-    var dictationCanceled by remember(connection) { mutableStateOf(false) }
     val dictationSubmissionStarted = remember(connection) { AtomicBoolean(false) }
     var pendingPromptAction by remember(connection) { mutableStateOf<Long?>(null) }
     var recordingPrompt by remember(connection) { mutableStateOf(false) }
@@ -3796,7 +3796,6 @@ internal fun ReaderScreen(
     }
     val startDictation = {
         dictationBefore = DictationDraft.captured(promptField.value.text)
-        dictationCanceled = false
         dictationSubmissionStarted.set(false)
         microphoneError = null
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
@@ -3806,14 +3805,6 @@ internal fun ReaderScreen(
         } else {
             microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
-    }
-
-    val cancelDictation = {
-        dictationCanceled = true
-        dictationSubmissionStarted.set(false)
-        sendAfterDictation = false
-        dictation.discard()
-        setPrompt(dictationBefore.restored())
     }
 
     LaunchedEffect(acceptedQueuedPrompts, queuedDraft) {
@@ -3848,7 +3839,7 @@ internal fun ReaderScreen(
     LaunchedEffect(dictationState.transcript, dictationState.status) {
         val live = dictation.state.value.takeIf { it.sessionKey == sessionKey }?.status
             ?: DictationStatus.IDLE
-        val next = DictationDraft.spokenPrompt(dictationBefore, dictationState.transcript, live, dictationCanceled)
+        val next = DictationDraft.spokenPrompt(dictationBefore, dictationState.transcript, live, canceled = false)
             ?: return@LaunchedEffect
         setPrompt(next)
     }
@@ -4183,34 +4174,6 @@ internal fun ReaderScreen(
             )
         }
     }
-    if (multibotOptionsOpen) {
-        MultibotOptionsSheet(
-            agent = session.multibotAgent,
-            options = reader.multibotOptions,
-            harnesses = multibotHarnesses,
-            workers = session.multibotSubworkers.size,
-            onSelect = { connection.setMultibotOptions(it) },
-            onAddImage = {
-                multibotOptionsOpen = false
-                pickImages()
-            },
-            onAddFile = {
-                multibotOptionsOpen = false
-                filePicker.launch(arrayOf("*/*"))
-            },
-            onSwitchAi = {
-                multibotOptionsOpen = false
-                connection.loadHarnesses()
-                menuPage = ReaderMenuPage.SWITCH_AI
-                menuExpanded = true
-            },
-            onWorkers = {
-                multibotOptionsOpen = false
-                workersOpen = true
-            },
-            onDismiss = { multibotOptionsOpen = false },
-        )
-    }
     if (historyDialogOpen) {
         SessionHistorySheet(connection.historyPages, connection::loadOlderHistoryPage) {
             historyDialogOpen = false
@@ -4243,13 +4206,14 @@ internal fun ReaderScreen(
     BackHandler {
         when {
             searchOpen -> closeSearch()
+            multibotOptionsOpen -> multibotOptionsOpen = false
             pageOpen -> pageOpen = false
             computerOpen -> setComputerOpen(false)
             else -> onBack()
         }
     }
     Scaffold(
-        floatingActionButtonPosition = androidx.compose.material3.FabPosition.Center,
+        floatingActionButtonPosition = androidx.compose.material3.FabPosition.End,
         floatingActionButton = {
             if (!pageOpen && !computerOpen && (if (historyChat) chatListState.canScrollBackward else scrollState.canScrollForward)) {
                 val count = if (historyChat) newBelow else 0
@@ -4858,11 +4822,31 @@ internal fun ReaderScreen(
                     },
                     onDelete = cancelQueuedPrompt,
                 )
-                if (session.isMultibot) {
-                    MultibotOptionsSummary(
+                if (session.isMultibot && multibotOptionsOpen) {
+                    MultibotOptionsPanel(
                         agent = session.multibotAgent,
                         options = reader.multibotOptions,
                         harnesses = multibotHarnesses,
+                        workers = session.multibotSubworkers.size,
+                        onSelect = { connection.setMultibotOptions(it) },
+                        onAddImage = {
+                            multibotOptionsOpen = false
+                            pickImages()
+                        },
+                        onAddFile = {
+                            multibotOptionsOpen = false
+                            filePicker.launch(arrayOf("*/*"))
+                        },
+                        onSwitchAi = {
+                            multibotOptionsOpen = false
+                            connection.loadHarnesses()
+                            menuPage = ReaderMenuPage.SWITCH_AI
+                            menuExpanded = true
+                        },
+                        onWorkers = {
+                            multibotOptionsOpen = false
+                            workersOpen = true
+                        },
                     )
                 }
                 val fills = composerFills()
@@ -4874,16 +4858,24 @@ internal fun ReaderScreen(
                             KitInnerButton(
                                 onClick = {
                                     if (session.isMultibot) {
-                                        connection.loadHarnesses()
-                                        multibotOptionsOpen = true
+                                        if (multibotOptionsOpen) {
+                                            multibotOptionsOpen = false
+                                        } else {
+                                            connection.loadHarnesses()
+                                            multibotOptionsOpen = true
+                                        }
                                     } else {
                                         attachMenuSection = null
                                         attachMenuExpanded = true
                                     }
                                 },
                                 enabled = !reader.sending,
-                                icon = Icons.Default.Add,
-                                description = if (session.isMultibot) "Chat options" else "Attach",
+                                icon = if (session.isMultibot && multibotOptionsOpen) Icons.Default.Close else Icons.Default.Add,
+                                description = when {
+                                    !session.isMultibot -> "Attach"
+                                    multibotOptionsOpen -> "Close chat options"
+                                    else -> "Chat options"
+                                },
                                 fill = fills.soft,
                                 tint = fills.softInk,
                             )
@@ -5177,7 +5169,7 @@ internal fun ReaderScreen(
                                 Box(Modifier.fillMaxWidth().heightIn(min = Kit.ControlInnerSize).padding(vertical = Kit.ControlTextInset).skillPills(skillSpans, laidOut, kitColors)) {
                                     if (prompt.isEmpty()) {
                                         Text(
-                                            "Message ${session.displayName}",
+                                            if (working) "Queue another message..." else "Message ${session.displayName}",
                                             style = composerText,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -5195,18 +5187,17 @@ internal fun ReaderScreen(
                         DictationPill(
                             level = dictation.level,
                             enabled = !reader.sending && !sendAfterDictation && pendingPromptAction == null && !recordingPrompt,
-                            onCancel = cancelDictation,
                             onStop = { dictation.stop() },
                         )
                     } else {
                         KitInnerButton(onClick = {
                                 if (dictationState.configured) startDictation()
                                 else apiKeyDialogVisible = true
-                            }, enabled = !reader.sending, icon = Icons.Default.Mic, description = "Start dictation", fill = fills.soft, tint = fills.softInk)
+                            }, enabled = !reader.sending, icon = Icons.Default.Mic, description = "Start dictation", fill = Color.Transparent, outlined = false, tint = fills.softInk)
                     }
                     KitInnerControl(
                         modifier = Modifier.semantics { contentDescription = if (stopShown) "Stop" else "Send prompt" },
-                        fill = fills.strong,
+                        fill = if (stopShown || sendEnabled) fills.strong else Kit.SurfaceRaised,
                         outlined = false,
                         enabled = stopShown || sendEnabled,
                         onClick = {
@@ -5223,7 +5214,12 @@ internal fun ReaderScreen(
                         } else if (reader.sending || sendAfterDictation) {
                             CircularProgressIndicator(Modifier.size(Kit.ControlIconSize), strokeWidth = 2.dp, color = fills.strongInk)
                         } else {
-                            Icon(Icons.AutoMirrored.Filled.Send, null, Modifier.size(Kit.ControlIconSize), tint = fills.strongInk)
+                            Icon(
+                                Icons.Default.ArrowUpward,
+                                null,
+                                Modifier.size(Kit.ControlIconSize),
+                                tint = if (sendEnabled) fills.strongInk else Kit.TextMuted,
+                            )
                         }
                     }
                 }
@@ -6508,7 +6504,7 @@ private fun NativeSkillPicker(
 }
 
 @Composable
-internal fun MultibotOptionsSheet(
+internal fun MultibotOptionsPanel(
     agent: String,
     options: MultibotSessionOptions,
     harnesses: List<MultibotHarnessChoice>,
@@ -6518,84 +6514,62 @@ internal fun MultibotOptionsSheet(
     onAddFile: () -> Unit,
     onSwitchAi: () -> Unit,
     onWorkers: () -> Unit,
-    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val caps = MultibotOptions.capabilities(agent)
     val models = remember(agent, harnesses) { MultibotOptions.modelChoices(agent, harnesses) }
     val permissionPills = MultibotOptions.composerPermissionChoices
-    KitSheet(onDismiss = onDismiss) {
-        Text("Options", style = Kit.Heading, color = Kit.Text)
-        KitSheetScrollColumn {
-            if (caps.model) {
-                KitSectionLabel("Model")
-                KitRowPills(Modifier.testTag("options-model-pills")) {
-                    models.forEach { model ->
-                        KitOptionPill(
-                            text = model.label,
-                            selected = options.model == model.id,
-                            onClick = { onSelect(MultibotOptions.toggleModel(options, model.id)) },
-                        )
-                    }
-                }
-            }
-            if (caps.effort) {
-                KitSectionLabel("Effort")
-                KitRowPills(Modifier.testTag("options-effort-pills")) {
-                    MultibotOptions.effortChoices.forEach { choice ->
-                        KitOptionPill(
-                            text = choice.label,
-                            selected = options.effort == choice.value,
-                            onClick = { onSelect(MultibotOptions.toggleEffort(options, choice.value)) },
-                        )
-                    }
-                }
-            }
-            if (caps.permission && permissionPills.isNotEmpty()) {
-                KitSectionLabel("Permission")
-                KitRowPills(Modifier.testTag("options-permission-pills")) {
-                    permissionPills.forEach { choice ->
-                        KitOptionPill(
-                            text = choice.label,
-                            selected = options.permission == choice.value,
-                            onClick = { onSelect(MultibotOptions.togglePermission(options, choice.value)) },
-                        )
-                    }
-                }
-            }
-        }
-        KitRowPills(Modifier.testTag("options-quick-actions")) {
-            KitOptionPill(text = "Add image", selected = false, onClick = onAddImage)
-            KitOptionPill(text = "Add file", selected = false, onClick = onAddFile)
-            KitOptionPill(text = "Switch AI", selected = false, onClick = onSwitchAi)
-            if (workers > 0) KitOptionPill(text = "Workers ($workers)", selected = false, onClick = onWorkers)
-        }
-        KitSecondaryButton("Done", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
-    }
-}
-
-@Composable
-internal fun MultibotOptionsSummary(
-    agent: String,
-    options: MultibotSessionOptions,
-    harnesses: List<MultibotHarnessChoice>,
-    modifier: Modifier = Modifier,
-) {
-    val parts = remember(agent, options, harnesses) { MultibotOptions.summary(agent, options, harnesses) }
-    if (parts.isEmpty()) return
-    Row(
-        modifier.fillMaxWidth().padding(horizontal = Kit.SideChange).testTag("options-summary"),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Column(
+        modifier.fillMaxWidth().kitSurface(Kit.CardShape).padding(horizontal = Kit.SideChange, vertical = Kit.ControlGap),
+        verticalArrangement = Arrangement.spacedBy(Kit.ControlGap),
     ) {
-        parts.forEach { part ->
-            Text(
-                part,
-                style = Kit.Hint,
-                color = Kit.TextMuted,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.kitSurface(Kit.PillShape).padding(horizontal = 10.dp, vertical = 2.dp),
-            )
+        if (caps.model) {
+            KitSectionLabel("Model")
+            KitRowPills(Modifier.testTag("options-model-pills")) {
+                models.forEach { model ->
+                    KitOptionPill(
+                        text = model.label,
+                        selected = options.model == model.id,
+                        onClick = { onSelect(MultibotOptions.toggleModel(options, model.id)) },
+                    )
+                }
+            }
+        }
+        if (caps.effort) {
+            KitSectionLabel("Effort")
+            KitRowPills(Modifier.testTag("options-effort-pills")) {
+                MultibotOptions.effortChoices.forEach { choice ->
+                    KitOptionPill(
+                        text = choice.label,
+                        selected = options.effort == choice.value,
+                        onClick = { onSelect(MultibotOptions.toggleEffort(options, choice.value)) },
+                    )
+                }
+            }
+        }
+        if (caps.permission && permissionPills.isNotEmpty()) {
+            KitSectionLabel("Permission")
+            KitRowPills(Modifier.testTag("options-permission-pills")) {
+                permissionPills.forEach { choice ->
+                    KitOptionPill(
+                        text = choice.label,
+                        selected = options.permission == choice.value,
+                        onClick = { onSelect(MultibotOptions.togglePermission(options, choice.value)) },
+                    )
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().testTag("options-quick-actions"),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            KitOptionPill(text = "Add image", selected = false, onClick = onAddImage, modifier = Modifier.weight(1f))
+            KitOptionPill(text = "Add file", selected = false, onClick = onAddFile, modifier = Modifier.weight(1f))
+            KitOptionPill(text = "Switch AI", selected = false, onClick = onSwitchAi, modifier = Modifier.weight(1f))
+            if (workers > 0) {
+                KitOptionPill(text = "Workers ($workers)", selected = false, onClick = onWorkers, modifier = Modifier.weight(1f))
+            }
         }
     }
 }
@@ -6625,22 +6599,27 @@ internal fun QueuedPromptTray(
             key(prompt.queueId) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = Kit.SideChange).testTag("queued-item"),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.Top,
                 ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        KitQueuedTag()
+                    Row(
+                        Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        KitQueuedTag(Modifier.padding(top = 2.dp))
                         Text(
                             prompt.text.ifBlank { "Waiting for the message" },
                             style = Kit.Hint,
                             color = Kit.Text,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
                     }
-                    KitMiniButton(onClick = { onSendNow(prompt) }, icon = Icons.AutoMirrored.Filled.Send, description = "Send now")
-                    KitMiniButton(onClick = { onEdit(prompt) }, icon = Icons.Default.Edit, description = "Edit queued message")
-                    KitMiniButton(onClick = { onDelete(prompt) }, icon = Icons.Default.Delete, description = "Delete queued message", tint = Kit.Danger)
+                    KitMiniButton(onClick = { onSendNow(prompt) }, icon = Icons.Default.ArrowUpward, description = "Send now")
+                    KitMiniButton(onClick = { onEdit(prompt) }, icon = Icons.Outlined.Edit, description = "Edit queued message")
+                    KitMiniButton(onClick = { onDelete(prompt) }, icon = Icons.Outlined.Delete, description = "Delete queued message", tint = Kit.Danger)
                 }
             }
         }

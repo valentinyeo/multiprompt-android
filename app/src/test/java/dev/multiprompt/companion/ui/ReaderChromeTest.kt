@@ -172,8 +172,10 @@ class ReaderChromeTest {
         val stop = compose.onNodeWithTag("dictation-stop").getUnclippedBoundsInRoot()
         val meter = compose.onNodeWithTag("dictation-meter").getUnclippedBoundsInRoot()
         val timer = compose.onNodeWithTag("dictation-timer").getUnclippedBoundsInRoot()
-        assertTrue("stop, meter, timer read left to right on one row: $stop $meter $timer",
-            stop.right <= meter.left && meter.right <= timer.left && stop.top < meter.bottom && meter.top < timer.bottom)
+        assertTrue("the whole pill is one stop button: $stop $meter $timer",
+            meter.left >= stop.left && timer.right <= stop.right && meter.right <= timer.left)
+        assertTrue("stop, meter, timer share one row: $stop $meter $timer",
+            stop.top < meter.bottom && meter.top < timer.bottom)
         screenshot("dictation-during")
         val during = compose.onNodeWithTag("composer-pill").getUnclippedBoundsInRoot()
         assertEquals("dictation never hides the composer", before, during)

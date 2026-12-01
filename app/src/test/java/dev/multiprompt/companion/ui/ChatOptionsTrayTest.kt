@@ -33,10 +33,10 @@ class ChatOptionsTrayTest {
         compose.setContent { MultipromptTheme(sunlight = false) { Surface { content() } } }
     }
 
-    @Test fun optionsSheetShowsModelEffortAndPermissionPills() {
+    @Test fun optionsPanelShowsModelEffortAndPermissionPills() {
         var selected = MultibotSessionOptions()
         render {
-            MultibotOptionsSheet(
+            MultibotOptionsPanel(
                 agent = "claude",
                 options = selected,
                 harnesses = emptyList(),
@@ -46,7 +46,6 @@ class ChatOptionsTrayTest {
                 onAddFile = {},
                 onSwitchAi = {},
                 onWorkers = {},
-                onDismiss = {},
             )
         }
         listOf("Opus", "Sonnet", "Fable").forEach { compose.onNodeWithText(it).assertIsDisplayed() }
@@ -68,13 +67,12 @@ class ChatOptionsTrayTest {
         val picked = MultibotSessionOptions(model = "opus", effort = "high", permission = "ask")
         val reset = MultibotOptions.togglePermission(MultibotOptions.toggleEffort(MultibotOptions.toggleModel(picked, "opus"), "high"), "ask")
         assertEquals(MultibotSessionOptions(), reset)
-        assertEquals(emptyList<String>(), MultibotOptions.summary("claude", reset))
     }
 
-    @Test fun optionsSheetResetsTheSelectedModelPillBackToDefault() {
+    @Test fun optionsPanelResetsTheSelectedModelPillBackToDefault() {
         var selected = MultibotSessionOptions(model = "opus", effort = "high")
         render {
-            MultibotOptionsSheet(
+            MultibotOptionsPanel(
                 agent = "claude",
                 options = selected,
                 harnesses = emptyList(),
@@ -84,7 +82,6 @@ class ChatOptionsTrayTest {
                 onAddFile = {},
                 onSwitchAi = {},
                 onWorkers = {},
-                onDismiss = {},
             )
         }
         compose.onNodeWithText("Opus").performClick()
@@ -95,13 +92,13 @@ class ChatOptionsTrayTest {
         compose.runOnIdle { assertEquals("sonnet", selected.model) }
     }
 
-    @Test fun optionsSheetKeepsAddImageAddFileSwitchAiAndWorkersReachable() {
+    @Test fun optionsPanelKeepsAddImageAddFileSwitchAiAndWorkersReachable() {
         var images = 0
         var files = 0
         var switched = 0
         var workers = 0
         render {
-            MultibotOptionsSheet(
+            MultibotOptionsPanel(
                 agent = "claude",
                 options = MultibotSessionOptions(),
                 harnesses = emptyList(),
@@ -111,7 +108,6 @@ class ChatOptionsTrayTest {
                 onAddFile = { files++ },
                 onSwitchAi = { switched++ },
                 onWorkers = { workers++ },
-                onDismiss = {},
             )
         }
         compose.onNodeWithTag("options-quick-actions", useUnmergedTree = true).assertIsDisplayed()
@@ -125,26 +121,6 @@ class ChatOptionsTrayTest {
             assertEquals(1, switched)
             assertEquals(1, workers)
         }
-    }
-
-    @Test fun optionsSummaryNamesOnlyTheOptionsThatDifferFromDefault() {
-        assertEquals(emptyList<String>(), MultibotOptions.summary("claude", MultibotSessionOptions()))
-        assertEquals(listOf("Opus", "Max", "Full access"), MultibotOptions.summary("claude", MultibotSessionOptions("opus", "max", "full_access")))
-        assertEquals(emptyList<String>(), MultibotOptions.summary("shell", MultibotSessionOptions("opus", "max", "full_access")))
-    }
-
-    @Test fun summaryPillRendersOnlyNonDefaultOptions() {
-        render {
-            MultibotOptionsSummary(agent = "claude", options = MultibotSessionOptions(model = "sonnet", effort = "high"), harnesses = emptyList())
-        }
-        compose.onNodeWithTag("options-summary", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Sonnet").assertIsDisplayed()
-        compose.onNodeWithText("High").assertIsDisplayed()
-    }
-
-    @Test fun emptyOptionsRenderNoSummary() {
-        render { MultibotOptionsSummary(agent = "claude", options = MultibotSessionOptions(), harnesses = emptyList()) }
-        compose.onNodeWithTag("options-summary", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test fun queuedTrayShowsCountPreviewAndThreeActions() {

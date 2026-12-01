@@ -152,7 +152,7 @@ wait_for_text 'open the terminal to run it'
 shot multibot-terminal-command
 clear_field 'Message Android claude'
 tap_desc 'Chat options'
-wait_for_text 'Options'
+wait_for_text 'Effort'
 wait_for_text 'High'
 tap_text 'High'
 if ! select_node text Ask >/dev/null 2>&1; then
@@ -160,7 +160,7 @@ if ! select_node text Ask >/dev/null 2>&1; then
     wait_for_text 'Ask'
 fi
 tap_text 'Ask'
-tap_text 'Done'
+tap_desc 'Close chat options'
 fill 'Message Android claude' 'OPTIONS_ANDROID_217'
 tap_desc 'Send prompt'
 wait_for_text CLAUDE_STUB_OPTIONS_217
