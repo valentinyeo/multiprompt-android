@@ -2160,36 +2160,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         sessionReads.migrateSession(previous, updated)
         pinnedChats.migrateSession(previous, updated)
         workspaceStore.migrateSession(previous, updated)
-        val from = SessionReadStore.key(previous.hostId, previous.name)
-        val to = SessionReadStore.key(updated.hostId, updated.name)
-        val sameKey = from == to
-        _state.update { state ->
-            state.copy(
-                sessions = state.sessions.map { item ->
-                    if (item.hostId == previous.hostId && item.name == previous.name) updated else item
-                },
-                readerSession = state.readerSession?.takeIf {
-                    it.hostId == previous.hostId && it.name == previous.name
-                }?.let { updated } ?: state.readerSession,
-                userSelectedSessionKey = if (sameKey) state.userSelectedSessionKey else renameSessionKey(state.userSelectedSessionKey, from, to),
-                unreadSessionKeys = state.unreadSessionKeys.map { if (it == from) to else it }.toSet(),
-                unreadCounts = renameSessionKeys(state.unreadCounts, from, to),
-                repliedSessionKeys = state.repliedSessionKeys.map { if (it == from) to else it }.toSet(),
-                archivedSessionKeys = state.archivedSessionKeys.map { if (it == from) to else it }.toSet(),
-                pinnedSessionKeys = state.pinnedSessionKeys.map { if (it == from) to else it },
-                sessionWorkspaceIds = renameSessionKeys(state.sessionWorkspaceIds, from, to),
-                sessionInteractionEpochSeconds = renameSessionKeys(state.sessionInteractionEpochSeconds, from, to),
-                waitingIdleObservations = renameSessionKeys(state.waitingIdleObservations, from, to),
-                readerSwipeOrder = state.readerSwipeOrder.map { if (it == from) to else it },
-            )
-        }
+        _state.update { it.migrateSession(previous, updated) }
     }
-
-    private fun renameSessionKey(key: String?, from: String, to: String): String? =
-        key?.takeIf { it.isNotEmpty() }?.let { if (it == from) to else it }
-
-    private fun <T> renameSessionKeys(map: Map<String, T>, from: String, to: String): Map<String, T> =
-        map.entries.associate { (key, value) -> if (key == from) to to value else key to value }
 
     fun restartNewest(session: TmuxSession) {
         if (session.isMultibot || rejectMultibot(session.hostId)) {
