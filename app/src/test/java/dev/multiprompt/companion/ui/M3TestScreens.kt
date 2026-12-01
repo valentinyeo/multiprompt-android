@@ -105,7 +105,7 @@ private fun InboxFixture(screen: M3Screen, material3: Boolean, sunlight: Boolean
         onStartNewSession = {},
         onSetNewestSessionsAtBottom = {},
         onSetAllSplitOnRight = {},
-        appTheme = if (sunlight) AppTheme.SUNLIGHT else AppTheme.DARK,
+        appTheme = if (sunlight) AppTheme.DAY else AppTheme.DARK,
         onSetAppTheme = {},
         onClearSessionActionError = {},
         readerDefaultFontScale = 1f,

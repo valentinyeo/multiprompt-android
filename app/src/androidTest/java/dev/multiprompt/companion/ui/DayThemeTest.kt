@@ -48,7 +48,7 @@ class DayThemeTest {
             val theme = if (sunlight) "light" else "dark"
             compose.activityRule.scenario.recreate()
             compose.activityRule.scenario.onActivity { activity ->
-                ViewModelProvider(activity)[MainViewModel::class.java].setAppTheme(if (sunlight) AppTheme.SUNLIGHT else AppTheme.DARK)
+                ViewModelProvider(activity)[MainViewModel::class.java].setAppTheme(if (sunlight) AppTheme.DAY else AppTheme.DARK)
             }
             compose.waitForIdle()
             compose.onNodeWithText("Sign in").assertIsDisplayed()

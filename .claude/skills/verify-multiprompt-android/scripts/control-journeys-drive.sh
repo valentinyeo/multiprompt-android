@@ -58,11 +58,11 @@ sudo cat /home/verifyssh/receipts.txt > "$EVIDENCE/reader-controls-host.txt"
 open_control_menu Display
 wait_for_text 'Show terminal details'
 control_state reader-controls-display display 'Show terminal details'
-if select_node contains 'Sunlight mode off' >/dev/null 2>&1; then
-    tap_text 'Sunlight mode off'
+if select_node contains 'Day mode off' >/dev/null 2>&1; then
+    tap_text 'Day mode off'
     wait_for_absence 'Use default font size'
     open_control_menu Display
-    wait_for_text 'Sunlight mode on'
+    wait_for_text 'Day mode on'
 fi
 tap_text 'Show terminal details'
 wait_for_absence 'Use default font size'
@@ -75,17 +75,17 @@ wait_for_absence 'Use default font size'
 open_control_menu Display
 wait_for_text 'Show terminal details'
 control_state reader-controls-details-off display 'Show terminal details'
-tap_text 'Sunlight mode on'
+tap_text 'Day mode on'
 wait_for_absence 'Use default font size'
-control_state reader-controls-sunlight reader VERIFY_RENAMED_2653
+control_state reader-controls-day reader VERIFY_RENAMED_2653
 open_control_menu Display
-wait_for_text 'Sunlight mode off'
-control_state reader-controls-sunlight-on display 'Sunlight mode off'
-tap_text 'Sunlight mode off'
+wait_for_text 'Day mode off'
+control_state reader-controls-day-on display 'Day mode off'
+tap_text 'Day mode off'
 wait_for_absence 'Use default font size'
 open_control_menu Display
-wait_for_text 'Sunlight mode on'
-control_state reader-controls-sunlight-off display 'Sunlight mode on'
+wait_for_text 'Day mode on'
+control_state reader-controls-day-off display 'Day mode on'
 adb shell input keyevent KEYCODE_BACK
 printf 'READER_RENAME_DISPLAY_CONTROLS_OK\n' | tee "$EVIDENCE/reader-controls-proof.txt"
 source "$scripts/reader-menu-drive.sh"

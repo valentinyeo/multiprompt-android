@@ -37,6 +37,7 @@ private fun Color.shifted(delta: Int): Color {
 fun chatBubbleLook(fill: Color): ChatBubbleLook =
     if (fill == ReaderUserCard) ChatBubbleLook(fill, fill, ReaderOutline)
     else if (fill == ReaderCard) ChatBubbleLook(fill, fill, ReaderOutline)
+    else if (fill == ChatBubbleUserLight || fill == ChatBubbleAgentLight) ChatBubbleLook(fill, fill, AlabasterOutline)
     else if (fill.luminance() < 0.5f) ChatBubbleLook(fill.shifted(8), fill, fill.shifted(12))
     else ChatBubbleLook(fill.shifted(6), fill, fill.shifted(-22))
 

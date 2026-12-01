@@ -274,18 +274,18 @@ class DesignKitTest {
 
     @Test
     fun segmentedSelectsAndPaintsTheRaisedFill() {
-        var picked by mutableStateOf("Dark")
+        var picked by mutableStateOf("Night")
         compose.setContent {
             Page {
                 Column(Modifier.testTag("segmented")) {
-                    KitSegmented(listOf("System" to "System", "Dark" to "Dark", "Sunlight" to "Sunlight"), picked, { picked = it })
+                    KitSegmented(listOf("System" to "System", "Night" to "Night", "Day" to "Day"), picked, { picked = it })
                 }
             }
         }
         val before = capture("segmented")
         assertPixel(before, before.width / 2, before.height / 2 - 14, night.surfaceRaised, "selected segment")
-        compose.onNodeWithText("Sunlight").performClick()
-        compose.runOnIdle { assertEquals("Sunlight", picked) }
+        compose.onNodeWithText("Day").performClick()
+        compose.runOnIdle { assertEquals("Day", picked) }
     }
 
     @Test

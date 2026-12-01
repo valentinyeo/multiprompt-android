@@ -422,7 +422,7 @@ private fun AppScreens(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
     val sunlight = when (state.appTheme) {
         AppTheme.SYSTEM -> !systemDark
         AppTheme.DARK -> false
-        AppTheme.SUNLIGHT -> true
+        AppTheme.DAY -> true
     }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -1426,12 +1426,12 @@ internal fun SessionsScreen(
     sunlight = when (appTheme) {
         AppTheme.SYSTEM -> !isSystemInDarkTheme()
         AppTheme.DARK -> false
-        AppTheme.SUNLIGHT -> true
+        AppTheme.DAY -> true
     },
     material3 = material3,
     readerStyle = !material3,
 ) {
-    val sunlight = appTheme == AppTheme.SUNLIGHT || (appTheme == AppTheme.SYSTEM && !isSystemInDarkTheme())
+    val sunlight = appTheme == AppTheme.DAY || (appTheme == AppTheme.SYSTEM && !isSystemInDarkTheme())
     var workspaceDialogVisible by remember { mutableStateOf(false) }
     var workspaceName by remember { mutableStateOf("") }
     var workspaceError by remember { mutableStateOf<String?>(null) }
@@ -1765,7 +1765,7 @@ internal fun SessionsScreen(
                         Column(Modifier.padding(vertical = Kit.SideChange), verticalArrangement = Arrangement.spacedBy(Kit.ControlGap)) {
                             Text("Theme", Modifier.padding(horizontal = Kit.SideChange), style = Kit.Body, color = Kit.Text)
                             KitSegmented(
-                                listOf(AppTheme.SYSTEM to "System", AppTheme.DARK to "Dark", AppTheme.SUNLIGHT to "Sunlight"),
+                                listOf(AppTheme.SYSTEM to "System", AppTheme.DARK to "Night", AppTheme.DAY to "Day"),
                                 appTheme,
                                 onSetAppTheme,
                             )
@@ -2701,15 +2701,20 @@ private fun SessionLeadingIcon(session: TmuxSession, unread: Boolean) {
         session.liveChat -> Icons.Outlined.Terminal
         else -> Icons.Outlined.FolderOpen
     }
+    val tint = if (unread) Kit.TextSecondary else Kit.TextMuted
+    val day = LocalSunlight.current
     Box(
-        Modifier.size(16.dp).semantics { contentDescription = "Session icon ${session.name}" },
+        Modifier
+            .size(16.dp)
+            .background(if (day) AlabasterFaviconTile else Color.Transparent, chromeShape(RoundedCornerShape(percent = 50)))
+            .semantics { contentDescription = "Session icon ${session.name}" },
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             glyph,
             null,
-            Modifier.size(16.dp),
-            tint = if (unread) Kit.TextSecondary else Kit.TextMuted,
+            Modifier.size(if (day) 12.dp else 16.dp),
+            tint = if (day) Color.White else tint,
         )
     }
 }
@@ -4576,10 +4581,10 @@ internal fun ReaderScreen(
                                     },
                                 )
                                 KitMenuRow(
-                                    label = if (sunlightMode) "Sunlight mode off" else "Sunlight mode on",
+                                    label = if (sunlightMode) "Day mode off" else "Day mode on",
                                     onClick = {
                                         menuExpanded = false
-                                        onSetAppTheme(if (sunlightMode) AppTheme.DARK else AppTheme.SUNLIGHT)
+                                        onSetAppTheme(if (sunlightMode) AppTheme.DARK else AppTheme.DAY)
                                     },
                                 )
                                 KitMenuRow(

@@ -172,13 +172,13 @@ class SessionListSettingsTest {
     private fun checkChoiceLabelsAndActions() {
         render()
         openSettings()
-        for (label in listOf("System", "Dark", "Sunlight", "Small", "Normal", "Large")) {
+        for (label in listOf("System", "Night", "Day", "Small", "Normal", "Large")) {
             assertChoiceLabelFits(label)
             compose.onNodeWithText(label).performClick()
             assertChoiceLabelFits(label)
         }
         compose.runOnIdle {
-            assertEquals(AppTheme.SUNLIGHT, fixture.model.state.value.appTheme)
+            assertEquals(AppTheme.DAY, fixture.model.state.value.appTheme)
             assertEquals(1.15f, fixture.model.state.value.readerDefaultFontScale)
         }
         closeSettings()

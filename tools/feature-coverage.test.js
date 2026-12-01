@@ -1067,7 +1067,7 @@ test('Removed appearance picker and reader menu changes schedule their registere
     ['java/dev/multiprompt/companion/ui/MultipromptApp.kt', 'label = "Bot look"', 'bot-look.md'],
     ['java/dev/multiprompt/companion/ui/MultipromptApp.kt', 'renameDraft = it', 'reader-controls.md'],
     ['java/dev/multiprompt/companion/ui/MultipromptApp.kt', 'onTechnicalModeChanged(!technicalMode)', 'reader-controls.md'],
-    ['java/dev/multiprompt/companion/ui/MultipromptApp.kt', 'label = "Sunlight mode on"', 'reader-controls.md'],
+    ['java/dev/multiprompt/companion/ui/MultipromptApp.kt', 'label = "Day mode on"', 'reader-controls.md'],
     ['java/dev/multiprompt/companion/ui/MultipromptApp.kt', 'ReaderMenuPage.MORE', 'reader-controls.md'],
     ['java/dev/multiprompt/companion/ui/MultipromptApp.kt', 'pinPageOpen = true', 'reader-controls.md'],
     ['java/dev/multiprompt/companion/ui/MultipromptApp.kt', 'computerTargetOpen = false', 'reader-controls.md'],

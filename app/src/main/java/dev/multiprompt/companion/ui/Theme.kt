@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.multiprompt.companion.R
 
-enum class AppTheme { SYSTEM, DARK, SUNLIGHT }
+enum class AppTheme { SYSTEM, DARK, DAY }
 
 val ReaderFontFamily = FontFamily(
     Font(R.font.ibm_plex_mono_regular, FontWeight.Normal),
@@ -86,12 +86,21 @@ const val ChatUserMaxWidthFraction = 0.9f
 const val ChatAgentMaxWidthFraction = 0.9f
 val ChatBubbleUserDark = Color(0xFF353535)
 val ChatBubbleAgentDark = Color(0xFF242424)
-val ChatBubbleUserLight = Color(0xFFE5E5E5)
-val ChatBubbleAgentLight = Color(0xFFF4F4F4)
+internal val AlabasterPage = Color(0xFFF7F7F5)
+internal val AlabasterSheet = Color(0xFFEFEFED)
+internal val AlabasterCard = Color(0xFFFFFFFF)
+internal val AlabasterInk = Color(0xFF141413)
+internal val AlabasterMutedInk = Color(0xFF666662)
+internal val AlabasterOutline = Color(0xFFDFDFDC)
+internal val AlabasterDivider = Color(0xFFE5E5E2)
+internal val AlabasterAccentUnread = Color(0xFF1D6FD8)
+internal val AlabasterFaviconTile = Color(0xFF242423)
+val ChatBubbleUserLight = Color(0xFFE9E9E6)
+val ChatBubbleAgentLight = AlabasterCard
 val ChatTextDark = Color(0xFFFFFFFF)
-val ChatTextLight = Color(0xFF1C1C1C)
+val ChatTextLight = AlabasterInk
 val ChatHintDark = Color(0xFF787C84)
-val ChatHintLight = Color(0xFF4A4D52)
+val ChatHintLight = AlabasterMutedInk
 
 val TerminalBackground =Color(0xFF161616)
 val TerminalSurface = Color(0xFF1F1F1F)
@@ -138,21 +147,23 @@ internal val MultipromptColors = darkColorScheme(
     error = Color(0xFFFCA5A5),
 )
 
-internal val SunlightColors = lightColorScheme(
+internal val DayColors = lightColorScheme(
     primary = Color(0xFF0043CE),
     onPrimary = Color(0xFFFFFFFF),
     secondary = Color(0xFF0E6027),
     onSecondary = Color(0xFFFFFFFF),
     tertiary = Color(0xFF5E35B1),
     onTertiary = Color(0xFFFFFFFF),
-    background = Color(0xFFFFFFFF),
-    onBackground = Color(0xFF111111),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF111111),
+    background = AlabasterPage,
+    onBackground = AlabasterInk,
+    surface = AlabasterCard,
+    onSurface = AlabasterInk,
     surfaceVariant = ChatBubbleAgentLight,
-    onSurfaceVariant = Color(0xFF222222),
+    onSurfaceVariant = AlabasterMutedInk,
     primaryContainer = ChatBubbleUserLight,
     onPrimaryContainer = ChatTextLight,
+    outline = AlabasterOutline,
+    outlineVariant = AlabasterDivider,
     error = Color(0xFFA2191F),
     onError = Color(0xFFFFFFFF),
 )
@@ -280,16 +291,16 @@ internal data class KitPalette(
 
 internal fun kitPalette(sunlight: Boolean) = if (sunlight) {
     KitPalette(
-        page = Color(0xFFFFFFFF),
-        sheet = Color(0xFFF4F4F4),
-        surface = ChatBubbleAgentLight,
+        page = AlabasterPage,
+        sheet = AlabasterSheet,
+        surface = AlabasterCard,
         surfaceRaised = ChatBubbleUserLight,
-        outline = Color(0xFFD4D4D4),
-        divider = Color(0xFFE6E6E6),
-        text = ChatTextLight,
-        textSecondary = ChatHintLight,
-        textMuted = ChatHintLight,
-        accentUnread = ReaderChoiceBlue,
+        outline = AlabasterOutline,
+        divider = AlabasterDivider,
+        text = AlabasterInk,
+        textSecondary = AlabasterMutedInk,
+        textMuted = AlabasterMutedInk,
+        accentUnread = AlabasterAccentUnread,
         accentQueued = Color(0xFF9A6414),
         danger = Color(0xFFA2191F),
     )
@@ -322,7 +333,7 @@ fun MultipromptTheme(
 ) {
     val colors = when {
         readerStyle && sunlight -> remember(material3) {
-            if (material3) Material3LightColors else SunlightColors.copy(
+            if (material3) Material3LightColors else DayColors.copy(
                 surfaceContainer = ChatBubbleAgentLight,
                 surfaceContainerHigh = ChatBubbleUserLight,
                 surfaceContainerHighest = ChatBubbleUserLight,
@@ -339,7 +350,7 @@ fun MultipromptTheme(
                 primary = ReaderChoiceBlue, onPrimary = ReaderBackground,
             )
         }
-        !material3 -> if (sunlight) SunlightColors else MultipromptColors
+        !material3 -> if (sunlight) DayColors else MultipromptColors
         sunlight -> Material3LightColors
         else -> Material3DarkColors
     }

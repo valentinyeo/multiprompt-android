@@ -973,8 +973,8 @@
         "reader-controls-renamed.json": 1500,
         "reader-controls-details-on.json": 1500,
         "reader-controls-details-off.json": 1500,
-        "reader-controls-sunlight-on.json": 1500,
-        "reader-controls-sunlight-off.json": 1500,
+        "reader-controls-day-on.json": 1500,
+        "reader-controls-day-off.json": 1500,
         "reader-controls-host.txt": 1000,
         "reader-menu-proof.txt": 100,
         "reader-menu-end-host.txt": 300
@@ -1050,7 +1050,7 @@
         "settings.controls"
       ],
       "evidence": {
-        "settings-theme-Sunlight.json": 800,
+        "settings-theme-Day.json": 800,
         "settings-theme-Dark.json": 800,
         "settings-font-Small.json": 800,
         "settings-font-Large.json": 800,
@@ -2220,11 +2220,11 @@
       ]
     },
     "reader.controls": {
-      "description": "Cancel, dismiss and save a rename with independent host receipts; toggle terminal details and sunlight. SOFT-2653.",
+      "description": "Cancel, dismiss and save a rename with independent host receipts; toggle terminal details and the day theme. SOFT-2653.",
       "journey": "reader-controls.md",
       "sideEffect": true,
       "match": [
-        "renameDialogVisible|renameDraft|ReaderMenuPage\\.DISPLAY|onTechnicalModeChanged|onSetAppTheme|terminal details|Sunlight mode",
+        "renameDialogVisible|renameDraft|ReaderMenuPage\\.DISPLAY|onTechnicalModeChanged|onSetAppTheme|terminal details|Day mode",
         "ReaderMenuPage\\.MORE|apiKeyDialogVisible|imageKeyDialogVisible|pinPageOpen|pinnedPage|computerTargetOpen|computerOpen|setComputerOpen",
         "ComputerView\\.kt|DeepgramKeySheet\\.kt|ReaderInformationSheets\\.kt",
         "label = \"(More|Computer|Snippets|Add file|Dictation API key|Screencast2 upload key|Estimate accuracy|Release notes)\"",

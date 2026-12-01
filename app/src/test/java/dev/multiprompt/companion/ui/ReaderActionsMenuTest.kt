@@ -230,7 +230,7 @@ class ReaderActionsMenuTest {
             "Delete", "Change ›", "Display", "More", "Reset this chat", "End tmux session", "Hide from sidebar",
         ).forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
         listOf(
-            "Set effort: low", "Set effort: max", "Use Claude Opus", "Open model picker (/model)", "Sunlight mode on",
+            "Set effort: low", "Set effort: max", "Use Claude Opus", "Open model picker (/model)", "Day mode on",
             "Show terminal details", "Use default font size", "Release notes", "Estimate accuracy", "Dictation API key",
             "Screencast2 upload key", "Already read", "Current: Unknown",
         ).forEach { compose.onNodeWithText(it).assertDoesNotExist() }
@@ -267,7 +267,7 @@ class ReaderActionsMenuTest {
         render(material3 = true)
         openMenu()
         compose.onNodeWithText("Display").performScrollTo().performClick()
-        listOf("Show terminal details", "Sunlight mode on", "Use default font size").forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
+        listOf("Show terminal details", "Day mode on", "Use default font size").forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
         compose.onNodeWithText("‹ Back").performScrollTo().performClick()
         compose.onNodeWithText("More").performScrollTo().performClick()
         listOf("Release notes", "Estimate accuracy", "Dictation API key", "Screencast2 upload key")
@@ -279,10 +279,10 @@ class ReaderActionsMenuTest {
         render(material3 = true)
         openMenu()
         compose.onNodeWithText("Display").performScrollTo().performClick()
-        compose.onNodeWithText("Sunlight mode on").performScrollTo().performClick()
+        compose.onNodeWithText("Day mode on").performScrollTo().performClick()
         openMenu()
         compose.onNodeWithText("Enter / approve").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Sunlight mode on").assertDoesNotExist()
+        compose.onNodeWithText("Day mode on").assertDoesNotExist()
     }
 
     @Test fun restartOnNewestVersionIsHiddenForNonHostedChats() {

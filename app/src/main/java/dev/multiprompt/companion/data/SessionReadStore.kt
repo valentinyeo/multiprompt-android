@@ -166,10 +166,11 @@ class SessionReadStore(context: Context) {
         if (!preferences.contains(APP_THEME)) {
             val sunlight = runCatching { preferences.getBoolean(SUNLIGHT_MODE, false) }
                 .getOrDefault(false)
-            return if (sunlight) AppTheme.SUNLIGHT else AppTheme.SYSTEM
+            return if (sunlight) AppTheme.DAY else AppTheme.SYSTEM
         }
 
         val stored = runCatching { preferences.getString(APP_THEME, null) }.getOrNull()
+        if (stored == RETIRED_SUNLIGHT_THEME) return AppTheme.DAY
         return AppTheme.values().firstOrNull { it.name == stored } ?: AppTheme.SYSTEM
     }
 
@@ -404,6 +405,7 @@ class SessionReadStore(context: Context) {
         private const val SHELL_FONT_SIZE = "shell_font_size"
         private const val APP_THEME = "app_theme"
         private const val SUNLIGHT_MODE = "sunlight_mode"
+        private const val RETIRED_SUNLIGHT_THEME = "SUNLIGHT"
         private const val NEWEST_SESSIONS_AT_BOTTOM = "newest_sessions_at_bottom"
         private const val NEWEST_SESSIONS_ORDER_SETTLED = "newest_sessions_order_settled"
         private const val ALL_SPLIT_ON_RIGHT = "all_split_on_right"

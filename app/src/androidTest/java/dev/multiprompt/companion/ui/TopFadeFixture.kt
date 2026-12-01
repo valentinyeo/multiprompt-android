@@ -58,7 +58,7 @@ internal fun AppInboxFixture(sunlight: Boolean) {
             setField(this, "accountRequestRunning", true)
             field<MutableStateFlow<AppUiState>>(this, "_state").value = AppUiState(
                 signedIn = true,
-                appTheme = if (sunlight) AppTheme.SUNLIGHT else AppTheme.DARK,
+                appTheme = if (sunlight) AppTheme.DAY else AppTheme.DARK,
                 hosts = listOf(testHost),
                 sessions = List(40) { testSession.copy(name = "Session $it", lastActivityEpochSeconds = testSession.lastActivityEpochSeconds - it * 600) },
                 newestSessionsAtBottom = false,
@@ -115,7 +115,7 @@ private fun InboxFixture(screen: FadeScreen, material3: Boolean, sunlight: Boole
         onStartNewSession = {},
         onSetNewestSessionsAtBottom = {},
         onSetAllSplitOnRight = {},
-        appTheme = if (sunlight) AppTheme.SUNLIGHT else AppTheme.DARK,
+        appTheme = if (sunlight) AppTheme.DAY else AppTheme.DARK,
         onSetAppTheme = {},
         onClearSessionActionError = {},
         readerDefaultFontScale = 1f,

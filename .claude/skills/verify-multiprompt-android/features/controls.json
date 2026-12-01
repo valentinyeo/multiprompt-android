@@ -1681,8 +1681,8 @@
       "id": "session-list-settings.system-theme",
       "screen": "Session list settings",
       "label": "System theme",
-      "site": "app/src/main/java/dev/multiprompt/companion/ui/MultipromptApp.kt:top-level:KitSegmented:724bdae26fc7f66e:1",
-      "source": "app/src/main/java/dev/multiprompt/companion/ui/MultipromptApp.kt:1740",
+      "site": "app/src/main/java/dev/multiprompt/companion/ui/MultipromptApp.kt:top-level:KitSegmented:8758b89aa766aac4:1",
+      "source": "app/src/main/java/dev/multiprompt/companion/ui/MultipromptApp.kt:1753",
       "journey": "settings-controls.md",
       "proof": {
         "recipe": ".claude/skills/verify-multiprompt-android/features/settings-controls.md",
@@ -1694,8 +1694,8 @@
       "id": "session-list-settings.dark-theme",
       "screen": "Session list settings",
       "label": "Dark theme",
-      "site": "app/src/main/java/dev/multiprompt/companion/ui/MultipromptApp.kt:top-level:KitSegmented:724bdae26fc7f66e:1",
-      "source": "app/src/main/java/dev/multiprompt/companion/ui/MultipromptApp.kt:1740",
+      "site": "app/src/main/java/dev/multiprompt/companion/ui/MultipromptApp.kt:top-level:KitSegmented:8758b89aa766aac4:1",
+      "source": "app/src/main/java/dev/multiprompt/companion/ui/MultipromptApp.kt:1753",
       "journey": "settings-controls.md",
       "proof": {
         "recipe": ".claude/skills/verify-multiprompt-android/features/settings-controls.md",
@@ -1704,16 +1704,16 @@
       }
     },
     {
-      "id": "session-list-settings.sunlight-theme",
+      "id": "session-list-settings.day-theme",
       "screen": "Session list settings",
-      "label": "Sunlight theme",
-      "site": "app/src/main/java/dev/multiprompt/companion/ui/MultipromptApp.kt:top-level:KitSegmented:724bdae26fc7f66e:1",
-      "source": "app/src/main/java/dev/multiprompt/companion/ui/MultipromptApp.kt:1740",
+      "label": "Day theme",
+      "site": "app/src/main/java/dev/multiprompt/companion/ui/MultipromptApp.kt:top-level:KitSegmented:8758b89aa766aac4:1",
+      "source": "app/src/main/java/dev/multiprompt/companion/ui/MultipromptApp.kt:1753",
       "journey": "settings-controls.md",
       "proof": {
         "recipe": ".claude/skills/verify-multiprompt-android/features/settings-controls.md",
-        "action": "Tap Sunlight",
-        "result": "The exact choice is selected in settings-theme-Sunlight.json; final System and Normal survive restart in settings-retained.json"
+        "action": "Tap Day",
+        "result": "The exact choice is selected in settings-theme-Day.json; final System and Normal survive restart in settings-retained.json"
       }
     },
     {
@@ -3648,16 +3648,16 @@
       }
     },
     {
-      "id": "reader-display.sunlight-mode-on-off",
+      "id": "reader-display.day-mode-on-off",
       "screen": "Reader display",
-      "label": "Sunlight mode on / off",
-      "site": "app/src/main/java/dev/multiprompt/companion/ui/MultipromptApp.kt:top-level:KitMenuRow:07ea1661c63a43f4:1",
-      "source": "app/src/main/java/dev/multiprompt/companion/ui/MultipromptApp.kt:4489",
+      "label": "Day mode on / off",
+      "site": "app/src/main/java/dev/multiprompt/companion/ui/MultipromptApp.kt:top-level:KitMenuRow:49e34e51febdd87b:1",
+      "source": "app/src/main/java/dev/multiprompt/companion/ui/MultipromptApp.kt:4569",
       "journey": "reader-controls.md",
       "proof": {
         "recipe": ".claude/skills/verify-multiprompt-android/features/reader-controls.md",
-        "action": "Tap Sunlight mode on, reopen Display, tap Sunlight mode off and reopen",
-        "result": "Opposite action labels and reader screenshots in reader-controls-sunlight-on.json and reader-controls-sunlight-off.json"
+        "action": "Tap Day mode on, reopen Display, tap Day mode off and reopen",
+        "result": "Opposite action labels and reader screenshots in reader-controls-day-on.json and reader-controls-day-off.json"
       }
     },
     {
@@ -5633,7 +5633,7 @@
       "callers": [
         "session-list-settings.system-theme",
         "session-list-settings.dark-theme",
-        "session-list-settings.sunlight-theme",
+        "session-list-settings.day-theme",
         "session-list-settings.small-font",
         "session-list-settings.normal-font",
         "session-list-settings.large-font",
@@ -5750,7 +5750,7 @@
         "switch-ai.switch-to-codex",
         "switch-ai.switch-to-pi",
         "reader-display.show-hide-terminal-details",
-        "reader-display.sunlight-mode-on-off",
+        "reader-display.day-mode-on-off",
         "reader-display.use-default-font-size",
         "reader-more.release-notes",
         "reader-more.estimate-accuracy",
@@ -5970,7 +5970,7 @@
         "pinned-page.close-page",
         "pinned-page.open-in-browser",
         "reader-display.show-hide-terminal-details",
-        "reader-display.sunlight-mode-on-off",
+        "reader-display.day-mode-on-off",
         "reader-display.use-default-font-size",
         "reader-more.copy-raw-transcript",
         "reader-more.dictation-api-key",
@@ -6183,7 +6183,7 @@
     {
       "path": "app/src/main/java/dev/multiprompt/companion/ui/ChatBubble.kt",
       "label": "Audited screen composition, labels and finite choice domains",
-      "sha256": "88de06e5a29d0ea1846a99a4dedc953459f0cf3d985833dbe03c0f261799fdad"
+      "sha256": "577fff6d98beb8ac31a315c854760c78e1430c098e2e3083a96c2ec6a5d372fb"
     },
     {
       "path": "app/src/main/java/dev/multiprompt/companion/ui/ChatFind.kt",
@@ -6273,7 +6273,7 @@
     {
       "path": "app/src/main/java/dev/multiprompt/companion/ui/MarkdownText.kt",
       "label": "Audited screen composition, labels and finite choice domains",
-      "sha256": "ad97e96aef651cca587c0b9139b1c8bfb885c7c9514a31ee2e602668b62a701a"
+      "sha256": "21af56a4da99a069584532ebd1bb59d272f0fc25f569dd6560ffea79769ba134"
     },
     {
       "path": "app/src/main/java/dev/multiprompt/companion/ui/MessageLinks.kt",
@@ -6283,7 +6283,7 @@
     {
       "path": "app/src/main/java/dev/multiprompt/companion/ui/MultipromptApp.kt",
       "label": "Audited screen composition, labels and finite choice domains",
-      "sha256": "4e9758937c16346e53759506be350e280628e680af9e4d737ed033af14f37fad"
+      "sha256": "e10155d1ec87c37df109ce0e9b6b1d5ab951323e6529c7de3b30eabce4473e93"
     },
     {
       "path": "app/src/main/java/dev/multiprompt/companion/ui/NewBelow.kt",
@@ -6368,7 +6368,7 @@
     {
       "path": "app/src/main/java/dev/multiprompt/companion/ui/Theme.kt",
       "label": "Audited screen composition, labels and finite choice domains",
-      "sha256": "155eed435830b71fe2fd7306f278fd4d62ffa5b84a8c913c51f2a69afeb62214"
+      "sha256": "5e5fb8f18c933059e3247df323364d04f88cb6999c0c28d96abdcca73b9e1cc3"
     },
     {
       "path": "app/src/main/java/dev/multiprompt/companion/ui/TopFade.kt",

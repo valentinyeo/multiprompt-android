@@ -405,8 +405,8 @@ class VersionLabelTest {
     }
 
     @Test
-    fun versionContrastIsAtLeastThreeInDarkAndSunlightThemes() {
-        listOf(MultipromptColors, SunlightColors).forEach { scheme ->
+    fun versionContrastIsAtLeastThreeInDarkAndDayThemes() {
+        listOf(MultipromptColors, DayColors).forEach { scheme ->
             val foreground = scheme.onSurfaceVariant.luminance()
             val background = scheme.surface.luminance()
             val contrast = (maxOf(foreground, background) + 0.05f) / (minOf(foreground, background) + 0.05f)

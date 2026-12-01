@@ -57,7 +57,7 @@ class SettingsNavigationTest {
     }
 
     @Test fun darkHomeAndSettingsKeepOnlySupportedDestinations() = verify(AppTheme.DARK, "dark")
-    @Test fun lightHomeAndSettingsKeepOnlySupportedDestinations() = verify(AppTheme.SUNLIGHT, "light")
+    @Test fun lightHomeAndSettingsKeepOnlySupportedDestinations() = verify(AppTheme.DAY, "light")
 
     private fun verify(theme: AppTheme, name: String) {
         start(theme)

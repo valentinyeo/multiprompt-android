@@ -18,7 +18,7 @@ if [[ "$feature" == settings-controls.md ]]; then
     inbox_control_state settings-top '{"text":["Session list settings","Sign in","Host mapping"],"absent":["Large"]}'
     tap_node text Large reveal
     inbox_control_state settings-scrolled '{"text":["Theme","Default Reader font size","Large"],"absent":["Sign in"]}'
-    for theme in Sunlight Dark System; do
+    for theme in Day Night System; do
         tap_text "$theme"
         inbox_control_state "settings-theme-$theme" "{\"text\":[\"Theme\"],\"selected\":[\"$theme\"]}"
     done

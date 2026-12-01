@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
             val sunlight = when (state.appTheme) {
                 AppTheme.SYSTEM -> !systemDark
                 AppTheme.DARK -> false
-                AppTheme.SUNLIGHT -> true
+                AppTheme.DAY -> true
             }
             MultipromptTheme(sunlight = sunlight, material3 = false) {
                 val background = MaterialTheme.colorScheme.background
