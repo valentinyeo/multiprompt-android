@@ -165,7 +165,9 @@ class SessionRowsTest {
                 state.value = after
             }
             compose.waitForIdle()
-            assertEquals(picture.absolutePath, SessionReadStore(compose.activity.applicationContext).botPicture(session))
+            val stored = SessionReadStore(compose.activity.applicationContext)
+            assertEquals(null, stored.botPicture(session))
+            assertEquals(picture.absolutePath, stored.shownBotPicture(session))
             assertEquals(0, capture("photo-after"))
             compose.onNodeWithContentDescription("Robot ${session.name}", useUnmergedTree = true).assertDoesNotExist()
         } finally {
