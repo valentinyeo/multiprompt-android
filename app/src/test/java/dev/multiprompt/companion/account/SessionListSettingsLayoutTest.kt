@@ -97,8 +97,9 @@ class SessionListSettingsLayoutTest {
                 assertEquals((if (right) workspaces.asReversed() else workspaces).filterNotNull(),
                     actual.filterNotNull().filterNot { it == FREQUENT_SPLIT_ID || it == FAVORITES_SPLIT_ID })
                 if (frequent && first) assertEquals(FREQUENT_SPLIT_ID, actual.first())
-                if (frequent && !first && favorites) assertEquals(actual.indexOf(FAVORITES_SPLIT_ID) + 1, actual.indexOf(FREQUENT_SPLIT_ID))
-                if (frequent && !first && !favorites && all) assertEquals(actual.indexOf(null) + 1, actual.indexOf(FREQUENT_SPLIT_ID))
+                val outward = if (right) -1 else 1
+                if (frequent && !first && favorites) assertEquals(actual.indexOf(FAVORITES_SPLIT_ID) + outward, actual.indexOf(FREQUENT_SPLIT_ID))
+                if (frequent && !first && !favorites && all) assertEquals(actual.indexOf(null) + outward, actual.indexOf(FREQUENT_SPLIT_ID))
             }
         }
         assertEquals(listOf("Other", FREQUENT_SPLIT_ID), inboxSplitIds(listOf(null, "Other"), true, true, false, false, false))

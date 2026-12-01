@@ -79,13 +79,13 @@ class FrequentInboxTest {
             split.top - gamma.bottom < gamma.top - alpha.top)
     }
 
-    @Test fun frequentIsAfterFavoritesAndFixtureGammaIsBottomWithReverseLayout() {
+    @Test fun frequentIsOutsideFavoritesAndFixtureGammaIsBottomWithReverseLayout() {
         render()
         assertGammaIsBottomRow()
         val frequent = compose.onNodeWithText("Frequent").fetchSemanticsNode().boundsInRoot
         val all = compose.onNodeWithText("All").fetchSemanticsNode().boundsInRoot
         val favorites = compose.onNodeWithText("Favorites").fetchSemanticsNode().boundsInRoot
-        assertTrue("Frequent must follow Favorites", all.left < favorites.left && favorites.left < frequent.left)
+        assertTrue("All must be right-most with Frequent outside Favorites", frequent.left < favorites.left && favorites.left < all.left)
     }
 
     @Test fun settingOffPlacesNewestAtTopLikeOtherSplits() {

@@ -43,4 +43,18 @@ class InboxListEndTest {
         assertFalse(InboxListEnd().revealsNewest(null, 0, 0))
         assertFalse(InboxListEnd().revealsNewest("a", 0, 4))
     }
+
+    @Test fun aDifferentNewestRowKeepsARestingListAtTheNewestEnd() {
+        val end = InboxListEnd()
+        assertFalse(end.keepsNewestAtEnd("gamma", true))
+        assertFalse(end.keepsNewestAtEnd("gamma", true))
+        assertTrue(end.keepsNewestAtEnd("older_30", true))
+    }
+
+    @Test fun aDifferentNewestRowLeavesAScrolledListAlone() {
+        val end = InboxListEnd()
+        assertFalse(end.keepsNewestAtEnd("gamma", true))
+        assertFalse(end.keepsNewestAtEnd("older_30", false))
+        assertFalse(end.keepsNewestAtEnd(null, true))
+    }
 }

@@ -185,7 +185,7 @@ class FrequentSplitTest {
         for (right in listOf(false, true)) {
             assertEquals(FREQUENT_SPLIT_ID, inboxSplitIds(splits, right, frequentFirst = true).first())
             val displayed = inboxSplitIds(splits, right)
-            assertEquals(displayed.indexOf(FAVORITES_SPLIT_ID) + 1, displayed.indexOf(FREQUENT_SPLIT_ID))
+            assertEquals(displayed.indexOf(FAVORITES_SPLIT_ID) + if (right) -1 else 1, displayed.indexOf(FREQUENT_SPLIT_ID))
             assertEquals(1, displayed.count { it == FREQUENT_SPLIT_ID })
             assertEquals(if (right) splits.asReversed() else splits,
                 displayed.filterNot { it == FAVORITES_SPLIT_ID || it == FREQUENT_SPLIT_ID })

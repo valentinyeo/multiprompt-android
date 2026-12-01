@@ -203,6 +203,28 @@ class MultibotToolCardTest {
         assertEquals(0f, compose.onNodeWithTag("tool-cluster-m").getBoundsInRoot().top.value, 0.5f)
     }
 
+    @Test fun tasksRowKeepsTheSameGapBelowTheReplyTextWhenToolCallsAreHidden() {
+        val belowProse = mutableStateOf(false)
+        val showTools = mutableStateOf(false)
+        compose.setContent {
+            MaterialTheme {
+                MultibotMessageBlocks(
+                    MultibotMessage(id = "m", role = "assistant", text = "Done", blocks = listOf(tool), todos = listOf(MultibotTodoItem("Ship fix", "in_progress"))),
+                    showToolCalls = showTools.value,
+                    clusterTools = true,
+                    belowProse = belowProse.value,
+                )
+            }
+        }
+        fun tasksTop() = compose.onNodeWithText("Tasks · 0 of 1 verified").getBoundsInRoot().top.value
+        val flush = tasksTop()
+        compose.runOnIdle { belowProse.value = true }
+        assertEquals(flush + ToolClusterProseGap.value, tasksTop(), 0.5f)
+        compose.runOnIdle { showTools.value = true }
+        val chipBottom = compose.onNodeWithTag("tool-cluster-m").getBoundsInRoot().bottom.value
+        assertEquals(chipBottom + 8f + flush, tasksTop(), 0.5f)
+    }
+
     @Test fun toolOnlyTurnsUseCompactBubblePadding() {
         val quiet = MultibotMessage(id = "m", role = "assistant", text = "", blocks = listOf(tool))
         assertTrue(MultibotRowContent.isToolOnly(quiet, "", null))

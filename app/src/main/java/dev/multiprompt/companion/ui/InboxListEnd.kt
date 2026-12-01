@@ -5,6 +5,7 @@ class InboxListEnd {
     private var opened = false
     private var rows = 0
     private var pending = true
+    private var newestRow: String? = null
 
     fun revealsNewest(splitId: String?, rowCount: Int, firstVisibleIndex: Int): Boolean {
         val switched = !opened || splitId != openSplit
@@ -18,5 +19,11 @@ class InboxListEnd {
         rows = rowCount
         if (reveal) pending = false
         return reveal
+    }
+
+    fun keepsNewestAtEnd(newestKey: String?, atNewest: Boolean): Boolean {
+        val replaced = newestRow != null && newestKey != null && newestKey != newestRow
+        newestRow = newestKey
+        return replaced && atNewest
     }
 }

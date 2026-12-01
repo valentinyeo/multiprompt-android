@@ -7,6 +7,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
 import dev.multiprompt.companion.AppUiState
@@ -101,6 +103,26 @@ class SplitListBottomTest {
         val row = visibleRows().first { it.first == newest }.second
         val bar = compose.onNodeWithText("All").fetchSemanticsNode().boundsInRoot
         assertTrue("Newest row must sit next to the split bar", bar.top - row.bottom < row.height)
+    }
+
+    @Test fun aRowReorderedToNewestSitsFullyAboveTheSplitPills() {
+        render()
+        val newest = bottomRow()
+        assertNotEquals("older_30", newest)
+        compose.runOnIdle {
+            state.value = state.value.copy(
+                sessionInteractionEpochSeconds = mapOf(SessionReadStore.key(host.id, "older_30") to fixture.getLong("now") / 1000 + 60),
+            )
+        }
+        compose.waitForIdle()
+        assertEquals("Incoming activity must keep the row order frozen until the reorder tick", newest, bottomRow())
+        compose.mainClock.advanceTimeBy(31_000)
+        compose.waitForIdle()
+        assertEquals("older_30", bottomRow())
+        val row = compose.onNodeWithContentDescription("Session row older_30").fetchSemanticsNode().boundsInRoot
+        val bar = compose.onNodeWithTag("floating-bottom-bar").fetchSemanticsNode().boundsInRoot
+        assertTrue("Newest row bottom ${row.bottom} must clear the split bar top ${bar.top}", row.bottom <= bar.top)
+        assertTrue("Newest row must still sit next to the split bar", bar.top - row.bottom < row.height)
     }
 
     @Test fun aNewestAtTopSplitReturnsToTheNewestRowToo() {

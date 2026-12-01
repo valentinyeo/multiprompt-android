@@ -617,7 +617,13 @@ private fun HistoryBubble(
                 )
             }
             multibotMessage?.let { MultibotMessageBlocks(it, remoteImageLoader, sunlight, onSelectPromptOption, showToolCalls = showToolCalls, clusterTools = true, belowProse = text.isNotBlank()) }
-            MultibotTodos(sessionTodos, key)
+            MultibotTodos(
+                sessionTodos,
+                key,
+                if (text.isNotBlank() || multibotMessage?.let { MultibotRowContent.showsContent(it, showToolCalls) } == true) {
+                    Modifier.padding(top = ToolClusterProseGap)
+                } else Modifier,
+            )
         }
         if (piLogin != null) PiLoginPromptCard(piLogin)
     }
