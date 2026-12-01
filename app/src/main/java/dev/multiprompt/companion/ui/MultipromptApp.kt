@@ -198,7 +198,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.LinkAnnotation
@@ -5138,13 +5137,8 @@ internal fun ReaderScreen(
                     ) == ComposerSlot.STOP
                     val composerText = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
                     val skillSpans = remember(prompt, pillSkills) { TypingProbe.measure("skillSpans") { NativeSkills.spans(prompt, pillSkills) } }
-                    val latestLayout = remember { arrayOfNulls<TextLayoutResult>(1) }
-                    var skillLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
-                    val laidOut = if (skillSpans.isEmpty()) null else skillLayout ?: latestLayout[0]
-                    val pillsDrawn = laidOut != null && !laidOut.scrollsInsideComposer()
-                    val kitColors = kit()
-                    val skillText = remember(skillSpans, pillsDrawn, kitColors.text) {
-                        if (skillSpans.isEmpty() || !pillsDrawn) VisualTransformation.None else SkillPillText(skillSpans, kitColors.text)
+                    val skillText = remember(skillSpans, sunlightMode) {
+                        if (skillSpans.isEmpty()) VisualTransformation.None else SkillPillText(skillSpans, skillAccent(sunlightMode))
                     }
                     if (TypingProbe.enabled) androidx.compose.runtime.SideEffect { TypingProbe.composed("Composer") }
                     BasicTextField(
@@ -5166,15 +5160,7 @@ internal fun ReaderScreen(
                         textStyle = composerText,
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         visualTransformation = skillText,
-                        onTextLayout = {
-                            TypingProbe.laidOut("ComposerText")
-                            latestLayout[0] = it
-                            if (skillSpans.isNotEmpty()) {
-                                skillLayout = it
-                            } else if (skillLayout != null) {
-                                skillLayout = null
-                            }
-                        },
+                        onTextLayout = { TypingProbe.laidOut("ComposerText") },
                         minLines = 1,
                         maxLines = ReaderComposerMaxLines,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
@@ -5190,7 +5176,7 @@ internal fun ReaderScreen(
                                         modifier = Modifier.padding(top = Kit.InnerInset),
                                     )
                                 }
-                                Box(Modifier.fillMaxWidth().heightIn(min = Kit.ControlInnerSize).padding(vertical = Kit.ControlTextInset).skillPills(skillSpans, laidOut, kitColors)) {
+                                Box(Modifier.fillMaxWidth().heightIn(min = Kit.ControlInnerSize).padding(vertical = Kit.ControlTextInset)) {
                                     if (prompt.isEmpty()) {
                                         Text(
                                             if (working) "Queue another message..." else "Message ${session.displayName}",
@@ -5569,6 +5555,8 @@ internal fun ReaderScreen(
                                         matchBase = start,
                                         matchHits = hits,
                                         activeHit = active,
+                                        mentionChats = mentionChats,
+                                        onSessionLink = onOpenMentionedSession,
                                     )
                                 }
                             } else {
@@ -5582,6 +5570,7 @@ internal fun ReaderScreen(
                                     activeHit = active,
                                     mentionChats = mentionChats,
                                     onSessionLink = onOpenMentionedSession,
+                                    skills = pillSkills,
                                 )
                             }
                         }
@@ -5662,6 +5651,8 @@ internal fun ReaderScreen(
                                         matchBase = start,
                                         matchHits = hits,
                                         activeHit = active,
+                                        mentionChats = mentionChats,
+                                        onSessionLink = onOpenMentionedSession,
                                     )
                                 }
                             }

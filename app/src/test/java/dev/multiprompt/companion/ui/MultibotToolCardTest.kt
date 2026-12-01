@@ -54,15 +54,16 @@ class MultibotToolCardTest {
 
     @Test fun collapsedRowIsOneQuietLineAndTogglesDetails() {
         render()
-        compose.onNodeWithText("Edit Update config").assertIsDisplayed().assertHasClickAction()
+        compose.onNodeWithText("Edited").assertIsDisplayed().assertHasClickAction()
+        compose.onNodeWithText("config.json").assertIsDisplayed()
         compose.onNodeWithText("+1").assertIsDisplayed()
         compose.onNodeWithText("-1").assertIsDisplayed()
         compose.onNodeWithText("TOOL_OUTPUT_218").assertDoesNotExist()
-        compose.onNodeWithText("Edit Update config").performClick()
+        compose.onNodeWithText("Edited").performClick()
         compose.onNodeWithText("TOOL_OUTPUT_218").assertIsDisplayed().assertHasNoClickAction()
         compose.onNodeWithText("+added").assertIsDisplayed().assertHasNoClickAction()
         compose.onNodeWithText("-removed").assertIsDisplayed()
-        compose.onNodeWithText("Edit Update config").performClick()
+        compose.onNodeWithText("Edited").performClick()
         compose.onNodeWithText("TOOL_OUTPUT_218").assertDoesNotExist()
     }
 
@@ -76,7 +77,7 @@ class MultibotToolCardTest {
                 }
             }
         }
-        compose.onNodeWithText("Edit Update config").performClick()
+        compose.onNodeWithText("Edited").performClick()
         (1..DiffFoldedRows).forEach { compose.onNodeWithText("+line $it").assertIsDisplayed() }
         compose.onNodeWithText("+line 10").assertDoesNotExist()
         compose.onNodeWithText("… 4 more lines").performClick()
@@ -101,7 +102,7 @@ class MultibotToolCardTest {
                 MultibotMessageBlocks(MultibotMessage(id = "m", role = "assistant", text = "", blocks = listOf(detailOnly)))
             }
         }
-        compose.onNodeWithText("Edit first line").performClick()
+        compose.onNodeWithText("Edited").performClick()
         compose.onNodeWithText("first line\nsecond line").assertIsDisplayed()
     }
 
@@ -122,10 +123,13 @@ class MultibotToolCardTest {
         compose.onNodeWithText("◐ Ship fix").assertIsDisplayed()
     }
 
-    @Test fun toolRowLabelPrefersSummaryThenDetail() {
-        assertEquals("Edit Update config", toolRowLabel(tool))
-        assertEquals("Edit config.json", toolRowLabel(tool.copy(summary = "")))
-        assertEquals("Edit", toolRowLabel(tool.copy(summary = "", detail = "")))
-        assertTrue(toolRowLabel(tool.copy(summary = "a".repeat(200))).length <= 77)
+    @Test fun toolVerbAndTargetDescribeTheQuietRow() {
+        assertEquals("Edited", toolVerb(tool.name))
+        assertEquals("Ran", toolVerb("bash"))
+        assertEquals("Read", toolVerb("read_file"))
+        assertEquals("config.json", toolTarget(tool))
+        assertEquals("first line", toolTarget(tool.copy(summary = "", detail = "first line\nsecond line")))
+        assertEquals("Update config", toolTarget(tool.copy(detail = "")))
+        assertTrue(toolTarget(tool.copy(summary = "", detail = "")).isEmpty())
     }
 }

@@ -1,6 +1,7 @@
 package dev.multiprompt.companion.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -184,42 +184,49 @@ private fun MultibotPromptCard(block: MultibotMessageBlock.QuestionPrompt, onSel
     }
 }
 
-internal fun toolRowLabel(tool: MultibotMessageBlock.ToolUse): String {
-    val text = listOf(tool.summary, tool.detail)
-        .firstOrNull { it.isNotBlank() }
-        ?.trim()
-        ?.lineSequence()
-        ?.firstOrNull()
-        ?.take(72)
-        .orEmpty()
-    return if (text.isEmpty()) tool.name else "${tool.name} $text"
+internal fun toolVerb(name: String): String = when (name.lowercase()) {
+    "read", "read_file", "view_file" -> "Read"
+    "edit", "edit_file", "write", "write_file", "multiedit" -> "Edited"
+    "bash", "run_command", "exec_command" -> "Ran"
+    "grep", "glob", "find_by_name", "ripgrep" -> "Searched"
+    "search_web", "websearch", "web_fetch", "webfetch" -> "Searched"
+    else -> name.replaceFirstChar { it.uppercase() }
 }
 
-@Composable
-private fun toolDotColor(tool: MultibotMessageBlock.ToolUse, sunlight: Boolean): Color = when (tool.status) {
-    "running", "in_progress", "pending" -> Kit.AccentUnread
-    "error", "failed" -> Kit.Danger
-    else -> terminalGreen(sunlight)
+internal fun toolTarget(tool: MultibotMessageBlock.ToolUse): String {
+    val detail = tool.detail.trim()
+    val single = detail.isNotEmpty() && detail.none { it == '\n' || it == ' ' || it == '{' }
+    if (single) return detail.substringAfterLast('/').ifEmpty { detail }.take(72)
+    val summary = tool.summary.trim().lineSequence().firstOrNull().orEmpty()
+    if (summary.isNotEmpty()) return summary.take(72)
+    return detail.lineSequence().firstOrNull().orEmpty().take(72)
 }
+
+private fun Modifier.insetRow(sunlight: Boolean): Modifier = this
+    .clip(ReaderInsetRowShape)
+    .background(if (sunlight) AlabasterInsetRowFill else ReaderInsetRowFill, ReaderInsetRowShape)
+    .border(1.dp, if (sunlight) AlabasterInsetRowOutline else ReaderInsetRowOutline, ReaderInsetRowShape)
 
 @Composable
 private fun MultibotToolCard(tool: MultibotMessageBlock.ToolUse, sunlight: Boolean) {
     var expanded by remember(tool.callId, tool.name) { mutableStateOf(false) }
     val diff = tool.diff
+    val failed = tool.status == "error" || tool.status == "failed"
     Column(Modifier.fillMaxWidth().testTag("tool-${tool.callId}"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             Modifier.fillMaxWidth()
-                .clip(Kit.OptionShape)
+                .insetRow(sunlight)
                 .clickable(onClickLabel = if (expanded) "Hide tool details" else "Show tool details") { expanded = !expanded }
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Box(Modifier.size(6.dp).background(toolDotColor(tool, sunlight), RoundedCornerShape(percent = 50)))
+            Text(toolVerb(tool.name), style = Kit.Hint, color = if (failed) Kit.Danger else Kit.TextMuted)
             Text(
-                toolRowLabel(tool),
+                toolTarget(tool),
                 style = Kit.Hint,
-                color = if (tool.status == "error" || tool.status == "failed") Kit.TextMuted else Kit.Text,
+                color = skillAccent(sunlight),
+                fontFamily = FontFamily.Monospace,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -232,7 +239,7 @@ private fun MultibotToolCard(tool: MultibotMessageBlock.ToolUse, sunlight: Boole
         }
         if (expanded) {
             Column(
-                Modifier.fillMaxWidth().background(Kit.Surface, Kit.OptionShape).padding(12.dp),
+                Modifier.fillMaxWidth().insetRow(sunlight).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (tool.detail.isNotBlank()) {
@@ -320,9 +327,9 @@ internal fun MultibotTodos(todos: List<MultibotTodoItem>, identity: String = "")
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             Modifier.fillMaxWidth()
-                .clip(Kit.OptionShape)
+                .insetRow(LocalSunlight.current)
                 .clickable(onClickLabel = if (open) "Hide tasks" else "Show tasks") { open = !open }
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -331,7 +338,7 @@ internal fun MultibotTodos(todos: List<MultibotTodoItem>, identity: String = "")
         }
         if (open) {
             Column(
-                Modifier.fillMaxWidth().background(Kit.Surface, Kit.OptionShape).padding(vertical = 4.dp),
+                Modifier.fillMaxWidth().insetRow(LocalSunlight.current).padding(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 todos.forEach { todo ->

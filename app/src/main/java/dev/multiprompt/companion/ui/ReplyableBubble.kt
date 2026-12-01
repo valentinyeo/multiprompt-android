@@ -32,9 +32,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -312,24 +312,23 @@ internal fun ReplyReference(
     val quoted = remember(reference, hint, accent) {
         markdownChatAnnotated(reference.runs, hint, hint, hint.copy(alpha = 0.10f), FontFamily.Monospace, emptyList(), null, null).marked
     }
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        Row(
-            Modifier.align(Alignment.CenterEnd).widthIn(max = maxWidth * ChatUserMaxWidthFraction)
-                .semantics { contentDescription = "Jump to original message" }
-                .clickable(onClick = onJump).padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(Modifier.width(2.dp).height(20.dp).background(accent, RoundedCornerShape(1.dp)))
-            Text(
-                quoted,
-                modifier = Modifier.weight(1f, fill = false).testTag("reply-reference-text"),
-                color = hint,
-                fontSize = (12f * fontScale).sp,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+    Row(
+        modifier.fillMaxWidth().height(IntrinsicSize.Min)
+            .semantics { contentDescription = "Jump to original message" }
+            .clickable(onClick = onJump)
+            .padding(bottom = 6.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.width(2.dp).fillMaxHeight().background(accent, RoundedCornerShape(1.dp)))
+        Text(
+            quoted,
+            modifier = Modifier.weight(1f).testTag("reply-reference-text"),
+            color = hint,
+            fontSize = (12f * fontScale).sp,
+            maxLines = 2,
+            softWrap = true,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

@@ -49,8 +49,7 @@ def shot(directory, name, field=SHORT, rows=3, pattern='a', pill=False, caret=8)
         top = field[1] + 8 + row * 9
         draw.rectangle([field[0] + start, top, field[0] + start + width, top + 6], fill=(230, 230, 230))
     if pill:
-        draw.rectangle([field[0] + 8, field[1] + 8, field[0] + 88, field[1] + 9], fill=(46, 46, 46))
-        draw.rectangle([field[0] + 8, field[1] + 24, field[0] + 88, field[1] + 25], fill=(46, 46, 46))
+        draw.rectangle([field[0] + 18, field[1] + 8, field[0] + 98, field[1] + 22], fill=(0x60, 0xA5, 0xFA))
     path = Path(directory) / f'{name}.png'
     image.save(path)
     return path
@@ -142,7 +141,7 @@ def main():
 
     wrong = Case()
     rejects(lambda: wrong.capture(100, 'end', text[:-1] + 'z', text, pill='yes'), 'a composer holding different text')
-    rejects(lambda: wrong.capture(100, 'end', text, text, pill='yes', drawn=False), 'a draft that draws no skill pill')
+    rejects(lambda: wrong.capture(100, 'end', text, text, pill='yes', drawn=False), 'a draft that draws no skill accent')
     rejects(lambda: wrong.capture(100, 'end', text, text, pill='yes', field=(40, 600, 360, 660)),
             'a field that runs under the send button')
 

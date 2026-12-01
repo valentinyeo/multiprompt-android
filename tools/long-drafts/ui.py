@@ -98,7 +98,7 @@ def geometry(root, image):
         'text': field_node.get('text') or '',
         'ink': round(ink(image, crop), 4),
         'signature': signature(image, crop),
-        'pill_outline': bool(skill_pills.outlines(image, crop, False)),
+        'skill_accent': skill_pills.accent_pixels(image, crop),
     }
 
 
@@ -234,9 +234,11 @@ def capture(args):
     else:
         assert observed == expected, f'the composer holds {len(observed)} characters of {len(expected)}'
     if args.pill != 'any':
-        expected_pill = args.pill == 'yes'
-        assert measured['pill_outline'] == expected_pill, (
-            f'the composer pill outline is {measured["pill_outline"]}, expected {expected_pill}; '
+        expected_skill = args.pill == 'yes'
+        drawn = measured['skill_accent'] >= skill_pills.ACCENT_MIN_PIXELS
+        assert drawn == expected_skill, (
+            f'the composer skill accent is {measured["skill_accent"]} pixels, expected '
+            f'{"a slate-blue skill" if expected_skill else "no skill accent"}; '
             f'lines={measured["height"]} width={measured["width"]}')
     assert measured['ink'] >= 0.02, f'the composer draws no text: ink={measured["ink"]}'
     record.update(measured)
@@ -249,7 +251,7 @@ def capture(args):
     path.write_text(json.dumps(state, indent=2) + '\n')
     path.with_name(f'long-drafts-{key}.json').write_text(json.dumps(record, indent=2) + '\n')
     print(json.dumps({'ok': True, 'capture': key, 'text_chars': record['text_chars'], 'width': record['width'],
-                      'height': record['height'], 'pill_outline': record['pill_outline'],
+                      'height': record['height'], 'skill_accent': record['skill_accent'],
                       'insert_offset': record.get('insert_offset')}))
 
 

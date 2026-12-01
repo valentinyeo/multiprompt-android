@@ -543,12 +543,12 @@ private fun HistoryBubble(
             )
             return@Column
         }
-        if (reply != null) ReplyReference(reply, sunlight, fontScale, Modifier.alpha(if (pending) 0.5f else 1f)) { onJump(reply) }
         ReplyableBubble(isUser = isUser, sunlight = sunlight, text = text,
             modifier = Modifier.alpha(if (pending && isUser) 0.5f else 1f),
             onReply = { onReply(it, isUser) }, gate = gate,
             messageId = messageId, sessionName = sessionName, onMarkUnread = onMarkUnread,
             highlighted = highlighted, reactions = reactions, onReaction = onReaction, onCancel = onCancel) {
+            if (reply != null) ReplyReference(reply, sunlight, fontScale) { onJump(reply) }
             if (delivery == PendingPrompts.WAITING_LABEL) {
                 KitMatchCount(delivery)
             } else if (delivery != null) {
@@ -574,6 +574,8 @@ private fun HistoryBubble(
                         matchBase = paintedOrigin + start,
                         matchHits = findHits,
                         activeHit = activeHit,
+                        mentionChats = mentionChats,
+                        onSessionLink = onSessionLink,
                     )
                 }
             } else {
@@ -587,6 +589,7 @@ private fun HistoryBubble(
                     activeHit = activeHit,
                     mentionChats = mentionChats,
                     onSessionLink = onSessionLink,
+                    skills = skills,
                 )
             }
             multibotMessage?.let { MultibotMessageBlocks(it, remoteImageLoader, sunlight, onSelectPromptOption) }

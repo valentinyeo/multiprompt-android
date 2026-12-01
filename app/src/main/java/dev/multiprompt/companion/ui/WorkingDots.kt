@@ -8,12 +8,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -43,11 +45,15 @@ internal fun WorkingDots() {
     }
     Row(
         Modifier.padding(horizontal = 16.dp, vertical = 12.dp).semantics { contentDescription = "Working" },
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        repeat(3) { dot ->
-            val alpha = workingDotAlpha(dot, phase)
-            Box(Modifier.size(5.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = alpha), CircleShape))
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+            repeat(3) { dot ->
+                val alpha = workingDotAlpha(dot, phase)
+                Box(Modifier.size(5.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = alpha), CircleShape))
+            }
         }
+        Text("Thinking", style = Kit.Hint, color = Kit.TextMuted)
     }
 }

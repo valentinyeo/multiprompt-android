@@ -1883,7 +1883,7 @@
         },
         "result": {
           "file": "skill-pills-state.json",
-          "quote": "\"sent_pill\": \"/review-native\""
+          "quote": "\"sent_skill\": \"/review-native\""
         },
         "sideEffect": {
           "file": "skill-pills-receipts.txt",

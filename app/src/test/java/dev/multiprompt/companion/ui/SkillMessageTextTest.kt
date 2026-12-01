@@ -1,6 +1,9 @@
 package dev.multiprompt.companion.ui
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import dev.multiprompt.companion.skills.NativeSkill
 import dev.multiprompt.companion.skills.NativeSkills
@@ -11,11 +14,26 @@ import org.junit.Test
 class SkillMessageTextTest {
     private val skills = listOf(NativeSkill("poteto-mode", "Poteto mode"), NativeSkill("ship", "Ship"))
 
+    private fun rendered(
+        text: String,
+        sunlight: Boolean = false,
+        style: SpanStyle? = skillStyle(sunlight, SkillHitPaint.None),
+    ) = markdownChatAnnotated(
+        MarkdownParser.parseInline(text),
+        SlateAccentBlue,
+        SlateInlineCode,
+        SlateInlineCodeBackground,
+        FontFamily.Monospace,
+        emptyList(),
+        null,
+        null,
+        style,
+        skills,
+    )
+
     @Test fun sentSkillsPaintBorderlessBlueSemiboldInsteadOfAPill() {
-        val text = "run /poteto-mode now"
-        val spans = NativeSkills.spans(text, skills)
-        val annotated = skillAnnotated(text, spans, sunlight = false, linkColor = null)
-        val style = annotated.spanStyles.single { it.start == 4 }
+        val annotated = rendered("run /poteto-mode now").marked
+        val style = annotated.spanStyles.single { it.start == 4 && it.item.fontWeight == FontWeight.SemiBold }
         assertEquals(4, style.start)
         assertEquals(16, style.end)
         assertEquals(SlateAccentBlue, style.item.color)
@@ -25,22 +43,44 @@ class SkillMessageTextTest {
     }
 
     @Test fun sunlightSkillsUseTheCrispBlue() {
-        val text = "/ship it"
-        val spans = NativeSkills.spans(text, skills)
-        val annotated = skillAnnotated(text, spans, sunlight = true, linkColor = null)
-        assertEquals(SlateAccentBlueLight, annotated.spanStyles.single().item.color)
+        val annotated = rendered("/ship it", sunlight = true).marked
+        val accented = annotated.spanStyles.filter { it.item.color == SlateAccentBlueLight }
+        assertEquals(1, accented.size)
+        assertEquals(0, accented.single().start)
+        assertEquals(5, accented.single().end)
     }
 
     @Test fun aFindHitTintsTheSkillWithoutBoxingIt() {
-        val text = "run /poteto-mode now"
-        val spans = NativeSkills.spans(text, skills)
         val hit = ChatFind.Hit(0, 4, 16)
-        val annotated = skillAnnotated(text, spans, sunlight = false, linkColor = null) { start, end ->
-            skillStyle(false, skillHitPaint(start, end, 0, listOf(hit), hit))
-        }
-        val style = annotated.spanStyles.single().item
-        assertEquals(FontWeight.SemiBold, style.fontWeight)
-        assertEquals(SlateAccentBlue.copy(alpha = 0.38f), style.background)
+        val style = skillStyle(false, skillHitPaint(4, 16, 0, listOf(hit), hit))
+        val annotated = rendered("run /poteto-mode now", style = style).marked
+        val spanStyle = annotated.spanStyles.single { it.start == 4 && it.item.fontWeight == FontWeight.SemiBold }.item
+        assertEquals(FontWeight.SemiBold, spanStyle.fontWeight)
+        assertEquals(SlateAccentBlue.copy(alpha = 0.38f), spanStyle.background)
+    }
+
+    @Test fun composerSkillTextIsBorderlessAccentInsteadOfAPill() {
+        val text = "Please /review-native this"
+        val spans = NativeSkills.spans(text, listOf(NativeSkill("review-native", "Review")))
+        val transformed = SkillPillText(spans, SlateAccentBlueLight).filter(AnnotatedString(text))
+        val style = transformed.text.spanStyles.single { it.start == 7 }
+        assertEquals(7, style.start)
+        assertEquals(21, style.end)
+        assertEquals(SlateAccentBlueLight, style.item.color)
+        assertEquals(Color.Unspecified, style.item.background)
+    }
+
+    @Test fun userBubbleInlineCodeKeepsTheSlateMonospaceAfterSkills() {
+        val annotated = rendered("see `config.json` now").marked
+        val code = annotated.spanStyles.single { it.start == 4 && it.item.fontFamily == FontFamily.Monospace }
+        assertEquals(15, code.end)
+        assertEquals(SlateInlineCode, code.item.color)
+        assertEquals(SlateInlineCodeBackground, code.item.background)
+    }
+
+    @Test fun aSkillInsideInlineCodeIsNeverAccented() {
+        val annotated = rendered("run `/poteto-mode` raw").marked
+        assertTrue(annotated.spanStyles.none { it.item.fontWeight == FontWeight.SemiBold })
     }
 
     @Test fun textWithoutSkillsHasNoSkillSpans() {

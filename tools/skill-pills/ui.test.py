@@ -29,7 +29,7 @@ class SkillPillsUiTest(unittest.TestCase):
                              {'package': 'dev.multiprompt.companion.debug', **attrs})
 
     def pill(self, box=(120, 220, 280, 259)):
-        ImageDraw.Draw(self.image).rounded_rectangle(box, radius=16, outline=(42, 42, 42), fill=(31, 31, 31))
+        ImageDraw.Draw(self.image).rectangle(box, fill=(96, 165, 250))
 
     def accent_text(self, box, text, accent=(96, 165, 250)):
         ImageDraw.Draw(self.image).text((box[0], box[1] + (box[3] - box[1]) // 3), text, fill=accent)
@@ -43,25 +43,25 @@ class SkillPillsUiTest(unittest.TestCase):
         self.image.save(self.png)
         return ui.check(self.xml, self.png, phase, text, pill)
 
-    def test_composer_requires_painted_pill_not_just_slash_text_or_field_border(self):
-        with self.assertRaisesRegex(AssertionError, 'outline'):
+    def test_composer_requires_the_accent_not_just_slash_text_or_a_field_border(self):
+        with self.assertRaisesRegex(AssertionError, 'Composer skill accent'):
             self.check()
         self.pill()
-        self.assertTrue(self.check()['composer_pill'])
+        self.assertGreaterEqual(self.check()['composer_skill_accent'], ui.ACCENT_MIN_PIXELS)
 
-    def test_composer_detects_light_outline_in_day_mode(self):
+    def test_composer_detects_the_day_mode_accent(self):
         self.image = Image.new('RGB', (400, 400), (244, 244, 244))
         ImageDraw.Draw(self.image).rounded_rectangle((10, 200, 389, 279), radius=25, outline=(223, 223, 220))
-        with self.assertRaisesRegex(AssertionError, 'outline'):
+        with self.assertRaisesRegex(AssertionError, 'Composer skill accent'):
             self.check()
-        ImageDraw.Draw(self.image).rounded_rectangle((120, 220, 280, 259), radius=16, outline=(223, 223, 220), fill=(244, 244, 244))
-        self.assertTrue(self.check()['composer_pill'])
+        ImageDraw.Draw(self.image).rectangle((120, 220, 280, 259), fill=(0x1D, 0x6F, 0xD8))
+        self.assertGreaterEqual(self.check()['composer_skill_accent'], ui.ACCENT_MIN_PIXELS)
 
-    def test_removal_requires_exact_remaining_text_and_no_outline(self):
+    def test_removal_requires_exact_remaining_text_and_no_accent(self):
         self.editor.set('text', 'Keep this')
-        self.assertFalse(self.check('removed', 'Keep this')['composer_pill'])
+        self.assertEqual(0, self.check('removed', 'Keep this')['composer_skill_accent'])
         self.pill()
-        with self.assertRaisesRegex(AssertionError, 'outline'):
+        with self.assertRaisesRegex(AssertionError, 'Composer skill accent'):
             self.check('removed', 'Keep this')
         with self.assertRaisesRegex(AssertionError, 'Wrong composer'):
             self.check('removed', 'Keep /review-native this')
@@ -109,10 +109,10 @@ class SkillPillsUiTest(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, 'accent'):
                     ui.check(fixture, self.png, 'sent', 'Please /review-native this')
 
-    def test_real_draft_with_dictation_button_has_no_composer_pill(self):
+    def test_real_draft_with_dictation_button_has_no_composer_accent(self):
         fixture = Path(__file__).with_name('fixtures') / 'soft3030-composer-draft.xml'
         result = ui.check(fixture, fixture.with_suffix('.png'), 'draft', 'Please this')
-        self.assertFalse(result['composer_pill'])
+        self.assertEqual(0, result['composer_skill_accent'])
 
     def test_scroll_uses_the_skill_picker_when_the_chat_also_scrolls(self):
         window = self.node(bounds='[0,0][400,400]')
@@ -155,12 +155,12 @@ class SkillPillsUiTest(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, 'file path'):
             self.check('sent-path', 'Keep /clear this', '/clear')
 
-    def test_a_mid_message_built_in_command_keeps_its_composer_outline(self):
+    def test_a_mid_message_built_in_command_keeps_its_composer_accent(self):
         self.editor.set('text', 'Keep /clear this')
-        with self.assertRaisesRegex(AssertionError, 'outline'):
+        with self.assertRaisesRegex(AssertionError, 'Composer skill accent'):
             self.check('command', 'Keep /clear this')
         self.pill()
-        self.assertTrue(self.check('command', 'Keep /clear this')['composer_pill'])
+        self.assertGreaterEqual(self.check('command', 'Keep /clear this')['composer_skill_accent'], ui.ACCENT_MIN_PIXELS)
 
     def test_wrong_draft_missing_picker_and_uncleared_send_fail(self):
         self.pill()

@@ -1,30 +1,22 @@
 package dev.multiprompt.companion.ui
 
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.dp
+import dev.multiprompt.companion.reader.MentionChat
 import dev.multiprompt.companion.skills.NativeSkill
-import dev.multiprompt.companion.skills.NativeSkills
 import dev.multiprompt.companion.skills.SkillSpan
 
 internal class SkillPillText(
@@ -49,40 +41,6 @@ internal fun TextLayoutResult.scrollsInsideComposer(): Boolean =
     multiParagraph.didExceedMaxLines || lineCount > ReaderComposerMaxLines
 
 @Composable
-internal fun Modifier.skillPills(spans: List<SkillSpan>, layout: TextLayoutResult?, colors: KitPalette): Modifier {
-    if (spans.isEmpty() || layout == null || layout.scrollsInsideComposer()) return this
-    val padX = with(LocalDensity.current) { 2.dp.toPx() }
-    val padY = with(LocalDensity.current) { 1.dp.toPx() }
-    val stroke = with(LocalDensity.current) { Kit.OutlineWidth.toPx() }
-    return drawBehind {
-        val shown = layout.layoutInput.text.length
-        spans.forEach { span ->
-            if (span.start < 0 || span.end > shown || span.end <= span.start) return@forEach
-            val first = layout.getLineForOffset(span.start)
-            val last = layout.getLineForOffset(span.end - 1)
-            for (line in first..last) {
-                val start = maxOf(span.start, layout.getLineStart(line))
-                val nextLine = if (line + 1 < layout.lineCount) layout.getLineStart(line + 1) else shown
-                var end = minOf(span.end, nextLine)
-                if (end > start && layout.layoutInput.text[end - 1] == '\n') end--
-                if (end <= start) continue
-                val leftBox = layout.getBoundingBox(start)
-                val rightBox = layout.getBoundingBox(end - 1)
-                val rect = Rect(
-                    left = minOf(leftBox.left, rightBox.left) - padX,
-                    top = minOf(leftBox.top, rightBox.top) - padY,
-                    right = maxOf(leftBox.right, rightBox.right) + padX,
-                    bottom = maxOf(leftBox.bottom, rightBox.bottom) + padY,
-                )
-                val radius = CornerRadius(rect.height / 2f)
-                drawRoundRect(colors.surface, rect.topLeft, rect.size, radius)
-                drawRoundRect(colors.outline, rect.topLeft, rect.size, radius, style = Stroke(stroke))
-            }
-        }
-    }
-}
-
-@Composable
 internal fun SkillMessageText(
     text: String,
     skills: List<NativeSkill>,
@@ -96,29 +54,36 @@ internal fun SkillMessageText(
     matchHits: List<ChatFind.Hit> = emptyList(),
     activeHit: ChatFind.Hit? = null,
     colors: KitPalette = kit(),
+    mentionChats: List<MentionChat> = emptyList(),
+    onSessionLink: ((String) -> Unit)? = null,
 ) {
-    val spans = remember(text, skills) { NativeSkills.spans(text, skills) }
-    if (spans.isEmpty()) {
-        Text(
-            (if (linkColor == null) terminalLinks(text, sunlight) else terminalLinks(text, sunlight, linkColor = linkColor))
-                .marking(matchBase, matchHits, activeHit, colors),
-            modifier = modifier,
-            fontFamily = chatFontFamily(),
-            fontSize = fontSize,
-            lineHeight = lineHeight,
-            color = color,
+    val context = LocalContext.current
+    val runs = remember(text) { MarkdownParser.parseInline(text) }
+    val link = linkColor ?: terminalBlue(sunlight)
+    val rendered = remember(runs, skills, sunlight, link, mentionChats) {
+        markdownChatAnnotated(
+            runs,
+            link,
+            if (sunlight) SlateInlineCodeLight else SlateInlineCode,
+            if (sunlight) SlateInlineCodeBackgroundLight else SlateInlineCodeBackground,
+            FontFamily.Monospace,
+            mentionChats,
+            onSessionLink,
+            skillStyle = if (skills.isEmpty()) null else skillStyle(sunlight, SkillHitPaint.None),
+            skills = skills,
+            onUrlClick = { openMarkdownUrl(context, it) },
         )
-        return
     }
-    val marked = remember(text, spans, sunlight, linkColor, matchBase, matchHits, activeHit, colors) {
-        skillAnnotated(text, spans, sunlight, linkColor) { start, end ->
-            skillStyle(sunlight, skillHitPaint(start, end, matchBase, matchHits, activeHit))
-        }.marking(matchBase, matchHits, activeHit, colors)
+    val marked = remember(rendered, matchBase, matchHits, activeHit, colors) {
+        rendered.marked.marking(matchBase, matchHits, activeHit, colors)
     }
-    BasicText(
-        text = marked,
+    MarkdownLinkedText(
+        annotated = marked,
+        fontSize = fontSize,
+        lineHeight = lineHeight,
+        color = color,
         modifier = modifier,
-        style = TextStyle(color = color, fontSize = fontSize, lineHeight = lineHeight, fontFamily = chatFontFamily()),
+        inlineContent = mentionInlineContent(rendered, fontSize, onSessionLink),
     )
 }
 
@@ -137,24 +102,3 @@ internal fun skillStyle(sunlight: Boolean, hit: SkillHitPaint): SpanStyle = Span
         SkillHitPaint.Current -> skillAccent(sunlight).copy(alpha = 0.38f)
     },
 )
-
-internal fun skillAnnotated(
-    text: String,
-    spans: List<SkillSpan>,
-    sunlight: Boolean,
-    linkColor: Color?,
-    hitStyle: (Int, Int) -> SpanStyle = { _, _ -> skillStyle(sunlight, SkillHitPaint.None) },
-): AnnotatedString = buildAnnotatedString {
-    var from = 0
-    spans.forEach { span ->
-        if (span.start > from) appendLinked(text.substring(from, span.start), sunlight, linkColor)
-        withStyle(hitStyle(span.start, span.end)) { append(text.substring(span.start, span.end.coerceAtMost(text.length))) }
-        from = span.end
-    }
-    if (from < text.length) appendLinked(text.substring(from), sunlight, linkColor)
-}
-
-private fun AnnotatedString.Builder.appendLinked(slice: String, sunlight: Boolean, linkColor: Color?) {
-    if (slice.isEmpty()) return
-    append(if (linkColor == null) terminalLinks(slice, sunlight) else terminalLinks(slice, sunlight, linkColor = linkColor))
-}

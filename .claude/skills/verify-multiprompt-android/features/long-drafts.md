@@ -30,9 +30,9 @@ For every length the driver:
    where it started, so a healthy phone types every character exactly once, and two rounds that make
    no progress halve the burst. The fill stops with `LONG_DRAFTS_FILL_FAILED` after 40 rounds or six
    times the draft in typed characters instead of eating the job's time limit. The last four characters
-   are typed one key event at a time. `--length 100` also requires the painted skill pill outline
-   inside the composer at the end of the fill, and the two longer drafts require no pill outline
-   because a scrolled draft draws none.
+   are typed one key event at a time. `--length 100` also requires the slate-blue skill
+   accent painted inside the composer at the end of the fill, which the two longer drafts do not
+   check because a scrolled draft keeps drawing the accent.
 3. Requires the exact draft back in the field, the same field width as the shorter drafts, and the
    field inside the window between the attach and send controls. That is the no-horizontal-overflow
    check: the field never widens, only the height grows, then stops at the six-line cap.
@@ -46,7 +46,7 @@ For every length the driver:
    between 10% and 90% of the draft, undoing the marker each time with Delete, and requires the
    composer to draw a view away from the end. That is the caret-kept-visible check: the composer
    scrolled to the caret before the edit landed. The edit may land inside the `/review-native`
-   token and turn it back into plain text, so this capture asserts neither a pill nor no pill.
+   token and turn it back into plain text, so this capture asserts neither the accent nor its absence.
 6. After the 5,000 character draft, leaves the chat for Inbox, reopens it and requires the edited
    draft byte for byte. The soft keyboard is still up after the middle edit and takes the first Back
    for itself, so the driver presses Back up to three times, twelve seconds apart, until the Inbox
@@ -78,8 +78,8 @@ two ends of the walk assert.
 The field's height and width are recorded from the filled draft before any edit, so the wrap and
 line-cap checks compare whole drafts and not a draft carrying the middle edit.
 
-A draft that scrolls draws no skill pill, which is the existing composer rule guarded by
-`ComposerLongDraftTest`. The journey therefore checks the pill outline on the 100 character draft
+The composer skill rule is borderless accent text, not a pill, which `SkillMessageTextTest` and
+`ComposerLongDraftTest` guard. The journey therefore checks the accent on the 100 character draft
 before the middle edit, and the skill token text on all three.
 
 Sending a long draft, dictation into a long draft and account or signed-release builds are outside

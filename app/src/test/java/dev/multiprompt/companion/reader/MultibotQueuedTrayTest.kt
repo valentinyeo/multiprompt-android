@@ -30,7 +30,7 @@ class MultibotQueuedTrayTest {
         assertEquals(listOf(MultibotQueuedPrompt("q-1", "Write the changelog")), filled.multibotQueued)
         assertEquals(blank, filled.queueMultibot(MultibotQueuedPrompt("q-1", "")))
         assertEquals(filled, filled.queueMultibot(MultibotQueuedPrompt("q-1", "Write the changelog")))
-        assertEquals(listOf("Write the changelog"), filled.messages.filter { it.pending }.map { it.text })
+        assertTrue(filled.messages.none { it.pending })
     }
 
     @Test fun reconnectDropsQueuedItemsThatAlreadyLanded() {

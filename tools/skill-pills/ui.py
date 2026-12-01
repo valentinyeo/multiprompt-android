@@ -127,10 +127,11 @@ def check(xml, screenshot, phase, text, pill='/review-native'):
             label = '/pill-guide-01' if phase == 'picker' else '/review-native'
             assert any(node.get('text') == label for node in nodes), 'Skill picker is missing'
         else:
-            pairs = outlines(image, composer_bounds(editor), True)
+            accent = accent_pixels(image, composer_bounds(editor))
             expected = phase in ('inserted', 'removable', 'command')
-            assert bool(pairs) == expected, 'Composer skill pill outline is missing or survived removal'
-            result['composer_pill'] = expected
+            assert (accent >= ACCENT_MIN_PIXELS) == expected, (
+                'Composer skill accent is missing or survived removal', phase, accent)
+            result['composer_skill_accent'] = accent
     return result
 
 

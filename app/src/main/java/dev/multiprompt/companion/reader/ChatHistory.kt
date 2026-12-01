@@ -60,11 +60,6 @@ data class ChatHistory(
                 offset = message.sourceByteRange?.first ?: 0, end = message.sourceByteRange?.second ?: 0,
                 requestId = message.id, multibot = message,
             )
-        } + multibotQueued.map { queued ->
-            ChatHistoryMessage(
-                key = MessageIdentity.held(queued.queueId), role = "user", text = queued.text, timestamp = "",
-                offset = 0, end = 0, requestId = queued.queueId, pending = true, delivery = QUEUED_LABEL, cancellable = true,
-            )
         }
     }
 
@@ -386,7 +381,6 @@ data class ChatHistory(
     companion object {
         internal const val CLOCK_SLACK = 2.0
         const val NOT_SENT = "Not sent"
-        const val QUEUED_LABEL = "Queued"
         private const val NOT_SENT_WAIT = 600.0
 
         fun notSent(row: MessageProtocol.Row, now: Double?, seen: Double? = null): Boolean = when (row.state) {

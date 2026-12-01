@@ -60,9 +60,10 @@ class ReplyReferenceTest {
         compose.onNodeWithTag("reply-reference-text", useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
-        assertEquals(1, layout.lineCount)
         val shown = layout.layoutInput.text.text
-        assertTrue(layout.isLineEllipsized(0) || shown.endsWith("…"))
+        val lastLine = layout.lineCount - 1
+        assertTrue("the reply quote wraps to at most two lines: lines=${layout.lineCount}", layout.lineCount in 1..2)
+        assertTrue(layout.isLineEllipsized(lastLine) || shown.endsWith("…"))
         assertTrue(!shown.contains(">"))
         assertEquals(expectedColor, layout.layoutInput.style.color)
         compose.onNodeWithTag("chat-message-source").assertDoesNotExist()
@@ -73,7 +74,7 @@ class ReplyReferenceTest {
         screenshot("reply-source-highlight.png")
         output("reply-layout.json").writeText(JSONObject()
             .put("lines", layout.lineCount)
-            .put("ellipsized", layout.isLineEllipsized(0) || shown.endsWith("…"))
+            .put("ellipsized", layout.isLineEllipsized(layout.lineCount - 1) || shown.endsWith("…"))
             .put("sourceVisible", true)
             .put("highlighted", true)
             .put("wire", wire)

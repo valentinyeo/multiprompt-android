@@ -72,6 +72,8 @@ import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.multiprompt.companion.reader.MentionChat
+import dev.multiprompt.companion.skills.NativeSkill
+import dev.multiprompt.companion.skills.NativeSkills
 
 internal val SlateInlineCode = Color(0xFF93B8E8)
 internal val SlateInlineCodeBackground = Color(0xFF242830)
@@ -98,6 +100,7 @@ fun MarkdownText(
     activeHit: ChatFind.Hit? = null,
     mentionChats: List<MentionChat> = emptyList(),
     onSessionLink: ((String) -> Unit)? = null,
+    skills: List<NativeSkill> = emptyList(),
 ) {
     val blocks = remember(text) { MarkdownParser.parse(LiveMention.visible(text)) }
     val kitColors = kit()
@@ -128,7 +131,10 @@ fun MarkdownText(
         codeFontFamily,
         mentionChats,
         onSessionLink,
-    ) { openMarkdownUrl(context, it) }
+        skillStyle = if (skills.isEmpty()) null else skillStyle(sunlight, SkillHitPaint.None),
+        skills = skills,
+        onUrlClick = { openMarkdownUrl(context, it) },
+    )
     @Composable
     fun MarkdownLineText(
         rendered: ChatInlineText,
@@ -148,7 +154,7 @@ fun MarkdownText(
             modifier,
             fontWeight,
             fontStyle,
-            mentionInlineContent(rendered, textFontSize, textColor, onSessionLink),
+            mentionInlineContent(rendered, textFontSize, onSessionLink),
         )
     }
     @Composable
@@ -505,7 +511,8 @@ private fun MarkdownTable(
                         FontFamily.Monospace,
                         mentionChats,
                         onSessionLink,
-                    ) { openMarkdownUrl(context, it) }
+                        onUrlClick = { openMarkdownUrl(context, it) },
+                    )
                     val cellFontSize = if (LocalReaderStyle.current) ReaderCodeTextSize * (fontSize.value / ReaderTextSize.value) else if (LocalMaterial3.current) MaterialTheme.typography.bodyMedium.fontSize * (fontSize.value / 15f) else (fontSize.value * 0.92f).sp
                     MarkdownLinkedText(
                         rendered.marked.marking(at, matchHits, activeHit, kitColors),
@@ -514,7 +521,7 @@ private fun MarkdownTable(
                         color = color,
                         modifier = Modifier.testTag("md-cell").padding(horizontal = 8.dp, vertical = 5.dp),
                         fontWeight = if (rowIndex == 0) { if (LocalMaterial3.current) FontWeight.SemiBold else FontWeight.Bold } else FontWeight.Normal,
-                        inlineContent = mentionInlineContent(rendered, cellFontSize, color, onSessionLink),
+                        inlineContent = mentionInlineContent(rendered, cellFontSize, onSessionLink),
                     )
                 }
                 if (rowIndex < rows.lastIndex) cellAt += 1
@@ -577,6 +584,8 @@ internal fun markdownChatAnnotated(
     mentionChats: List<MentionChat>,
     onSessionLink: ((String) -> Unit)?,
     onUrlClick: ((String) -> Unit)?,
+    skillStyle: SpanStyle? = null,
+    skills: List<NativeSkill> = emptyList(),
 ): ChatInlineText {
     val mentions = ArrayList<ChatMentionSlot>()
     val marked = buildAnnotatedString {
@@ -604,8 +613,26 @@ internal fun markdownChatAnnotated(
                 else -> appendChatSessionLinked(run.text, style, mentionChats, mentions)
             }
         }
+        if (skillStyle != null && skills.isNotEmpty()) addSkillStyles(runs, skills, skillStyle)
     }
     return ChatInlineText(marked, mentions)
+}
+
+private fun AnnotatedString.Builder.addSkillStyles(
+    runs: List<InlineRun>,
+    skills: List<NativeSkill>,
+    style: SpanStyle,
+) {
+    val display = runs.joinToString("") { it.text }
+    val starts = ArrayList<Int>(runs.size)
+    var cursor = 0
+    runs.forEach { starts += cursor; cursor += it.text.length }
+    NativeSkills.spans(display, skills).forEach { span ->
+        val insideCode = runs.withIndex().any { (index, run) ->
+            (run.code || run.url != null) && span.start < starts[index] + run.text.length && span.end > starts[index]
+        }
+        if (!insideCode) addStyle(style, span.start, span.end)
+    }
 }
 
 private fun AnnotatedString.Builder.appendChatSessionLinked(
@@ -632,23 +659,24 @@ private fun AnnotatedString.Builder.appendChatSessionLinked(
 }
 
 @Composable
-private fun mentionInlineContent(
+internal fun mentionInlineContent(
     rendered: ChatInlineText,
     fontSize: TextUnit,
-    textColor: Color,
     onSessionLink: ((String) -> Unit)?,
 ): Map<String, InlineTextContent> {
     if (rendered.mentions.isEmpty()) return emptyMap()
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val badge = with(density) { MentionBadgeSize.roundToPx() }
+    val gap = with(density) { 4.dp.roundToPx() }
+    val accent = Kit.AccentQueued
     val open = onSessionLink
-    val textStyle = TextStyle(fontFamily = chatFontFamily(), fontSize = fontSize, lineHeight = fontSize, color = textColor)
-    return remember(rendered, fontSize, textColor, density, badge, open) {
+    val textStyle = TextStyle(fontFamily = chatFontFamily(), fontSize = fontSize, lineHeight = fontSize, color = accent)
+    return remember(rendered, fontSize, accent, density, badge, gap, open) {
         rendered.mentions.associate { mention ->
             val measured = measurer.measure(AnnotatedString(mention.label), style = textStyle).size
             val height = maxOf(measured.height, badge).coerceAtLeast(1)
-            val width = measured.width + badge
+            val width = measured.width + badge + gap
             mention.slot to InlineTextContent(
                 Placeholder(
                     with(density) { width.toSp() },
@@ -659,6 +687,7 @@ private fun mentionInlineContent(
                 Row(
                     modifier = if (open != null) Modifier.clickable(onClickLabel = "Open ${mention.session}") { open(mention.session) } else Modifier,
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     MentionTargetBadge(mention.session)
                     BasicText(mention.label, style = textStyle, maxLines = 1)
