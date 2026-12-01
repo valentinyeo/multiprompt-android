@@ -170,7 +170,7 @@ wait_for_text 'open the terminal to run it'
 shot multibot-terminal-command
 clear_field 'Message Android claude'
 tap_desc 'Chat options'
-wait_for_text 'Effort'
+wait_for_text 'EFFORT'
 wait_for_text 'High'
 tap_text 'High'
 if ! select_node text Ask >/dev/null 2>&1; then

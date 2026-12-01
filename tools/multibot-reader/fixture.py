@@ -136,7 +136,7 @@ def proof():
     log = requests()
     forbidden = set(request['op'] for request in log) - {'hello', 'list_sessions', 'watch_directory', 'unwatch_directory', 'watch_session', 'unwatch_session', 'read_history',
                                                          'send_prompt', 'cancel_queued_prompt', 'interrupt_session', 'spawn_session',
-                                                         'list_commands', 'list_harnesses', 'switch_harness', 'send_cross_session',
+                                                         'list_commands', 'list_harnesses', 'switch_harness', 'send_cross_session', 'list_project_dirs', 'get_repo_favicon', 'ping',
                                                          'list_lifecycle_sessions', 'rename_session', 'archive_session', 'unarchive_session'}
     assert not forbidden, forbidden
     renames = [r for r in log if r['op'] == 'rename_session']
