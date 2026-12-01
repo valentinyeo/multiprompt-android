@@ -226,22 +226,25 @@ class DesignKitTest {
         assertEquals(40f, Kit.ControlHeight.value, 0.01f)
         assertEquals("the jump to bottom circle matches the round buttons", Kit.ControlHeight, ReaderJumpSize)
         compose.setContent {
-            Page {
-                KitTitlePill("Inbox", Modifier.testTag("title"), onClick = {})
-                KitRoundButton({}, Icons.Default.MoreVert, "More", Modifier.testTag("round"))
-                KitSplitPill("All", selected = false, onClick = {}, modifier = Modifier.testTag("split"))
-                KitOptionPill("Add image", selected = false, onClick = {}, modifier = Modifier.testTag("option"))
-                KitPrimaryButton("Done", {}, Modifier.testTag("primary"))
-                KitSecondaryButton("Cancel", {}, Modifier.testTag("secondary"))
-                KitInboxPill("Inbox", 3, {}, Modifier.testTag("inbox"))
+            Box(Modifier.background(Kit.Page)) {
+                Page {
+                    KitTitlePill("Inbox", Modifier.testTag("title"), onClick = {})
+                    KitRoundButton({}, Icons.Default.MoreVert, "More", Modifier.testTag("round"))
+                    KitSplitPill("All", selected = false, onClick = {}, modifier = Modifier.testTag("split"))
+                    KitOptionPill("Add image", selected = false, onClick = {}, modifier = Modifier.testTag("option"))
+                    KitPrimaryButton("Done", {}, Modifier.testTag("primary"))
+                    KitSecondaryButton("Cancel", {}, Modifier.testTag("secondary"))
+                    KitInboxPill("Inbox", 3, {}, Modifier.testTag("inbox"))
+                }
             }
         }
         val height = Kit.ControlHeight.value.toInt()
         listOf("title", "round", "split", "option", "primary", "secondary", "inbox").forEach { tag ->
             val bitmap = capture(tag)
             val column = bitmap.width / 2
-            val painted = (0 until bitmap.height).count { bitmap.getPixel(column, it) != 0 }
-            assertEquals("$tag paints exactly Kit.ControlHeight", height, painted)
+            val paintedRows = (0 until bitmap.height).filter { bitmap.getPixel(column, it) != night.page.toArgb() }
+            assertTrue("$tag paints a visible fill or border", paintedRows.isNotEmpty())
+            assertEquals("$tag paints exactly Kit.ControlHeight", height, paintedRows.last() - paintedRows.first() + 1)
             val touch = compose.onNodeWithTag(tag).fetchSemanticsNode().touchBoundsInRoot
             assertTrue("$tag keeps a 48dp touch target: $touch", touch.width >= TouchTarget && touch.height >= TouchTarget)
         }
