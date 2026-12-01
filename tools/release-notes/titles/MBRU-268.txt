@@ -1,0 +1,1 @@
+Auto-detect Multibot daemon on saved Android hosts

@@ -705,7 +705,15 @@ private fun AppScreens(viewModel: MainViewModel) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Kit.ControlGap)) {
                 state.hosts.forEach { host ->
                     KitListRow(host.label, onClick = { viewModel.showHostEditor(host) }, trailing = {
-                        Text(if (host.backend == HostBackend.MULTIBOT) "Multibot daemon" else "Legacy", style = Kit.Hint, color = Kit.TextMuted)
+                        Text(
+                            when {
+                                host.backend == HostBackend.MULTIBOT -> "Multibot daemon"
+                                host.allowsBackendProbe -> "Legacy, checking for the Multibot daemon"
+                                else -> "Legacy"
+                            },
+                            style = Kit.Hint,
+                            color = Kit.TextMuted,
+                        )
                     })
                 }
                 KitSecondaryButton("Add host", onClick = { viewModel.showHostEditor() }, modifier = Modifier.semantics { contentDescription = "Add host" })

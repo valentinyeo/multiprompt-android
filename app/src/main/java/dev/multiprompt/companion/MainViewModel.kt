@@ -268,9 +268,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var sessionRefreshIntervalMs = SESSION_REFRESH_INTERVAL_MS
     private var sessionRefreshJob: kotlinx.coroutines.Job? = null
     private var lastSessionResults: Map<String, HostRefresh> = emptyMap()
+    private val probedHostIds: MutableSet<String> = java.util.concurrent.CopyOnWriteArraySet<String>()
+    internal var daemonReader: suspend (HostProfile) -> List<TmuxSession> = { host ->
+        multibotConnection(host).listLifecycleSessions(limit = 100).map { it.toTmuxSession(host.id) }
+    }
+    internal var legacyLister: suspend (HostProfile) -> SshRepository.HostSessions = { host -> ssh.listSessions(host) }
     internal var sessionLister: suspend (HostProfile) -> SshRepository.HostSessions = { host ->
-        if (host.backend == HostBackend.MULTIBOT) SshRepository.HostSessions(multibotConnection(host).listLifecycleSessions(limit = 100).map { it.toTmuxSession(host.id) })
-        else ssh.listSessions(host)
+        when {
+            host.backend == HostBackend.MULTIBOT -> SshRepository.HostSessions(daemonReader(host))
+            HostBackendDetector.shouldProbe(host, probedHostIds) -> {
+                probedHostIds += host.id
+                when (val probe = HostBackendDetector.probe(host) { candidate -> daemonReader(candidate) }) {
+                    is HostBackendDetector.ProbeResult.Available -> {
+                        adoptMultibotBackend(host, probe)
+                        SshRepository.HostSessions(probe.sessions)
+                    }
+                    HostBackendDetector.ProbeResult.Unavailable -> {
+                        multibotConnections.remove(host.id)?.second?.close()
+                        legacyLister(host)
+                    }
+                }
+            }
+            else -> legacyLister(host)
+        }
     }
     internal var notificationHistoryReader: suspend (HostProfile, TmuxSession) -> dev.multiprompt.companion.reader.ChatHistory? = { host, session ->
         ssh.readChatHistory(host, session, app.chatHistoryScript)
@@ -344,6 +364,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (existing?.first == host) return existing.second
         existing?.second?.close()
         return app.multibotConnection(host).also { multibotConnections[host.id] = host to it }
+    }
+
+    private fun adoptMultibotBackend(host: HostProfile, probe: HostBackendDetector.ProbeResult.Available) {
+        val promoted = HostBackendDetector.upgraded(host, probe) ?: return
+        multibotConnections.remove(host.id)?.second?.close()
+        hosts.upsert(promoted)
+        lastSessionResults = lastSessionResults - host.id
+        _state.update { current ->
+            current.copy(hosts = current.hosts.map { if (it.id == promoted.id) promoted else it })
+        }
     }
 
     private fun rejectMultibot(hostId: String): Boolean {
@@ -717,6 +747,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             hostKeys = if (connectionIdentityChanged) emptyList() else existing?.hostKeys.orEmpty(),
             dismissedHostKeyFingerprint = if (connectionIdentityChanged) null else existing?.dismissedHostKeyFingerprint,
             backend = draft.backend,
+            backendPinned = true,
         )
         if (existing != profile) {
             multibotConnections.remove(id)?.second?.close()

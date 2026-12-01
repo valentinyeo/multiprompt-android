@@ -23,7 +23,10 @@ data class HostProfile(
     val hostKeys: List<String> = emptyList(),
     val dismissedHostKeyFingerprint: String? = null,
     val backend: HostBackend = HostBackend.LEGACY,
-)
+    val backendPinned: Boolean = false,
+) {
+    val allowsBackendProbe: Boolean get() = !backendPinned
+}
 
 data class HostDraft(
     val id: String? = null,

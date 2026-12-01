@@ -20,6 +20,7 @@ class HostStore(context: Context) {
                         HostProfile(
                             id = item.getString("id"),
                             backend = HostBackend.fromWire(item.optString("backend")),
+                            backendPinned = item.optBoolean("backendPinned", false),
                             label = item.getString("label"),
                             hostname = item.getString("hostname"),
                             port = item.optInt("port", 22),
@@ -53,6 +54,7 @@ class HostStore(context: Context) {
                 JSONObject()
                     .put("id", host.id)
                     .put("backend", host.backend.wire)
+                    .put("backendPinned", host.backendPinned)
                     .put("label", host.label)
                     .put("hostname", host.hostname)
                     .put("port", host.port)
