@@ -2476,6 +2476,7 @@ internal fun SessionsScreen(
                             }
                             .onGloballyPositioned { splitBarWidth[0] = it.size.width }
                             .horizontalScroll(splitScrollState),
+                        contentAlignment = if (state.allSplitOnRight) Alignment.CenterEnd else Alignment.CenterStart,
                     ) {
                         Row(
                             Modifier.padding(horizontal = Kit.ScreenEdge, vertical = Kit.ControlGap),

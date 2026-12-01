@@ -49,6 +49,7 @@ import dev.multiprompt.companion.reader.MultibotTodoItem
 import java.io.File
 
 internal const val DiffFoldedRows = 6
+internal val ToolClusterProseGap = 8.dp
 internal val DiffAddedBackground = Color(0xFF1C4028)
 internal val DiffAddedForeground = Color(0xFF86EFAC)
 internal val DiffRemovedBackground = Color(0xFF4A2024)
@@ -150,10 +151,14 @@ internal fun MultibotMessageBlocks(
     onSelectPromptOption: PromptOptionSender? = null,
     showToolCalls: Boolean = true,
     clusterTools: Boolean = false,
+    belowProse: Boolean = false,
 ) {
     var clusterExpanded by remember(message.id, showToolCalls) { mutableStateOf(false) }
     val firstTool = message.blocks.indexOfFirst { it is MultibotMessageBlock.ToolUse }
     val toolCount = message.blocks.count { it is MultibotMessageBlock.ToolUse }
+    val chipLeads = belowProse && message.blocks.take(firstTool.coerceAtLeast(0)).none {
+        it is MultibotMessageBlock.Image || it is MultibotMessageBlock.QuestionPrompt
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         message.blocks.forEachIndexed { index, block ->
             when (block) {
@@ -162,7 +167,13 @@ internal fun MultibotMessageBlocks(
                     !clusterTools -> MultibotToolCard(block, sunlight)
                     else -> {
                         if (index == firstTool) {
-                            MultibotToolClusterChip(message.id, toolCount, clusterExpanded, sunlight) { clusterExpanded = !clusterExpanded }
+                            MultibotToolClusterChip(
+                                message.id,
+                                toolCount,
+                                clusterExpanded,
+                                sunlight,
+                                if (chipLeads) Modifier.padding(top = ToolClusterProseGap) else Modifier,
+                            ) { clusterExpanded = !clusterExpanded }
                         }
                         if (clusterExpanded) MultibotToolCard(block, sunlight)
                     }
@@ -177,9 +188,16 @@ internal fun MultibotMessageBlocks(
 }
 
 @Composable
-private fun MultibotToolClusterChip(id: String, count: Int, expanded: Boolean, sunlight: Boolean, onToggle: () -> Unit) {
+private fun MultibotToolClusterChip(
+    id: String,
+    count: Int,
+    expanded: Boolean,
+    sunlight: Boolean,
+    modifier: Modifier = Modifier,
+    onToggle: () -> Unit,
+) {
     Row(
-        Modifier.insetRow(sunlight)
+        modifier.insetRow(sunlight)
             .testTag("tool-cluster-$id")
             .clickable(onClickLabel = if (expanded) "Collapse tool calls" else "Expand tool calls", onClick = onToggle)
             .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -368,6 +386,20 @@ private fun rawToolTarget(tool: MultibotMessageBlock.ToolUse): String {
 
 internal fun toolTarget(tool: MultibotMessageBlock.ToolUse): String = toolRow(tool).target
 
+internal fun expandedToolDetail(tool: MultibotMessageBlock.ToolUse): String? {
+    val detail = tool.detail.trim()
+    if (detail.isEmpty()) return null
+    val diff = tool.diff ?: return tool.detail
+    val output = tool.output?.trim().orEmpty()
+    val duplicate = when {
+        detail.startsWith("{") && detail.endsWith("}") -> true
+        output.isNotEmpty() && detail.contains(output) -> true
+        diff.path != null && (detail == diff.path || diff.path.endsWith("/$detail")) -> true
+        else -> false
+    }
+    return if (duplicate) null else tool.detail
+}
+
 private fun Modifier.insetRow(sunlight: Boolean): Modifier = this
     .clip(ReaderInsetRowShape)
     .background(if (sunlight) AlabasterInsetRowFill else ReaderInsetRowFill, ReaderInsetRowShape)
@@ -417,8 +449,8 @@ private fun MultibotToolCard(tool: MultibotMessageBlock.ToolUse, sunlight: Boole
                 Modifier.fillMaxWidth().insetRow(sunlight).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (tool.detail.isNotBlank()) {
-                    Text(tool.detail, style = Kit.Hint, color = Kit.TextMuted)
+                expandedToolDetail(tool)?.let {
+                    Text(it, style = Kit.Hint, color = Kit.TextMuted)
                 }
                 diff?.let { MultibotDiff(it, sunlight) }
                 tool.output?.takeIf { it.isNotBlank() }?.let {

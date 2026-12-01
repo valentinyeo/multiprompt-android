@@ -616,7 +616,7 @@ private fun HistoryBubble(
                     skills = skills,
                 )
             }
-            multibotMessage?.let { MultibotMessageBlocks(it, remoteImageLoader, sunlight, onSelectPromptOption, showToolCalls = showToolCalls, clusterTools = true) }
+            multibotMessage?.let { MultibotMessageBlocks(it, remoteImageLoader, sunlight, onSelectPromptOption, showToolCalls = showToolCalls, clusterTools = true, belowProse = text.isNotBlank()) }
             MultibotTodos(sessionTodos, key)
         }
         if (piLogin != null) PiLoginPromptCard(piLogin)
