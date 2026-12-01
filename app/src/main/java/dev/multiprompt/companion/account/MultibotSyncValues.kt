@@ -14,8 +14,8 @@ data class SyncHostValue(
         .put("port", port).put("auto_deploy", autoDeploy)
 
     companion object {
-        fun read(value: JSONObject?): SyncHostValue? {
-            if (value == null) return null
+        fun read(entity: SyncEntity): SyncHostValue? {
+            val value = entity.liveObject() ?: return null
             val label = value.opt("label") as? String ?: return null
             val hostname = value.opt("hostname") as? String ?: return null
             val user = value.opt("user") as? String ?: return null

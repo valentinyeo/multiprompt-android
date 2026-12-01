@@ -3064,7 +3064,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         val iconPaths = applied.favicons.mapNotNull { (android, basename) ->
             run.iconFiles[basename]?.let { android to it }
-        }
+        }.toMap()
         if (iconPaths.isNotEmpty()) sessionReads.applySyncedFavicons(iconPaths)
         val pins = if (applied.pins.isEmpty()) state.pinnedSessionKeys else pinnedChats.applySynced(applied.pins)
         if (layout != null) publishAccountLayout()

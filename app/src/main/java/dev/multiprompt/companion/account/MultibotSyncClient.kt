@@ -130,7 +130,7 @@ class MultibotSyncHttp(
             .header("Accept", if (png != null) "image/png, application/json" else "application/json")
             .method(method, body)
             .build()
-        client.newCall(request).execute().use { reply ->
+        return client.newCall(request).execute().use { reply ->
             val source = reply.body.source()
             if (source.request(MULTIBOT_SYNC_MAX_SNAPSHOT_BYTES + 1L)) throw IOException("Multibot sync response too large")
             MultibotSyncReply(reply.code, source.readByteArray(), reply.header("Content-Type"))
