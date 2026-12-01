@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.unit.dp
@@ -34,8 +35,8 @@ private fun Color.shifted(delta: Int): Color {
 }
 
 fun chatBubbleLook(fill: Color): ChatBubbleLook =
-    if (fill == ReaderUserCard) ChatBubbleLook(Color(0xFF414141), fill, Color(0xFF4A4A4A))
-    else if (fill == ReaderCard) ChatBubbleLook(Color(0xFF262626), fill, ReaderOutline)
+    if (fill == ReaderUserCard) ChatBubbleLook(fill, fill, ReaderOutline)
+    else if (fill == ReaderCard) ChatBubbleLook(fill, fill, ReaderOutline)
     else if (fill.luminance() < 0.5f) ChatBubbleLook(fill.shifted(8), fill, fill.shifted(12))
     else ChatBubbleLook(fill.shifted(6), fill, fill.shifted(-22))
 
@@ -43,7 +44,9 @@ fun Modifier.chatBubbleSurface(fill: Color, shape: Shape): Modifier {
     if (fill.alpha == 0f) return clip(shape).background(fill)
     val look = chatBubbleLook(fill)
     return clip(shape)
-        .background(Brush.verticalGradient(listOf(look.top, look.bottom)))
+        .background(
+            if (look.top == look.bottom) SolidColor(look.bottom) else Brush.verticalGradient(listOf(look.top, look.bottom)),
+        )
         .border(1.dp, look.outline, shape)
 }
 
@@ -94,7 +97,7 @@ fun ChatBubble(
                 .then(contentModifier)
                 .chatBubbleSurface(
                     if (highlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.24f).compositeOver(chatBubbleColor(isUser, sunlight)) else chatBubbleColor(isUser, sunlight),
-                    if (LocalReaderStyle.current) ReaderCardShape else if (LocalMaterial3.current) androidx.compose.foundation.shape.RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = if (isUser) 4.dp else 20.dp, bottomStart = 20.dp) else chatShape(),
+                    if (LocalReaderStyle.current) ReaderBubbleShape else if (LocalMaterial3.current) androidx.compose.foundation.shape.RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = if (isUser) 4.dp else 20.dp, bottomStart = 20.dp) else chatShape(),
                 ),
         ) {
             CompositionLocalProvider(LocalChatUser provides isUser) {

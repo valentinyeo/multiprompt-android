@@ -50,7 +50,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -84,6 +83,8 @@ internal object Kit {
         @Composable get() = kit().divider
     val Text: Color
         @Composable get() = kit().text
+    val TextSecondary: Color
+        @Composable get() = kit().textSecondary
     val TextMuted: Color
         @Composable get() = kit().textMuted
     val AccentUnread: Color
@@ -556,15 +557,8 @@ internal fun KitUnreadBadge(count: Int, modifier: Modifier = Modifier) {
 @Composable
 internal fun KitAssistantBubble(text: String, modifier: Modifier = Modifier) {
     val colors = kit()
-    val fill = if (LocalSunlight.current) {
-        listOf(colors.surface, colors.surface)
-    } else {
-        listOf(ReaderBubbleAssistantTop, ReaderCard)
-    }
     Box(
-        modifier.clip(Kit.CardShape)
-            .background(Brush.verticalGradient(fill), Kit.CardShape)
-            .border(Kit.OutlineWidth, colors.outline, Kit.CardShape)
+        modifier.kitSurface(Kit.CardShape, colors.surface)
             .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
         Text(text, style = Kit.Body, color = colors.text)
@@ -574,16 +568,8 @@ internal fun KitAssistantBubble(text: String, modifier: Modifier = Modifier) {
 @Composable
 internal fun KitUserBubble(text: String, modifier: Modifier = Modifier) {
     val colors = kit()
-    val fill = if (LocalSunlight.current) {
-        listOf(colors.surfaceRaised, colors.surfaceRaised)
-    } else {
-        listOf(ReaderBubbleUserTop, ReaderUserCard)
-    }
-    val outline = if (LocalSunlight.current) colors.outline else ReaderBubbleUserOutline
     Box(
-        modifier.clip(Kit.CardShape)
-            .background(Brush.verticalGradient(fill), Kit.CardShape)
-            .border(Kit.OutlineWidth, outline, Kit.CardShape)
+        modifier.kitSurface(Kit.CardShape, colors.surfaceRaised)
             .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
         Text(text, style = Kit.Body, color = colors.text, textAlign = TextAlign.Start)

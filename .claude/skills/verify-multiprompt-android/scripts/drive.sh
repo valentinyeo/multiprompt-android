@@ -897,7 +897,7 @@ PYFAVORITES
     wait_for_text verify-keep
     shot favorites-waiting
     tap_desc 'Switch session bucket'
-    tap_text Waiting
+    tap_text Done
     tap_node desc 'Session row verify-session' reveal
     read -r row_x row_y <<< "$(select_node desc 'Session row verify-session')"
     adb shell input swipe "$row_x" "$row_y" "$row_x" "$row_y" 1000

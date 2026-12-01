@@ -130,7 +130,7 @@ class MessageActionsTest {
             compose.runOnIdle { sunlight = light }
             compose.waitForIdle()
             val fill = if (light) 0xFFE1E1E1.toInt() else 0xFF353535.toInt()
-            val outline = if (light) 0xFF9B9B9B.toInt() else 0xFF4A4A4A.toInt()
+            val outline = if (light) 0xFF9B9B9B.toInt() else 0xFF2A2A2A.toInt()
             for (isUser in listOf(false, true)) {
                 val badge = compose.onNodeWithTag("reaction-badges:palette-$isUser", useUnmergedTree = true)
                 badge.assertIsDisplayed()

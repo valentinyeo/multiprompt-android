@@ -224,7 +224,9 @@ class VersionLabelTest {
         render { inbox() }
         val initialMenu = compose.onNodeWithContentDescription("Session list actions").getUnclippedBoundsInRoot()
         val menuWidth = initialMenu.right - initialMenu.left
-        listOf(SessionBucket.OPEN to "Inbox", SessionBucket.WAITING to "Waiting", SessionBucket.ARCHIVE to "Archive").forEach { (bucket, title) ->
+        val titles = SessionBucket.entries.map { it to bucketTitle(it) }
+        assertEquals(listOf("Inbox", "Done", "Hibernated", "Dissolved"), titles.map { it.second })
+        titles.forEach { (bucket, title) ->
             compose.runOnIdle { inboxState.value = AppUiState(sessionBucket = bucket, refreshing = true) }
             compose.onNodeWithText(title).assertIsDisplayed()
             compose.onNodeWithTag("app-version").assertDoesNotExist()

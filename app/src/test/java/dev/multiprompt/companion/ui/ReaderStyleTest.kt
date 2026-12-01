@@ -43,12 +43,13 @@ class ReaderStyleTest {
                     val agent = chatBubbleColor(false, false)
                     SideEffect {
                         assertEquals(Material3DarkColors, outer)
-                        assertEquals(Color(0xFF101010), colors.background)
-                        assertEquals(Color(0xFF1F1F1F), colors.surfaceContainerHighest)
-                        assertEquals(Color(0xFF3A3A3A), user)
-                        assertEquals(Color(0xFF1E1E1E), agent)
+                        assertEquals(Color(0xFF0D0D0D), colors.background)
+                        assertEquals(Color(0xFF181818), colors.surfaceContainerHighest)
+                        assertEquals(Color(0xFF2B2B2B), user)
+                        assertEquals(Color(0xFF1A1A1A), agent)
                         assertEquals(FontFamily.SansSerif, family)
                         assertEquals(ReaderCardShape, shape)
+                        assertEquals(18f, (shape as androidx.compose.foundation.shape.RoundedCornerShape).topStart.value)
                     }
                     Column {
                         ChatBubble(true, false) { Text("User message") }

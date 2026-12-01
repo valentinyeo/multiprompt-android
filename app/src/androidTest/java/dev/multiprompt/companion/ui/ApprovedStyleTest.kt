@@ -57,7 +57,7 @@ class ApprovedStyleTest {
             File(output, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
             val pixels = IntArray(bitmap.width * bitmap.height)
             bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-            for ((label, color) in listOf("page" to 0x101010, "controls" to 0x1F1F1F, "outline" to 0x2E2E2E)) {
+            for ((label, color) in listOf("page" to 0x0D0D0D, "controls" to 0x181818, "outline" to 0x2A2A2A)) {
                 val count = (if (label == "page") pixels else controlPixels).count { it and 0xFFFFFF == color }
                 samples += "$name $label #${color.toString(16)} pixels=$count"
                 if (count < 100) problems += "$name $label missing: $count pixels"

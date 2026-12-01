@@ -8,23 +8,23 @@ class RowDotRuleTest {
     fun unreadAlwaysWinsOverFavorite() {
         for (favorite in listOf(false, true)) {
             for (inFavoritesView in listOf(false, true)) {
-                assertEquals(RowDot.BLUE, RowDotRule.pick(unread = true, favorite = favorite, inFavoritesView = inFavoritesView))
+                assertEquals(RowDot.UNREAD, RowDotRule.pick(unread = true, favorite = favorite, inFavoritesView = inFavoritesView))
             }
         }
     }
 
     @Test
-    fun readFavoriteShowsYellowOutsideFavorites() {
-        assertEquals(RowDot.YELLOW, RowDotRule.pick(unread = false, favorite = true, inFavoritesView = false))
+    fun readFavoriteShowsTheBookmarkOutsideFavorites() {
+        assertEquals(RowDot.FAVORITE, RowDotRule.pick(unread = false, favorite = true, inFavoritesView = false))
     }
 
     @Test
-    fun readFavoriteShowsNoDotInsideFavorites() {
+    fun readFavoriteShowsNoMarkerInsideFavorites() {
         assertEquals(RowDot.NONE, RowDotRule.pick(unread = false, favorite = true, inFavoritesView = true))
     }
 
     @Test
-    fun readNonFavoriteShowsNoDot() {
+    fun readNonFavoriteShowsNoMarker() {
         assertEquals(RowDot.NONE, RowDotRule.pick(unread = false, favorite = false, inFavoritesView = false))
         assertEquals(RowDot.NONE, RowDotRule.pick(unread = false, favorite = false, inFavoritesView = true))
     }
@@ -34,7 +34,7 @@ class RowDotRuleTest {
         for (unread in listOf(false, true)) {
             for (favorite in listOf(false, true)) {
                 for (inFavoritesView in listOf(false, true)) {
-                    val expected = if (unread) RowDot.BLUE else if (favorite && !inFavoritesView) RowDot.YELLOW else RowDot.NONE
+                    val expected = if (unread) RowDot.UNREAD else if (favorite && !inFavoritesView) RowDot.FAVORITE else RowDot.NONE
                     assertEquals(expected, RowDotRule.pick(unread, favorite, inFavoritesView))
                 }
             }

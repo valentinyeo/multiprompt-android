@@ -394,8 +394,8 @@
       ]
     },
     "session-favorite-dot.md": {
-      "name": "Starred yellow dot",
-      "description": "a starred chat shows a yellow dot in All, search and its workspace, and no dot in Favorites.",
+      "name": "Starred bookmark",
+      "description": "a starred chat shows a grey bookmark in All, search and its workspace, and none in Favorites.",
       "runner": {
         "kind": "debug",
         "workflow": "verify.yml",

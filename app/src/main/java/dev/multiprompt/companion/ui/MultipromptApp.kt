@@ -113,6 +113,9 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.SmartToy
+import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
@@ -1320,6 +1323,13 @@ internal fun NewSessionRecentScreen(
 
 private enum class SettingsPage { HIDDEN, PREFERENCES, MAPPING }
 
+internal fun bucketTitle(bucket: SessionBucket): String = when (bucket) {
+    SessionBucket.OPEN -> "Inbox"
+    SessionBucket.WAITING -> "Done"
+    SessionBucket.ARCHIVE -> "Hibernated"
+    SessionBucket.DISSOLVED -> "Dissolved"
+}
+
 @Composable
 internal fun SessionsScreen(
     state: AppUiState,
@@ -2010,6 +2020,7 @@ internal fun SessionsScreen(
                 SessionBucket.OPEN -> !session.multibotArchived && key !in state.archivedSessionKeys
                 SessionBucket.WAITING -> !session.multibotArchived && key in state.archivedSessionKeys
                 SessionBucket.ARCHIVE -> session.multibotArchived
+                SessionBucket.DISSOLVED -> false
             }) &&
                 (when (state.selectedWorkspaceId) {
                     FAVORITES_SPLIT_ID -> isFavoriteSession(session, state.accountLayout, state.accountHosts)
@@ -2031,7 +2042,7 @@ internal fun SessionsScreen(
         frequentSessions(matchingSessions, state.accountLayout, state.accountHosts, etaNowMillis)
     } else SessionSearch.newestFirst(matchingSessions, state.sessionInteractionEpochSeconds, state.accountLayout, state.accountHosts))
         .let { InboxOrder.display(it, state.pinnedSessionKeys, reversedSessions) }
-    val visibleDissolvedSessions = if (state.sessionBucket == SessionBucket.ARCHIVE && state.selectedWorkspaceId != FAVORITES_SPLIT_ID && state.selectedWorkspaceId != FREQUENT_SPLIT_ID) {
+    val visibleDissolvedSessions = if (state.sessionBucket == SessionBucket.DISSOLVED && state.selectedWorkspaceId != FAVORITES_SPLIT_ID && state.selectedWorkspaceId != FREQUENT_SPLIT_ID) {
         state.dissolvedSessions.filter { session ->
             normalizedQuery.isBlank() ||
                 session.displayName.contains(normalizedQuery, ignoreCase = true) ||
@@ -2109,8 +2120,9 @@ internal fun SessionsScreen(
         normalizedQuery.isNotBlank() -> "No sessions match “$normalizedQuery”"
         listFavorites -> "No starred sessions"
         state.selectedWorkspaceId == FREQUENT_SPLIT_ID -> "No frequent sessions"
-        listBucket == SessionBucket.ARCHIVE -> "No archived sessions"
-        listBucket == SessionBucket.WAITING -> "No waiting sessions"
+        listBucket == SessionBucket.ARCHIVE -> "Nothing hibernated yet"
+        listBucket == SessionBucket.WAITING -> "Nothing done yet"
+        listBucket == SessionBucket.DISSOLVED -> "Nothing dissolved yet"
         state.unreadOnly -> "No unread sessions"
         else -> "This split is clear"
     }
@@ -2138,11 +2150,7 @@ internal fun SessionsScreen(
                 ) {
                     Box {
                         KitTitlePill(
-                            text = when (state.sessionBucket) {
-                                SessionBucket.OPEN -> "Inbox"
-                                SessionBucket.WAITING -> "Waiting"
-                                SessionBucket.ARCHIVE -> "Archive"
-                            } + if (state.unreadOnly) " · Unread" else "",
+                            text = bucketTitle(state.sessionBucket) + if (state.unreadOnly) " · Unread" else "",
                             onClick = { bucketMenuExpanded = true },
                             modifier = Modifier.semantics { contentDescription = "Switch session bucket" },
                         )
@@ -2150,13 +2158,9 @@ internal fun SessionsScreen(
                             expanded = bucketMenuExpanded,
                             onDismissRequest = { bucketMenuExpanded = false },
                         ) {
-                            listOf(
-                                SessionBucket.OPEN to "Inbox",
-                                SessionBucket.WAITING to "Waiting",
-                                SessionBucket.ARCHIVE to "Archive",
-                            ).forEach { (bucket, label) ->
+                            SessionBucket.entries.forEach { bucket ->
                                 KitMenuRow(
-                                    label = label,
+                                    label = bucketTitle(bucket),
                                     onClick = {
                                         bucketMenuExpanded = false
                                         onSelectSessionBucket(bucket)
@@ -2286,7 +2290,7 @@ internal fun SessionsScreen(
                                 text = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         if (id == FAVORITES_SPLIT_ID) {
-                                            FavoriteDot()
+                                            FavoriteBookmark()
                                             Spacer(Modifier.width(6.dp))
                                         }
                                         Text(
@@ -2381,7 +2385,7 @@ internal fun SessionsScreen(
                 .fillMaxSize()
                 .horizontalSwipe(onSwitchWorkspace, PointerEventPass.Final),
             state = sessionListState,
-            contentPadding = PaddingValues(top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + 4.dp),
+            contentPadding = PaddingValues(top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + Kit.ControlGap + 4.dp),
             reverseLayout = reversedSessions,
         ) {
             if (rooms.isNotEmpty()) {
@@ -2658,6 +2662,26 @@ private val LocalBotSelection = staticCompositionLocalOf<BotSelection?> { null }
 
 private val LocalStartSelection = staticCompositionLocalOf<((TmuxSession) -> Unit)?> { null }
 
+@Composable
+private fun SessionLeadingIcon(session: TmuxSession, unread: Boolean) {
+    val glyph = when {
+        session.isMultibot -> Icons.Outlined.SmartToy
+        session.liveChat -> Icons.Outlined.Terminal
+        else -> Icons.Outlined.FolderOpen
+    }
+    Box(
+        Modifier.size(16.dp).semantics { contentDescription = "Session icon ${session.name}" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            glyph,
+            null,
+            Modifier.size(16.dp),
+            tint = if (unread) Kit.TextSecondary else Kit.TextMuted,
+        )
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SessionCard(
@@ -2756,6 +2780,7 @@ private fun SessionCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                SessionLeadingIcon(session, unread)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         session.displayName,
@@ -2763,14 +2788,21 @@ private fun SessionCard(
                         fontSize = 16.sp,
                         lineHeight = 20.sp,
                         fontWeight = FontWeight.Medium,
+                        color = Kit.Text,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (session.multibotSubworkers.isNotEmpty()) {
+                            Icon(
+                                Icons.Outlined.SmartToy,
+                                "${session.multibotSubworkers.size} active workers",
+                                Modifier.size(12.dp),
+                                tint = Kit.TextMuted,
+                            )
                             Text(
-                                "${session.multibotSubworkers.size} ${if (session.multibotSubworkers.size == 1) "worker" else "workers"}",
-                                style = Kit.Hint, color = Kit.TextMuted,
+                                session.multibotSubworkers.size.toString(),
+                                style = Kit.Hint, color = Kit.TextMuted, maxLines = 1,
                             )
                         }
                         if (hasDraft) {
@@ -2791,7 +2823,7 @@ private fun SessionCard(
                             modifier = Modifier.weight(1f).testTag("Session preview"),
                             fontSize = 14.sp,
                             lineHeight = 20.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (unread) Kit.TextSecondary else Kit.TextMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -2800,24 +2832,24 @@ private fun SessionCard(
                 Text(
                     sessionActivityLabel(session.lastActivityEpochSeconds, System.currentTimeMillis() / 1000),
                     modifier = Modifier.testTag("Session activity"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Kit.TextMuted,
                     fontSize = 13.sp,
                     lineHeight = 16.sp,
                     maxLines = 1,
                 )
                 if (unread) {
                     Badge(
-                        modifier = Modifier.semantics {
-                            contentDescription = "${unreadCount.coerceAtLeast(1)} unread messages"
-                        },
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier
+                            .semantics { contentDescription = "${unreadCount.coerceAtLeast(1)} unread messages" }
+                            .testTag("Session unread badge"),
+                        containerColor = Kit.AccentUnread,
+                        contentColor = Kit.Page,
                     ) {
                         Text(UnreadCount.label(unreadCount))
                     }
                 }
-                if (RowDotRule.pick(unread, starred, inFavoritesView) == RowDot.YELLOW) {
-                    FavoriteDot(Modifier.testTag("Session favorite dot").semantics { contentDescription = "Session favorite dot" })
+                if (RowDotRule.pick(unread, starred, inFavoritesView) == RowDot.FAVORITE) {
+                    FavoriteBookmark(Modifier.semantics { contentDescription = "Session favorite dot" })
                 }
             }
             Box(Modifier.align(Alignment.TopEnd)) {

@@ -16,9 +16,11 @@ class ChatBubbleLookTest {
     }
 
     @Test
-    fun approvedReaderBubblesKeepExactGradientAndOutline() {
-        assertEquals(ChatBubbleLook(Color(0xFF262626), Color(0xFF1E1E1E), Color(0xFF2E2E2E)), chatBubbleLook(ReaderCard))
-        assertEquals(ChatBubbleLook(Color(0xFF414141), Color(0xFF3A3A3A), Color(0xFF4A4A4A)), chatBubbleLook(ReaderUserCard))
+    fun readerBubblesAreFlatWithHairlineOutline() {
+        assertEquals(ChatBubbleLook(ReaderCard, ReaderCard, ReaderOutline), chatBubbleLook(ReaderCard))
+        assertEquals(ChatBubbleLook(ReaderUserCard, ReaderUserCard, ReaderOutline), chatBubbleLook(ReaderUserCard))
+        assertEquals(Color(0xFF1A1A1A), chatBubbleLook(ReaderCard).bottom)
+        assertEquals(Color(0xFF2B2B2B), chatBubbleLook(ReaderUserCard).bottom)
     }
 
     @Test

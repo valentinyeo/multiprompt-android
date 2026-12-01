@@ -37,6 +37,9 @@ import org.junit.Rule
 import org.junit.Test
 
 class SessionRowsTest {
+    private companion object {
+        const val YELLOW_MARKER = 0xF0C44B
+    }
     @get:Rule(order = 0) val notifications = GrantPermissionRule.grant(android.Manifest.permission.POST_NOTIFICATIONS)
     @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
     private var opened: String? = null
@@ -201,7 +204,7 @@ class SessionRowsTest {
             val top = title.top.toInt().coerceAtLeast(0)
             val bottom = next.top.toInt().coerceAtMost(bitmap.height)
             val yellow = (top until bottom).sumOf { y -> (0 until bitmap.width).count { x ->
-                (pixels[y * bitmap.width + x] and 0xFFFFFF) == (FavoriteMarker.DOT_ARGB.toInt() and 0xFFFFFF)
+                (pixels[y * bitmap.width + x] and 0xFFFFFF) == YELLOW_MARKER
             } }
             if (yellow > 0) problems += "$label yellow marker pixels=$yellow"
             File(output, "$label.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }

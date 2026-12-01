@@ -164,9 +164,9 @@ open_inbox_reminder() {
     wait_for_text 'Remind me'
 }
 restore_reminded_session() {
-    switch_inbox_bucket Waiting
+    switch_inbox_bucket Done
     tap_node desc 'Session row verify-session' reveal
-    inbox_control_state "reminder-$1-waiting" '{"text":["Waiting","verify-session"],"absent":["Remind me"]}'
+    inbox_control_state "reminder-$1-done" '{"text":["Done","verify-session"],"absent":["Remind me"]}'
     hold_inbox_session
     tap_text 'Return to open'
     switch_inbox_bucket Inbox
@@ -202,13 +202,15 @@ for command in new.splitlines():
         print(command[start:start + 1000])
 PY
 tap_desc 'Switch session bucket'
-inbox_control_state bucket-open '{"text":["Inbox","Waiting","Archive","Unread only"]}'
+inbox_control_state bucket-open '{"text":["Inbox","Done","Hibernated","Dissolved","Unread only"]}'
 adb shell input keyevent KEYCODE_BACK
-inbox_control_state bucket-dismissed '{"text":["Inbox"],"absent":["Unread only","Archive"]}'
-switch_inbox_bucket Waiting
-inbox_control_state bucket-waiting '{"text":["Waiting"],"absent_desc":["Session row verify-session"]}'
-switch_inbox_bucket Archive
-inbox_control_state bucket-archive '{"text":["Archive"],"absent_desc":["Session row verify-session"]}'
+inbox_control_state bucket-dismissed '{"text":["Inbox"],"absent":["Unread only","Hibernated"]}'
+switch_inbox_bucket Done
+inbox_control_state bucket-done '{"text":["Done"],"absent_desc":["Session row verify-session"]}'
+switch_inbox_bucket Hibernated
+inbox_control_state bucket-hibernated '{"text":["Hibernated"],"absent_desc":["Session row verify-session"]}'
+switch_inbox_bucket Dissolved
+inbox_control_state bucket-dissolved '{"text":["Dissolved"],"absent_desc":["Session row verify-session"]}'
 switch_inbox_bucket Inbox
 inbox_control_state bucket-inbox '{"text":["Inbox"],"desc":["Session list actions"]}'
 tap_desc 'Switch session bucket'

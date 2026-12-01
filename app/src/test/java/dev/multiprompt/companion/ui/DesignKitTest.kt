@@ -407,8 +407,10 @@ class DesignKitTest {
         }
         val assistant = capture("assistant")
         assertPixel(assistant, assistant.width / 2, 0, night.outline, "assistant outline")
+        assertPixel(assistant, 8, assistant.height / 2, night.surface, "assistant flat fill")
         val user = capture("user")
-        assertPixel(user, user.width / 2, 0, ReaderBubbleUserOutline, "user outline")
+        assertPixel(user, user.width / 2, 0, night.outline, "user outline")
+        assertPixel(user, 8, user.height / 2, night.surfaceRaised, "user flat fill")
     }
 
     @Test

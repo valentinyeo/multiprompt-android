@@ -110,7 +110,7 @@ cp "$EVIDENCE/current.xml" "$EVIDENCE/pin-archive-next.xml"
 "$mpa" tap desc Back
 "$mpa" read --wait-text Inbox
 "$mpa" tap desc 'Switch session bucket'
-"$mpa" tap text Waiting
+"$mpa" tap text Done
 "$mpa" hold desc "$deep_description"
 "$mpa" tap text 'Return to open'
 "$mpa" tap desc 'Switch session bucket'

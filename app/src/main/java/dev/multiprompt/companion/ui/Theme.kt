@@ -39,26 +39,26 @@ val ChatFontFamily = FontFamily(
     Font(R.font.ibm_plex_sans_bold, FontWeight.SemiBold),
 )
 
-internal val ReaderBackground = Color(0xFF101010)
-internal val ReaderCard = Color(0xFF1E1E1E)
-internal val ReaderUserCard = Color(0xFF3A3A3A)
-internal val ReaderControl = Color(0xFF1F1F1F)
-internal val ReaderOutline = Color(0xFF2E2E2E)
+internal val ReaderBackground = Color(0xFF0D0D0D)
+internal val ReaderCard = Color(0xFF1A1A1A)
+internal val ReaderUserCard = Color(0xFF2B2B2B)
+internal val ReaderControl = Color(0xFF181818)
+internal val ReaderOutline = Color(0xFF2A2A2A)
 internal val ReaderOutlineWidth = 1.dp
-internal val ReaderSheet = Color(0xFF181818)
-internal val ReaderSelected = Color(0xFF353535)
+internal val ReaderSheet = Color(0xFF111111)
+internal val ReaderSelected = Color(0xFF242424)
 internal val ReaderDivider = Color(0xFF2A2A2A)
 internal val ReaderDanger = Color(0xFFF28B82)
-internal val ReaderBubbleAssistantTop = Color(0xFF262626)
-internal val ReaderBubbleUserTop = Color(0xFF414141)
-internal val ReaderBubbleUserOutline = Color(0xFF4A4A4A)
+internal val ReaderBubbleUserOutline = ReaderOutline
 internal val ReaderForeground = Color(0xFFF2F2F2)
-internal val ReaderHint = Color(0xFF8A8A8A)
-internal val ReaderChoiceBlue = Color(0xFF89B4F8)
+internal val ReaderTextSecondary = Color(0xFFB4B4B4)
+internal val ReaderHint = Color(0xFF828282)
+internal val ReaderChoiceBlue = Color(0xFF60A5FA)
 internal val ReaderChoiceBackground = Color(0xFF156FD1)
 internal val ReaderBadgeForeground = Color(0xFFFFFFFF)
 internal val ReaderBadgeShape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)
-internal val ReaderCardShape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
+internal val ReaderCardShape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)
+internal val ReaderBubbleShape = ReaderCardShape
 internal val ReaderComposerShape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp)
 internal val ReaderInsetCardShape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
 internal val ReaderCardPadding = 16.dp
@@ -270,6 +270,7 @@ internal data class KitPalette(
     val outline: Color,
     val divider: Color,
     val text: Color,
+    val textSecondary: Color,
     val textMuted: Color,
     val accentUnread: Color,
     val danger: Color,
@@ -284,6 +285,7 @@ internal fun kitPalette(sunlight: Boolean) = if (sunlight) {
         outline = Color(0xFFD4D4D4),
         divider = Color(0xFFE6E6E6),
         text = ChatTextLight,
+        textSecondary = ChatHintLight,
         textMuted = ChatHintLight,
         accentUnread = ReaderChoiceBlue,
         danger = Color(0xFFA2191F),
@@ -297,6 +299,7 @@ internal fun kitPalette(sunlight: Boolean) = if (sunlight) {
         outline = ReaderOutline,
         divider = ReaderDivider,
         text = ReaderForeground,
+        textSecondary = ReaderTextSecondary,
         textMuted = ReaderHint,
         accentUnread = ReaderChoiceBlue,
         danger = ReaderDanger,

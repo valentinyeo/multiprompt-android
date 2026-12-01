@@ -111,7 +111,7 @@ import java.util.UUID
 
 enum class AppSection { SESSIONS, UPDATE }
 
-enum class SessionBucket { OPEN, WAITING, ARCHIVE }
+enum class SessionBucket { OPEN, WAITING, ARCHIVE, DISSOLVED }
 
 data class AppUiState(
     val section: AppSection = AppSection.SESSIONS,
@@ -1511,7 +1511,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 sessionBucket = when (it.sessionBucket) {
                     SessionBucket.OPEN -> SessionBucket.WAITING
                     SessionBucket.WAITING -> SessionBucket.ARCHIVE
-                    SessionBucket.ARCHIVE -> SessionBucket.OPEN
+                    SessionBucket.ARCHIVE -> SessionBucket.DISSOLVED
+                    SessionBucket.DISSOLVED -> SessionBucket.OPEN
                 },
             )
         }
@@ -2888,9 +2889,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val key = SessionReadStore.key(session.hostId, session.name)
             val archived = key in state.archivedSessionKeys
             val bucketMatches = when (state.sessionBucket) {
-                SessionBucket.ARCHIVE -> archived
+                SessionBucket.ARCHIVE, SessionBucket.DISSOLVED -> archived
                 SessionBucket.WAITING -> archived
-                else -> !archived
+                SessionBucket.OPEN -> !archived
             }
             bucketMatches && when (state.selectedWorkspaceId) {
                 null -> true

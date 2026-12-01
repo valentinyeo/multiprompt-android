@@ -7,9 +7,16 @@ import org.junit.Test
 
 class FavoriteMarkerTest {
     @Test
-    fun dotMatchesDesktopColorAndSize() {
-        assertEquals(0xFFF0C44B, FavoriteMarker.DOT_ARGB)
-        assertEquals(6, FavoriteMarker.DOT_DP)
+    fun bookmarkMatchesTheCompactInboxSize() {
+        assertEquals(14, FavoriteMarker.BOOKMARK_DP)
+    }
+
+    @Test
+    fun theFavoriteMarkerCarriesNoYellowOrStarGlyph() {
+        val source = File("src/main/java/dev/multiprompt/companion/ui/FavoriteMarker.kt").readText()
+        assertTrue(source.contains("Icons.Outlined.Bookmark"))
+        assertTrue(!source.contains("0xFFF0C44B"))
+        assertTrue(!source.contains('\u2605'))
     }
 
     @Test
