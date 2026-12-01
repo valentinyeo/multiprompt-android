@@ -185,6 +185,31 @@ class MultibotHistoryProjectionTest {
         } finally { lease.close(); reader.close(); connection.close() }
     }
 
+    @Test fun forcingDropsOnlyTheMatchingQueuedPromptWithoutAnError(): Unit = runBlocking {
+        val transport = DaemonTransport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        val session = MultibotSessionSummary("s", "claude", "Demo", "/repo", "/p.jsonl", 1000, false).toTmuxSession("h")
+        val reader = multibotReader(connection, session)
+        reader.start()
+        val lease = reader.observe()
+        try {
+            val chat = reader.chatHistory(AgentKind.CLAUDE, "/repo")
+            transport.next("watch_session")
+            transport.emit("""{"event":"history","session_id":"s","messages":[]}""")
+            withTimeout(5_000) { chat.state.first { it.loaded } }
+            (chat as MultibotHistoryReader).recordQueued("q-1", "Send now")
+            chat.recordQueued("q-2", "Keep queued")
+            transport.emit("""{"event":"prompt_status","session_id":"s","message_id":"unknown","status":"forcing","detail":"Stopped chat"}""")
+            transport.emit("""{"event":"prompt_status","session_id":"s","message_id":"q-1","status":"forcing","detail":"Stopped chat"}""")
+            withTimeout(5_000) { chat.state.first { it.history.multibotQueued.none { prompt -> prompt.queueId == "q-1" } } }
+            assertEquals(listOf(MultibotQueuedPrompt("q-2", "Keep queued")), chat.state.value.history.multibotQueued)
+            assertNull(chat.state.value.messageError)
+            assertNull(chat.state.value.connectionError)
+            assertNull(reader.state.value.actionError)
+            assertEquals(0L, reader.state.value.failedActions)
+        } finally { lease.close(); reader.close(); connection.close() }
+    }
+
     @Test fun interruptReportsTheDaemonsOwnTruth(): Unit = runBlocking {
         val transport = DaemonTransport()
         val connection = MultibotConnection("h", { transport }, 5_000)

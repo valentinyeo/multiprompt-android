@@ -44,7 +44,11 @@ internal object SessionCacheCodec {
                         title = item.optString("title"),
                         windowName = item.optString("windowName"),
                         preview = item.optString("preview").takeUnless { item.isNull("preview") }.orEmpty()
-                            .let { if (item.optString("multibotSessionId").isNotBlank()) it.ifBlank { "New chat" } else it },
+                            .let { preview ->
+                                if (item.optString("multibotSessionId").isNotBlank()) preview.ifBlank {
+                                    item.optString("multibotBlockedReason").takeUnless { item.isNull("multibotBlockedReason") || it.isBlank() } ?: "New chat"
+                                } else preview
+                            },
                         paneCommand = item.optString("paneCommand"),
                         hostSessionId = item.optString("hostSessionId"),
                         outputActivityEpochSeconds = item.optLong("outputActivityEpochSeconds"),
@@ -58,6 +62,8 @@ internal object SessionCacheCodec {
                         multibotNeedsAttention = item.optBoolean("multibotNeedsAttention"),
                         multibotLastTurnOrigin = if (item.isNull("multibotLastTurnOrigin")) "human" else item.getString("multibotLastTurnOrigin"),
                         multibotWaitingForPermission = item.optBoolean("multibotWaitingForPermission"),
+                        multibotEscalation = if (item.isNull("multibotEscalation")) null else item.getString("multibotEscalation"),
+                        multibotBlockedReason = if (item.isNull("multibotBlockedReason")) null else item.getString("multibotBlockedReason"),
                         multibotLastAssistantId = if (item.isNull("multibotLastAssistantId")) null else item.getString("multibotLastAssistantId"),
                         multibotLastAssistantMs = if (item.isNull("multibotLastAssistantMs")) null else item.getLong("multibotLastAssistantMs"),
                         multibotArchived = item.optBoolean("multibotArchived"),
@@ -111,6 +117,8 @@ internal object SessionCacheCodec {
                     .put("multibotNeedsAttention", session.multibotNeedsAttention)
                     .put("multibotLastTurnOrigin", session.multibotLastTurnOrigin)
                     .put("multibotWaitingForPermission", session.multibotWaitingForPermission)
+                    .put("multibotEscalation", session.multibotEscalation)
+                    .put("multibotBlockedReason", session.multibotBlockedReason)
                     .put("multibotLastAssistantId", session.multibotLastAssistantId)
                     .put("multibotLastAssistantMs", session.multibotLastAssistantMs)
                     .put("multibotArchived", session.multibotArchived)
@@ -132,7 +140,7 @@ internal object SessionCacheCodec {
     fun persisted(hostId: String, session: TmuxSession): TmuxSession = session.copy(
         hostId = hostId,
         accountName = null,
-        preview = if (session.isMultibot) session.preview.ifBlank { "New chat" } else session.preview,
+        preview = if (session.isMultibot) session.preview.ifBlank { session.multibotBlockedReason?.takeIf { it.isNotBlank() } ?: "New chat" } else session.preview,
         workspaceName = session.workspaceName.takeIf { session.isMultibot }.orEmpty(),
         workspaceColor = 0,
     )

@@ -185,7 +185,7 @@ class MultibotProtocolTest {
         assertNull(immediate.queueId)
         assertNull(immediate.clientRequestId)
 
-        listOf("queued", "sent", "canceled", "failed").forEach { status ->
+        listOf("queued", "sent", "forcing", "canceled", "failed").forEach { status ->
             assertEquals(MultibotProtocol.Event.PromptStatus("s1", "q-1", status, ""),
                 event("""{"event":"prompt_status","session_id":"s1","message_id":"q-1","status":"$status"}"""))
         }

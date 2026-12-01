@@ -197,6 +197,7 @@ object MultibotProtocol {
         repoFaviconHash = j.string("repo_favicon_hash"),
         lastTurnOrigin = j.string("last_turn_origin") ?: "human",
         waitingForPermission = j.optBoolean("waiting_for_permission"),
+        escalation = j.string("escalation"), blockedReason = j.string("blocked_reason"),
     )
 
     private fun message(j: JSONObject): MultibotMessage {
@@ -224,6 +225,7 @@ object MultibotProtocol {
         .put("source_path", sourcePath).put("updated_at_ms", updatedAtMs).put("working", working)
         .put("todos_done", todosDone).put("todos_total", todosTotal)
         .put("last_turn_origin", lastTurnOrigin).put("waiting_for_permission", waitingForPermission)
+        .putOpt("escalation", escalation).putOpt("blocked_reason", blockedReason)
         .put("needs_attention", needsAttention).put("archived", archived).put("archive_kill_process", archiveKillProcess)
         .putOpt("cwd_exists", cwdExists).putOpt("shell_attached", shellAttached)
         .putOpt("last_assistant_id", lastAssistantId).putOpt("last_assistant_preview", lastAssistantPreview)
@@ -268,11 +270,12 @@ data class MultibotSessionSummary(
     val cwdExists: Boolean? = null, val shellAttached: Boolean? = null, val archiveKillProcess: Boolean = false,
     val repoFaviconHash: String? = null,
     val lastTurnOrigin: String = "human", val waitingForPermission: Boolean = false,
+    val escalation: String? = null, val blockedReason: String? = null,
 ) {
     fun toTmuxSession(hostId: String): TmuxSession = TmuxSession(
         hostId = hostId, name = id, windows = 1, attachedClients = if (shellAttached == true) 1 else 0,
         lastActivityEpochSeconds = updatedAtMs / 1000, workingDirectory = cwd.orEmpty(), title = title,
-        preview = lastAssistantPreview?.takeIf { it.isNotBlank() } ?: "New chat", workspaceName = workspace.orEmpty(),
+        preview = lastAssistantPreview?.takeIf { it.isNotBlank() } ?: blockedReason?.takeIf { it.isNotBlank() } ?: "New chat", workspaceName = workspace.orEmpty(),
         outputActivityEpochSeconds = (lastAssistantMs ?: updatedAtMs) / 1000,
         replyAtEpochSeconds = lastAssistantMs?.div(1000), replyWaiting = !working && (lastAssistantId != null || lastAssistantMs != null),
         multibotSessionId = id, multibotAgent = agent, multibotSourcePath = sourcePath,
@@ -282,6 +285,7 @@ data class MultibotSessionSummary(
         multibotUpdatedAtMs = maxOf(updatedAtMs, lastAssistantMs ?: 0L),
         multibotRepoFaviconHash = repoFaviconHash,
         multibotLastTurnOrigin = lastTurnOrigin, multibotWaitingForPermission = waitingForPermission,
+        multibotEscalation = escalation, multibotBlockedReason = blockedReason,
         multibotLastAssistantId = lastAssistantId, multibotLastAssistantMs = lastAssistantMs,
     )
 }
@@ -364,6 +368,7 @@ fun TmuxSession.toMultibotSummary(): MultibotSessionSummary = MultibotSessionSum
     needsAttention = multibotNeedsAttention,
     lastTurnOrigin = multibotLastTurnOrigin,
     waitingForPermission = multibotWaitingForPermission,
+    escalation = multibotEscalation, blockedReason = multibotBlockedReason,
     lastAssistantId = multibotLastAssistantId,
     lastAssistantMs = multibotLastAssistantMs,
     lastAssistantPreview = preview.takeIf { it.isNotBlank() } ?: "New chat",
