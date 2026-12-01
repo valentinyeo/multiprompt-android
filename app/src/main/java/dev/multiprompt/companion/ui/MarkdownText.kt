@@ -211,7 +211,9 @@ fun MarkdownText(
                             fontSize = fontSize,
                             lineHeight = lineHeight,
                             color = color,
-                            modifier = Modifier.width(if (block.marker.length > 2) 28.dp else 18.dp).pin(base, block.marker.length),
+                            modifier = Modifier
+                                .width(if (block.marker.length > 2) 28.dp else if (block.marker == "•") 12.dp else 16.dp)
+                                .pin(base, block.marker.length),
                         )
                         MarkdownLineText(
                             runsAnnotated(block.runs),

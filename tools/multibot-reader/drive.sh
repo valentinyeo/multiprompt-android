@@ -81,7 +81,7 @@ tap_desc Back
 wait_for_text Inbox
 tap_text 'Android claude'
 wait_for_text NEWEST_ANDROID_215_claude
-tap_node text-containing 'Edited'
+tap_node text 'Edited'
 wait_for_text TOOL_OUTPUT_218
 wait_for_text '+added'
 wait_for_text '-removed'
@@ -89,7 +89,7 @@ tap_node text-containing 'Tasks · 0 of 1 verified'
 wait_for_text 'Verify Wave 4 todos'
 shot multibot-tools
 python3 "$scripts/mpa" proof --name multibot-tools --require-text 'Edited' --require-text 'config.json' --require-text TOOL_OUTPUT_218 --require-text='+added' --require-text='-removed' --require-text 'Verify Wave 4 todos'
-tap_node text-containing 'Edited'
+tap_node text 'Edited'
 sudo rm -f /home/verifyssh/.multibot/claude-release
 fill 'Message Android claude' FIRST_ANDROID_216
 tap_desc 'Send prompt'

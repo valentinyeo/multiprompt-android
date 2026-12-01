@@ -58,11 +58,11 @@ internal val ReaderQueuedAmber = Color(0xFFE9B36A)
 internal val ReaderChoiceBackground = Color(0xFF156FD1)
 internal val ReaderBadgeForeground = Color(0xFFFFFFFF)
 internal val ReaderBadgeShape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)
-internal val ReaderCardShape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
+internal val ReaderCardShape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
 internal val ReaderBubbleShape = ReaderCardShape
 internal val ReaderComposerShape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp)
 internal val ReaderInsetCardShape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
-internal val ReaderInsetRowShape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
+internal val ReaderInsetRowShape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
 internal val ReaderInsetRowFill = Color(0xFF141414)
 internal val ReaderInsetRowOutline = Color(0xFF262626)
 internal val AlabasterInsetRowFill = Color(0xFFF2F2EF)
@@ -121,6 +121,10 @@ val TerminalRedLight = Color(0xFFA2191F)
 
 
 val LinkOnDark = Color(0xFF8AB4F8)
+internal val ChatLinkDay = Color(0xFF1B4F82)
+internal val ChatLinkNight = Color(0xFF7DB4F0)
+
+fun chatLinkColor(sunlight: Boolean): Color = if (sunlight) ChatLinkDay else ChatLinkNight
 
 fun terminalBlue(sunlight: Boolean): Color =
     if (sunlight) TerminalBlueLight else TerminalBlue
@@ -406,9 +410,6 @@ internal fun chatFontSize(classic: TextUnit, scale: Float = 1f): TextUnit =
 @Composable
 internal fun chatLineHeight(classic: TextUnit, scale: Float = 1f): TextUnit =
     if (LocalReaderStyle.current) ReaderLineHeight * scale else if (LocalMaterial3.current) 22.sp * scale else classic
-
-@Composable
-internal fun chatLinkColor(classic: Color): Color = if (LocalMaterial3.current) MaterialTheme.colorScheme.primary else classic
 
 @Composable
 private fun material3Typography(systemFont: Boolean = false): Typography {

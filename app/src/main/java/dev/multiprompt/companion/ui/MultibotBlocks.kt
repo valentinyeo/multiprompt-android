@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -57,6 +58,13 @@ internal val DiffRemovedBackgroundLight = Color(0xFFFEE2E2)
 internal val DiffRemovedForegroundLight = Color(0xFF7F1D1D)
 
 internal typealias PromptOptionSender = (reply: String, onResult: (Boolean) -> Unit) -> Unit
+
+internal object MultibotRowContent {
+    fun isToolOnly(message: MultibotMessage?, text: String, delivery: String?): Boolean =
+        message != null && text.isBlank() && delivery == null &&
+            message.blocks.any { it is MultibotMessageBlock.ToolUse } &&
+            message.blocks.all { it is MultibotMessageBlock.ToolUse || it is MultibotMessageBlock.Text }
+}
 
 @Composable
 internal fun MultibotMessageBlocks(
@@ -190,10 +198,42 @@ internal fun toolVerb(name: String): String = when (name.lowercase()) {
     "bash", "run_command", "exec_command" -> "Ran"
     "grep", "glob", "find_by_name", "ripgrep" -> "Searched"
     "search_web", "websearch", "web_fetch", "webfetch" -> "Searched"
+    "todowrite", "todo_write", "update_plan" -> "Updated tasks"
     else -> name.replaceFirstChar { it.uppercase() }
 }
 
-internal fun toolTarget(tool: MultibotMessageBlock.ToolUse): String {
+internal data class ToolRow(val verb: String, val target: String, val prose: Boolean)
+
+private val ToolDiffToken = Regex("""[([\[]?[+-]\d+[)\]]?""")
+private val ToolEdgeQuotes = Regex("^[\\s\"'“‘«]+|[\\s\"'”’»]+$")
+private const val ToolVerbSeparators = " \t:-–—,·"
+
+private fun stripDiffCounts(target: String): String {
+    val tokens = target.trim().split(' ').filter { it.isNotEmpty() }.toMutableList()
+    while (tokens.isNotEmpty() && ToolDiffToken.matches(tokens.last())) tokens.removeAt(tokens.lastIndex)
+    return tokens.joinToString(" ")
+}
+
+private fun stripVerbPrefix(target: String, verb: String, name: String): String {
+    val value = target.trim()
+    val label = listOf(verb, name).firstOrNull { prefix ->
+        value.length > prefix.length && value.startsWith(prefix, ignoreCase = true) && value[prefix.length] in ToolVerbSeparators
+    } ?: return value
+    return value.substring(label.length).trimStart { it in ToolVerbSeparators }.trim()
+}
+
+internal fun toolRow(tool: MultibotMessageBlock.ToolUse): ToolRow {
+    val verb = toolVerb(tool.name)
+    val cleansed = stripDiffCounts(stripVerbPrefix(rawToolTarget(tool), verb, tool.name))
+    val target = stripVerbPrefix(cleansed, verb, tool.name)
+        .replace(ToolEdgeQuotes, "")
+        .trim()
+        .let { if (it.equals(verb, ignoreCase = true) || it.equals(tool.name, ignoreCase = true)) "" else it }
+    val prose = tool.name.contains("think", ignoreCase = true) || target.any { it.isWhitespace() }
+    return ToolRow(verb, target, prose)
+}
+
+private fun rawToolTarget(tool: MultibotMessageBlock.ToolUse): String {
     val detail = tool.detail.trim()
     val single = detail.isNotEmpty() && detail.none { it == '\n' || it == ' ' || it == '{' }
     if (single) return detail.substringAfterLast('/').ifEmpty { detail }.take(72)
@@ -201,6 +241,8 @@ internal fun toolTarget(tool: MultibotMessageBlock.ToolUse): String {
     if (summary.isNotEmpty()) return summary.take(72)
     return detail.lineSequence().firstOrNull().orEmpty().take(72)
 }
+
+internal fun toolTarget(tool: MultibotMessageBlock.ToolUse): String = toolRow(tool).target
 
 private fun Modifier.insetRow(sunlight: Boolean): Modifier = this
     .clip(ReaderInsetRowShape)
@@ -212,25 +254,34 @@ private fun MultibotToolCard(tool: MultibotMessageBlock.ToolUse, sunlight: Boole
     var expanded by remember(tool.callId, tool.name) { mutableStateOf(false) }
     val diff = tool.diff
     val failed = tool.status == "error" || tool.status == "failed"
+    val row = toolRow(tool)
     Column(Modifier.fillMaxWidth().testTag("tool-${tool.callId}"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             Modifier.fillMaxWidth()
                 .insetRow(sunlight)
                 .clickable(onClickLabel = if (expanded) "Hide tool details" else "Show tool details") { expanded = !expanded }
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(toolVerb(tool.name), style = Kit.Hint, color = if (failed) Kit.Danger else Kit.TextMuted)
-            Text(
-                toolTarget(tool),
-                style = Kit.Hint,
-                color = skillAccent(sunlight),
-                fontFamily = FontFamily.Monospace,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+            Text(row.verb, style = Kit.Hint, color = if (failed) Kit.Danger else Kit.TextMuted)
+            if (row.target.isNotEmpty()) {
+                Text(
+                    row.target,
+                    style = Kit.Hint,
+                    color = when {
+                        failed -> Kit.Danger
+                        row.prose -> Kit.TextMuted
+                        else -> skillAccent(sunlight)
+                    },
+                    fontFamily = if (row.prose) FontFamily.SansSerif else FontFamily.Monospace,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
             if (diff != null) {
                 Text("+${diff.added}", style = Kit.Hint, color = if (sunlight) DiffAddedForegroundLight else DiffAddedForeground)
                 Text("-${diff.removed}", style = Kit.Hint, color = if (sunlight) DiffRemovedForegroundLight else DiffRemovedForeground)

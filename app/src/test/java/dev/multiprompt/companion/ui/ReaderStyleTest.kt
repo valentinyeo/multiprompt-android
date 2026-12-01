@@ -50,7 +50,7 @@ class ReaderStyleTest {
                         assertEquals(Color(0xFF1A1A1A), agent)
                         assertEquals(FontFamily.SansSerif, family)
                         assertEquals(ReaderCardShape, shape)
-                        assertEquals(androidx.compose.foundation.shape.RoundedCornerShape(20.dp), shape)
+                        assertEquals(androidx.compose.foundation.shape.RoundedCornerShape(14.dp), shape)
                     }
                     Column {
                         ChatBubble(true, false) { Text("User message") }

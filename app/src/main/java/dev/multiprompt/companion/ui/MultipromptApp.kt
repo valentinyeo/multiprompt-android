@@ -3334,14 +3334,10 @@ internal fun ReaderTopBar(
     )
 }
 
-private data class ComposerFills(val soft: Color, val softInk: Color, val strong: Color, val strongInk: Color)
+private data class ComposerFills(val softInk: Color, val strong: Color, val strongInk: Color)
 
 @Composable
-private fun composerFills(): ComposerFills {
-    val onLightPage = MaterialTheme.colorScheme.background.luminance() > 0.5f
-    val soft = if (onLightPage) MaterialTheme.colorScheme.surfaceContainerHigh else Kit.SurfaceRaised
-    return ComposerFills(soft, Kit.Text, Kit.Text, Kit.Page)
-}
+private fun composerFills(): ComposerFills = ComposerFills(Kit.Text, Kit.Text, Kit.Page)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -4891,7 +4887,8 @@ internal fun ReaderScreen(
                                     multibotOptionsOpen -> "Close chat options"
                                     else -> "Chat options"
                                 },
-                                fill = fills.soft,
+                                fill = Color.Transparent,
+                                outlined = false,
                                 tint = fills.softInk,
                             )
                         }
@@ -5543,7 +5540,7 @@ internal fun ReaderScreen(
                                         fontSize = transcriptFontSize,
                                         lineHeight = chatLineHeight((transcriptFontSize.value * 1.5f).sp, transcriptZoom),
                                         sunlight = sunlightMode,
-                                        linkColor = chatLinkColor(terminalBlue(sunlightMode)),
+                                        linkColor = chatLinkColor(sunlightMode),
                                         matchBase = start,
                                         matchHits = hits,
                                         activeHit = active,
@@ -5556,7 +5553,7 @@ internal fun ReaderScreen(
                                     text = message.text,
                                     fontSize = transcriptFontSize,
                                     color = bodyColor,
-                                    linkColor = chatLinkColor(terminalBlue(sunlightMode)),
+                                    linkColor = chatLinkColor(sunlightMode),
                                     imagePreviews = true,
                                     matchHits = hits,
                                     activeHit = active,
@@ -5604,7 +5601,7 @@ internal fun ReaderScreen(
                                         marked.forEach { (part, hits, active) ->
                                             ChatLinkText(part.text) { line, start ->
                                                 Text(
-                                                    terminalLinks(line, sunlightMode, linkColor = chatLinkColor(terminalBlue(sunlightMode))).marking(start, hits, active, kit()),
+                                                    terminalLinks(line, sunlightMode, linkColor = chatLinkColor(sunlightMode)).marking(start, hits, active, kit()),
                                                     fontFamily = chatFontFamily(),
                                                     fontSize = transcriptFontSize,
                                                     lineHeight = chatLineHeight((transcriptFontSize.value * 1.5f).sp, transcriptZoom),
@@ -5639,7 +5636,7 @@ internal fun ReaderScreen(
                                         fontSize = transcriptFontSize,
                                         lineHeight = chatLineHeight((transcriptFontSize.value * 1.5f).sp, transcriptZoom),
                                         sunlight = sunlightMode,
-                                        linkColor = chatLinkColor(terminalBlue(sunlightMode)),
+                                        linkColor = chatLinkColor(sunlightMode),
                                         matchBase = start,
                                         matchHits = hits,
                                         activeHit = active,

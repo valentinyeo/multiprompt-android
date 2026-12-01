@@ -547,7 +547,8 @@ private fun HistoryBubble(
             modifier = Modifier.alpha(if (pending && isUser) 0.5f else 1f),
             onReply = { onReply(it, isUser) }, gate = gate,
             messageId = messageId, sessionName = sessionName, onMarkUnread = onMarkUnread,
-            highlighted = highlighted, reactions = reactions, onReaction = onReaction, onCancel = onCancel) {
+            highlighted = highlighted, reactions = reactions, onReaction = onReaction, onCancel = onCancel,
+            compact = MultibotRowContent.isToolOnly(multibotMessage, text, delivery)) {
             if (reply != null) ReplyReference(reply, sunlight, fontScale) { onJump(reply) }
             if (delivery == PendingPrompts.WAITING_LABEL) {
                 KitMatchCount(delivery)
@@ -583,7 +584,7 @@ private fun HistoryBubble(
                     text = text,
                     fontSize = fontSize,
                     color = chatTextColor(sunlight),
-                    linkColor = chatLinkColor(terminalBlue(sunlight)),
+                    linkColor = chatLinkColor(sunlight),
                     imagePreviews = true,
                     matchHits = findHits,
                     activeHit = activeHit,

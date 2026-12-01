@@ -94,6 +94,7 @@ internal fun ReplyableBubble(
     reactions: Set<ChatReactions.Emoji> = emptySet(),
     onReaction: ((ChatReactions.Emoji) -> Unit)? = null,
     onCancel: (() -> Unit)? = null,
+    compact: Boolean = false,
     content: @Composable (selectable: Boolean) -> Unit,
 ) {
     var selectable by remember { mutableStateOf(false) }
@@ -151,6 +152,7 @@ internal fun ReplyableBubble(
         isUser = isUser,
         sunlight = sunlight,
         highlighted = highlighted,
+        compact = compact,
         contentModifier = modifier
             .graphicsLayer { translationX = dragX }
             .semantics { replySelectable = selectable }

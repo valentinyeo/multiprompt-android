@@ -127,9 +127,49 @@ class MultibotToolCardTest {
         assertEquals("Edited", toolVerb(tool.name))
         assertEquals("Ran", toolVerb("bash"))
         assertEquals("Read", toolVerb("read_file"))
+        assertEquals("Updated tasks", toolVerb("TodoWrite"))
         assertEquals("config.json", toolTarget(tool))
         assertEquals("first line", toolTarget(tool.copy(summary = "", detail = "first line\nsecond line")))
         assertEquals("Update config", toolTarget(tool.copy(detail = "")))
         assertTrue(toolTarget(tool.copy(summary = "", detail = "")).isEmpty())
+    }
+
+    private fun rows(vararg tools: MultibotMessageBlock.ToolUse) = tools.map(::toolRow)
+
+    @Test fun aVerbTheMarkupAlreadyPrefixedIsNeverRepeated() {
+        val edited = tool.copy(summary = "Edited config.json +1 -1", detail = "")
+        val ran = tool.copy(name = "Bash", summary = "Ran \"Create VSTA ticket\"", detail = "", diff = null)
+        val todos = tool.copy(name = "TodoWrite", summary = "TodoWrite", detail = "", diff = null)
+        val rendered = rows(edited, ran, todos)
+        assertEquals(listOf("Edited", "Ran", "Updated tasks"), rendered.map { it.verb })
+        assertEquals(listOf("config.json", "Create VSTA ticket", ""), rendered.map { it.target })
+        rendered.forEach { assertTrue("verb and target never repeat", !it.target.trim().equals(it.verb, ignoreCase = true)) }
+    }
+
+    @Test fun aDiffCountSuffixIsNeverRenderedTwice() {
+        val counts = listOf("+1 -1", "+12 -3", "(+4 -2)")
+        counts.forEach { suffix ->
+            val row = toolRow(tool.copy(summary = "Edited config.json $suffix", detail = ""))
+            assertEquals("target for $suffix", "config.json", row.target)
+        }
+        assertEquals("config.json", toolRow(tool.copy(summary = "config.json +1 -1", detail = "")).target)
+        assertEquals("config.json", toolRow(tool.copy(summary = "Edited config.json +1 -1", detail = "config.json")).target)
+    }
+
+    @Test fun longProseAndThinkingRowsRenderQuietSansSerifText() {
+        val ran = toolRow(tool.copy(name = "Bash", summary = "Ran \"Create VSTA ticket, inspect the board\"", detail = "", diff = null))
+        val thinking = toolRow(tool.copy(name = "Thinking", summary = "Thinking Target selection resolved to the inbox", detail = "", diff = null))
+        assertTrue(ran.prose)
+        assertTrue(thinking.prose)
+        assertEquals("Target selection resolved to the inbox", thinking.target)
+        assertTrue(!toolRow(tool.copy(detail = "config.json")).prose)
+    }
+
+    @Test fun toolOnlyTurnsUseCompactBubblePadding() {
+        val quiet = MultibotMessage(id = "m", role = "assistant", text = "", blocks = listOf(tool))
+        assertTrue(MultibotRowContent.isToolOnly(quiet, "", null))
+        assertTrue(!MultibotRowContent.isToolOnly(quiet, "A reply", null))
+        assertTrue(!MultibotRowContent.isToolOnly(null, "", null))
+        assertTrue(!MultibotRowContent.isToolOnly(quiet, "", "ARCHIVE_ANDROID_216"))
     }
 }

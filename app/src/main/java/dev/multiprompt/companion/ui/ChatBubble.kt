@@ -83,6 +83,7 @@ fun ChatBubble(
     modifier: Modifier = Modifier,
     contentModifier: Modifier = Modifier,
     highlighted: Boolean = false,
+    compact: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
@@ -107,7 +108,7 @@ fun ChatBubble(
                         androidx.compose.material3.LocalTextStyle.current
                     },
                 ) {
-                    Column(if (LocalReaderStyle.current) Modifier.padding(horizontal = 16.dp, vertical = 12.dp) else Modifier.padding(horizontal = if (LocalMaterial3.current) 16.dp else 12.dp, vertical = 10.dp)) { content() }
+                    Column(if (LocalReaderStyle.current) Modifier.padding(horizontal = 14.dp, vertical = if (compact) 8.dp else 10.dp) else Modifier.padding(horizontal = if (LocalMaterial3.current) 16.dp else 12.dp, vertical = 10.dp)) { content() }
                 }
             }
         }

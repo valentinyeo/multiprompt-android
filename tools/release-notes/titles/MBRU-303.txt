@@ -1,0 +1,1 @@
+Fix duplicated tool verbs, bubble radius, link color, and plus button
