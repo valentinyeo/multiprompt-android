@@ -1,0 +1,1 @@
+Fix Inbox crash after switching AI
