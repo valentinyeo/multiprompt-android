@@ -49,6 +49,7 @@ class DeviceKeyWiringTest {
     private val published = Collections.synchronizedList(mutableListOf<JSONObject>())
     private val commands = Collections.synchronizedList(mutableListOf<Pair<HostProfile, String>>())
     private val releaseList = CountDownLatch(1)
+    private val syncRead = CountDownLatch(1)
     private val releaseHost = CountDownLatch(1)
     private val other = DeviceKeyEntry("laptop", "My laptop", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICAYGZ8wT28oTGncjtNzBoZDBnaWkiurSTzige2NVMZg", DeviceKeyStatus.PENDING)
     private val own = other.copy(deviceId = "phone", name = "This phone")
@@ -123,6 +124,16 @@ class DeviceKeyWiringTest {
                 { secrets.get(it)?.toString(Charsets.UTF_8) },
                 { id, value -> if (value == null) secrets.remove(id) else secrets.put(id, value.toByteArray()) })
             ReflectionHelpers.setField(app, "accountHttp\$delegate", lazyOf(http))
+            val syncTransport = object : MultibotSyncTransport {
+                override fun send(method: String, url: String, token: String, json: ByteArray?, png: ByteArray?): MultibotSyncReply {
+                    assertEquals("GET", method)
+                    assertEquals("a".repeat(43), token)
+                    syncRead.countDown()
+                    return MultibotSyncReply(404, null, null)
+                }
+            }
+            ReflectionHelpers.setField(app, "multibotSyncTransport\$delegate", lazyOf(syncTransport))
+            app.crashReportStore.scheduleExitCollection()
             ReflectionHelpers.setField(app.syncAuth, "auth", auth)
             val client = app.deviceKeyClient
             ReflectionHelpers.setField(app, "deviceKeyStore\$delegate", lazyOf(DeviceKeyStore(secrets)))
@@ -162,6 +173,8 @@ class DeviceKeyWiringTest {
         assertTrue(secrets.get(DeviceKeyStore.SECRET_ID)!!.toString(Charsets.UTF_8).contains("PRIVATE KEY"))
         assertEquals(PendingDevice(other.deviceId, other.name, sshKeyFingerprint(other.publicKey)), model.state.value.pendingDevice)
         assertTrue(requests.indexOf("PUT /v1/device-key") < requests.indexOf("GET /v1/device-keys"))
+        compose.waitUntil(15_000) { syncRead.count == 0L }
+        assertEquals("a".repeat(43), auth.accessToken())
         compose.setContent { MultipromptTheme { MultipromptApp(model) } }
         for (section in AppSection.entries) {
             compose.runOnIdle { model.select(section) }

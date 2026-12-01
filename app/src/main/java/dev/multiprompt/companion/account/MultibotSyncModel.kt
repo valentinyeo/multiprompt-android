@@ -181,13 +181,10 @@ internal fun copyAny(value: Any?): Any? = when (value) {
 
 internal fun safeClock(value: Any?): Long? {
     val number = value as? Number ?: return null
-    if (number is Double || number is Float) {
-        val side = number.toDouble()
-        if (!side.isFinite() || side < 0 || side != Math.floor(side) || side > MAX_SAFE_MS.toDouble()) return null
-        return side.toLong()
-    }
     val long = number.toLong()
-    return long.takeIf { it in 0..MAX_SAFE_MS }
+    return long.takeIf {
+        it in 0..MAX_SAFE_MS && number.toString().toBigDecimalOrNull()?.compareTo(it.toBigDecimal()) == 0
+    }
 }
 
 internal fun isSafeBasename(name: String): Boolean =

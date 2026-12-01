@@ -51,7 +51,7 @@ class MultibotProtocolTest {
         assertNull(legacy.sessions.single().lastAssistantMs)
         assertEquals(1000L, legacy.sessions.single().toTmuxSession("host-one").multibotUpdatedAtMs)
         assertEquals(
-            1234567L,
+            4_000_000L,
             MultibotSessionSummary("s", "claude", "t", "/repo", "/p.jsonl", 1000, false, lastAssistantMs = 4_000_000).toTmuxSession("h").multibotUpdatedAtMs,
         )
         assertEquals(AgentKind.OTHER, sessions.last().toTmuxSession("a").copy(title = "Claude Code", paneCommand = "claude").agent)

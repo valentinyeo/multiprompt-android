@@ -28,9 +28,10 @@ object MultibotSyncApply {
         val groups = merged.groups.values.mapNotNull(SyncGroupValue::read)
             .sortedWith(compareBy({ it.position }, { it.name.lowercase() }))
         val metas = merged.sessionMeta.values.mapNotNull(SyncSessionValue::read)
-        val canonicalByAndroid = canonicalByAndroid(mapping, sessions)
+        val androidByCanonical = canonicalKeys(mapping, sessions)
+        val canonicalByAndroid = androidByCanonical.entries.associate { (canonical, android) -> android to canonical }
 
-        val metaByAndroid = metas.mapNotNull { meta -> canonicalByAndroid[meta.id]?.let { it to meta } }.toMap()
+        val metaByAndroid = metas.mapNotNull { meta -> androidByCanonical[meta.id]?.let { it to meta } }.toMap()
         val favicons = LinkedHashMap<String, String>()
         val pins = LinkedHashMap<String, Boolean>()
         metaByAndroid.forEach { (android, meta) ->
@@ -100,9 +101,6 @@ object MultibotSyncApply {
             ?: return null
         return MultibotSyncKeys.canonical(host.label, session)
     }
-
-    private fun canonicalByAndroid(mapping: Map<Int, HostProfile>, sessions: List<TmuxSession>): Map<String, String> =
-        canonicalKeys(mapping, sessions).entries.associate { (canonical, android) -> android to canonical }
 
     private fun applyLayout(
         layout: AccountLayout,

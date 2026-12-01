@@ -84,7 +84,6 @@ import dev.multiprompt.companion.account.MultibotLocalState
 import dev.multiprompt.companion.account.MultibotSyncApply
 import dev.multiprompt.companion.account.MultibotSyncClient
 import dev.multiprompt.companion.account.MultibotSyncEngine
-import dev.multiprompt.companion.account.MultibotSyncHttp
 import dev.multiprompt.companion.account.MultibotSyncStore
 import dev.multiprompt.companion.account.MultibotSyncTokens
 import dev.multiprompt.companion.account.SyncRun
@@ -271,7 +270,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repoFaviconRequests = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val syncEngine = MultibotSyncEngine(
         MultibotSyncClient(
-            MultibotSyncHttp(),
+            app.multibotSyncTransport,
             dev.multiprompt.companion.account.AccountHttpClient.ORIGIN,
             MultibotSyncTokens({ app.syncAuth.accessToken() }, { app.syncAuth.invalidateAccess() }),
         ),

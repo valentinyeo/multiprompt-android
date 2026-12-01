@@ -15,6 +15,8 @@ import dev.multiprompt.companion.security.SecretStore
 import dev.multiprompt.companion.ssh.SshRepository
 import dev.multiprompt.companion.account.AccountHttp
 import dev.multiprompt.companion.account.AccountHttpClient
+import dev.multiprompt.companion.account.MultibotSyncHttp
+import dev.multiprompt.companion.account.MultibotSyncTransport
 import dev.multiprompt.companion.account.DeviceApproval
 import dev.multiprompt.companion.account.DeviceKeyClient
 import dev.multiprompt.companion.account.DeviceKeyStore
@@ -68,6 +70,7 @@ class MultipromptApplication : Application() {
     val updateManager by lazy { UpdateManager(this) }
     val screencastUploader by lazy { ScreencastUploader(this, secretStore, syncAuth::accountId, syncAuth::screencastKey) }
     val accountHttp: AccountHttp by lazy { AccountHttpClient() }
+    val multibotSyncTransport: MultibotSyncTransport by lazy { MultibotSyncHttp() }
     val syncAuth by lazy { SyncAuthManager(this, accountHttp) }
     val deviceKeyStore by lazy { DeviceKeyStore(secretStore) }
     val deviceKeyClient by lazy { DeviceKeyClient(accountHttp, syncAuth::accessToken) }

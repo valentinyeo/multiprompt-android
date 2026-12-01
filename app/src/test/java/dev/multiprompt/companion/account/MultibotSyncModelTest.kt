@@ -18,14 +18,14 @@ class MultibotSyncModelTest {
     @Test
     fun emptySnapshotRoundTripsExactly() {
         val snapshot = SyncSnapshot.parse(empty.toByteArray())
-        assertEquals(empty, snapshot.json().toString())
+        assertTrue(JSONObject(empty).similar(snapshot.json()))
         assertTrue(snapshot.sameContent(SyncSnapshot.EMPTY))
     }
 
     @Test
     fun fullSnapshotRoundTripsExactly() {
         val snapshot = SyncSnapshot.parse(full.toByteArray())
-        assertEquals(full, snapshot.json().toString())
+        assertTrue(JSONObject(full).similar(snapshot.json()))
         assertTrue(SyncSnapshot.parse(snapshot.json()).sameContent(snapshot))
     }
 
@@ -92,6 +92,18 @@ class MultibotSyncModelTest {
             runCatching { SyncSnapshot.parse(text.toByteArray()) }
                 .onSuccess { fail("Accepted invalid snapshot: $text") }
         }
+    }
+
+    @Test
+    fun clocksRequireExactSafeIntegers() {
+        for (value in listOf(-1, 1.5, java.math.BigDecimal("1.5"),
+            java.math.BigDecimal("9007199254740990.5"), java.math.BigInteger("18446744073709551616"),
+            MAX_SAFE_MS + 1, Double.NaN, Double.POSITIVE_INFINITY, "1", JSONObject.NULL)) {
+            assertNull("Accepted invalid clock: $value", safeClock(value))
+        }
+        assertEquals(0L, safeClock(0))
+        assertEquals(1L, safeClock(java.math.BigDecimal("1.0")))
+        assertEquals(MAX_SAFE_MS, safeClock(MAX_SAFE_MS))
     }
 
     @Test

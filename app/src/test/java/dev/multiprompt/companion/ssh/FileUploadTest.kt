@@ -39,7 +39,7 @@ class FileUploadTest {
         assertFalse(command.contains("whoami)"))
         assertTrue(command.contains("ln -T -- \$t/data \$f 2>/dev/null || { [ ! -e \$f ] && [ ! -L \$f ] && ln -- \$t/data \$f 2>/dev/null; }"))
         assertTrue(command.contains("mktemp -d \$d/.staging."))
-        assertTrue(command.contains("[ \$(wc -c < \$t/data | tr -d ' ') -eq 12345 ]"))
+        assertTrue(command.contains("[ \$(wc -c < \$t/data | tr -d '\\'' '\\'') -eq 12345 ]"))
         assertTrue(command.contains("HUP INT TERM"))
         assertTrue(command.contains("-mmin +1440"))
         assertTrue(command.contains("printf %s\\\\n \$f"))
@@ -51,7 +51,7 @@ class FileUploadTest {
     fun theLinkStepNeverNeedsGnuOnlyFlagsAndIgnoresPaddedByteCounts() {
         val command = FileUpload.command("chat", "a.png", 12)
         assertTrue(command.contains("|| { [ ! -e \$f ] && [ ! -L \$f ] && ln -- \$t/data \$f 2>/dev/null; }"))
-        assertTrue(command.contains("tr -d ' ')"))
+        assertTrue(command.contains("tr -d '\\'' '\\'')"))
         assertFalse(command.contains("\""))
     }
 

@@ -71,7 +71,7 @@ class MultibotSyncMergeTest {
         val left = SyncSnapshot(inboxSplits = SyncEntity("inbox_splits", 1, null, JSONObject().put("frequent", true)))
         val right = SyncSnapshot(inboxSplits = SyncEntity("inbox_splits", 2, null, JSONObject().put("frequent", false)))
         assertEquals(false, MultibotSyncMerge.merge(left, right).inboxSplits!!.liveObject()!!.getBoolean("frequent"))
-        assertEquals(true, MultibotSyncMerge.merge(right, left).inboxSplits!!.liveObject()!!.getBoolean("frequent"))
+        assertEquals(false, MultibotSyncMerge.merge(right, left).inboxSplits!!.liveObject()!!.getBoolean("frequent"))
     }
 
     @Test

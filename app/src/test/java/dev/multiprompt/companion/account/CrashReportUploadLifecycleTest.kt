@@ -89,6 +89,12 @@ class CrashReportUploadLifecycleTest {
                 if (value == null) secrets.remove(id) else secrets.put(id, value.toByteArray())
             } })
             ReflectionHelpers.setField(app, "accountHttp\$delegate", lazyOf(http))
+            val syncTransport = object : MultibotSyncTransport {
+                override fun send(method: String, url: String, token: String, json: ByteArray?, png: ByteArray?) =
+                    MultibotSyncReply(404, null, null)
+            }
+            ReflectionHelpers.setField(app, "multibotSyncTransport\$delegate", lazyOf(syncTransport))
+            app.crashReportStore.scheduleExitCollection()
             ReflectionHelpers.setField(app.syncAuth, "auth", auth)
             ReflectionHelpers.setField(app, "deviceKeyStore\$delegate", lazyOf(DeviceKeyStore(secrets)))
             model = MainViewModel(app).also { models.put("main", it) }
