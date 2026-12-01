@@ -46,6 +46,7 @@ import dev.multiprompt.companion.dictation.DeepgramDictation
 import dev.multiprompt.companion.reader.ChatHistoryPrefetch
 import dev.multiprompt.companion.reader.ChatHistoryProtocol
 import dev.multiprompt.companion.reader.ChatMention
+import dev.multiprompt.companion.reader.HostBackendDetector
 import dev.multiprompt.companion.reader.MentionChat
 import dev.multiprompt.companion.reader.MultibotHandoverContext
 import dev.multiprompt.companion.reader.MultibotHarnessChoice
@@ -280,7 +281,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             host.backend == HostBackend.MULTIBOT -> SshRepository.HostSessions(daemonReader(host))
             HostBackendDetector.shouldProbe(host, probedHostIds) -> {
                 probedHostIds += host.id
-                when (val probe = HostBackendDetector.probe(host) { candidate -> daemonReader(candidate) }) {
+                when (val probe = HostBackendDetector.probe(host, daemonReader)) {
                     is HostBackendDetector.ProbeResult.Available -> {
                         adoptMultibotBackend(host, probe)
                         SshRepository.HostSessions(probe.sessions)
