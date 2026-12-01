@@ -17,11 +17,27 @@ object MultibotOptions {
         else -> Capabilities(model = false, effort = false, maxEffort = false, permission = false)
     }
 
-    fun carryOptionsTo(targetAgent: String, current: MultibotSessionOptions): Pair<MultibotSessionOptions, List<String>> {
+    fun carryOptionsTo(
+        targetAgent: String,
+        current: MultibotSessionOptions,
+        harnesses: List<MultibotHarnessChoice> = emptyList(),
+        targetModel: String? = null,
+    ): Pair<MultibotSessionOptions, List<String>> {
         val caps = capabilities(targetAgent)
         var carried = current
         val dropped = mutableListOf<String>()
-        if (!caps.model) carried = carried.copy(model = null)
+        if (!caps.model) {
+            carried = carried.copy(model = null)
+        } else {
+            val offered = modelChoices(targetAgent, harnesses).map { it.id }
+            val picked = carried.model
+            val next = when {
+                targetModel != null && (offered.isEmpty() || targetModel in offered) -> targetModel
+                picked != null && picked in offered -> picked
+                else -> null
+            }
+            carried = carried.copy(model = next)
+        }
         if (!caps.effort || (!caps.maxEffort && carried.effort == "max")) {
             if (carried.effort != null) dropped.add("Effort")
             carried = carried.copy(effort = null)

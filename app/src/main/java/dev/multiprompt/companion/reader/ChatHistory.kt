@@ -82,17 +82,32 @@ data class ChatHistory(
         if (multibotQueued.none { it.queueId == queueId }) this
         else copy(multibotQueued = multibotQueued.filterNot { it.queueId == queueId })
 
-    fun applyMultibot(hostId: String, page: MultibotProtocol.Event.History, older: Boolean = false): ChatHistory {
+    fun applyMultibot(hostId: String, page: MultibotProtocol.Event.History, older: Boolean = false, keepOlder: Boolean = false): ChatHistory {
         require(!older || sid == page.sessionId)
-        val messages = if (older) (page.messages + multibotMessages).associateBy { it.id }.values.toList()
-            else page.messages.associateBy { it.id }.values.toList()
+        val boundary = page.oldestOffset
+        val reconnectTail = !older && keepOlder && boundary != null && keepsOlderPages(page, boundary)
+        val kept = if (reconnectTail && boundary != null) {
+            multibotMessages.filter { (it.sourceByteRange?.second ?: Long.MAX_VALUE) <= boundary }
+        } else {
+            emptyList()
+        }
+        val messages = when {
+            older -> (page.messages + multibotMessages).associateBy { it.id }.values.toList()
+            kept.isNotEmpty() -> (kept + page.messages).associateBy { it.id }.values.toList()
+            else -> page.messages.associateBy { it.id }.values.toList()
+        }
+        val keepStart = reconnectTail && kept.isNotEmpty()
         val live = if (older) multibotQueued else reconcileMultibotQueued(multibotQueued, messages)
         return copy(sid = page.sessionId, multibotHostId = hostId, multibotMessages = messages,
-            start = page.oldestOffset ?: 0, offset = if (older) offset else page.latestOffset ?: 0,
-            more = page.hasMore, probe = page.probeSha256 ?: probe, multibotTodos = if (older) multibotTodos else page.todos,
+            start = if (keepStart) start else page.oldestOffset ?: 0, offset = if (older) offset else page.latestOffset ?: 0,
+            more = if (keepStart) true else page.hasMore, probe = page.probeSha256 ?: probe, multibotTodos = if (older) multibotTodos else page.todos,
             multibotFileSize = page.fileSize ?: multibotFileSize, multibotFileMtimeMs = page.fileMtimeMs ?: multibotFileMtimeMs,
             multibotQueued = live)
     }
+
+    private fun keepsOlderPages(page: MultibotProtocol.Event.History, boundary: Long): Boolean =
+        sid.isNotEmpty() && sid == page.sessionId && start > 0 && start < boundary &&
+            (probe.isEmpty() || page.probeSha256 == null || page.probeSha256 == probe)
 
     fun appendMultibot(append: MultibotProtocol.Event.HistoryAppend): ChatHistory {
         require(sid == append.sessionId)

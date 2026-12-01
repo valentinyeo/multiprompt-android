@@ -111,7 +111,8 @@ internal fun ChatHistoryView(
     onSelectPromptOption: PromptOptionSender? = null,
 ) {
     if (TypingProbe.enabled) SideEffect { TypingProbe.composed("ChatHistoryView") }
-    val history = remember(connection, agent, workingDirectory) { connection.chatHistory(agent, workingDirectory) }
+    val historySource by connection.chatHistorySource.collectAsState()
+    val history = historySource ?: connection.chatHistory(agent, workingDirectory)
     val state by history.state.collectAsState()
     val managed = connection.sharedMessages
     val pendingPrompts by connection.pendingPrompts.state.collectAsState()

@@ -2022,12 +2022,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val context = MultibotHandoverContext.fromMessages(history.multibotMessages)
                 val switched = multibotConnection(host).switchHarness(session.toMultibotSummary(), target, context)
                 val updated = switched.session.toTmuxSession(host.id)
-                reader.carryMultibotOptions(switched.session.agent)
+                val dropped = reader.carryMultibotOptions(updated.multibotAgent, targetModel = target.model)
                 reader.resubscribeMultibot(updated)
+                reader.loadHarnesses()
                 moveWarmReader(key, SessionReadStore.key(updated.hostId, updated.name))
                 migrateSessionState(session, updated)
-                _state.update { it.copy(readerNotice = "Switched to ${target.label}") }
-                Toast.makeText(getApplication(), "Switched to ${target.label}", Toast.LENGTH_SHORT).show()
+                val notice = if (dropped.isEmpty()) "Switched to ${target.label}" else "Switched to ${target.label}. ${dropped.joinToString(" and ")} reset"
+                _state.update { it.copy(readerNotice = notice) }
+                Toast.makeText(getApplication(), notice, Toast.LENGTH_SHORT).show()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -2080,7 +2082,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         workspaceStore.migrateSession(previous, updated)
         val from = SessionReadStore.key(previous.hostId, previous.name)
         val to = SessionReadStore.key(updated.hostId, updated.name)
-        if (from == to) return
+        val sameKey = from == to
         _state.update { state ->
             state.copy(
                 sessions = state.sessions.map { item ->
@@ -2089,7 +2091,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 readerSession = state.readerSession?.takeIf {
                     it.hostId == previous.hostId && it.name == previous.name
                 }?.let { updated } ?: state.readerSession,
-                userSelectedSessionKey = renameSessionKey(state.userSelectedSessionKey, from, to),
+                userSelectedSessionKey = if (sameKey) state.userSelectedSessionKey else renameSessionKey(state.userSelectedSessionKey, from, to),
                 unreadSessionKeys = state.unreadSessionKeys.map { if (it == from) to else it }.toSet(),
                 unreadCounts = renameSessionKeys(state.unreadCounts, from, to),
                 repliedSessionKeys = state.repliedSessionKeys.map { if (it == from) to else it }.toSet(),

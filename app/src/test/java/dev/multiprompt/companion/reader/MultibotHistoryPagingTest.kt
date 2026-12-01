@@ -1,0 +1,133 @@
+package dev.multiprompt.companion.reader
+
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MultibotHistoryPagingTest {
+    private class Transport : MultibotTransport {
+        override val stdout = Channel<ByteArray>(32)
+        override val stderr = Channel<ByteArray>(32)
+        val requests = Channel<JSONObject>(64)
+        override suspend fun write(bytes: ByteArray) {
+            val request = JSONObject(bytes.toString(Charsets.UTF_8))
+            requests.send(request)
+            if (request.getString("op") == "hello") {
+                emit("""{"event":"hello_ack","protocol_version":1,"daemon_version":"test","hostname":"test","pid":1}""")
+            }
+        }
+        suspend fun emit(line: String) { stdout.send((line + "\n").toByteArray()) }
+        override suspend fun exitDescription(): String = "exit 0"
+        override suspend fun close() { stdout.close(); stderr.close() }
+        suspend fun next(op: String): JSONObject = withTimeout(5_000) {
+            var request = requests.receive()
+            while (request.getString("op") != op) request = requests.receive()
+            request
+        }
+    }
+
+    private val session = MultibotSessionSummary("same", "antigravity", "Demo", "/repo", "/p", 1000, false).toTmuxSession("h")
+
+    @Test fun stayingAtTheTopLoadsPageAfterPageUntilTheFileStart(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        val gate = ChatPollGate()
+        val reader = MultibotHistoryReader(connection, session, gate, {}, {})
+        try {
+            gate.acquire()
+            transport.next("watch_session")
+            transport.emit(
+                """{"event":"history","session_id":"same","messages":[{"id":"t1","role":"user","text":"Tail one"}],""" +
+                    """"oldest_offset":900,"latest_offset":1000,"has_more":true,"probe_sha256":"probe"}""",
+            )
+            withTimeout(5_000) { reader.state.first { it.loaded } }
+            reader.nearTop(true)
+            transport.next("read_history")
+            transport.emit(
+                """{"event":"history","session_id":"same","messages":[{"id":"a1","role":"user","text":"Page one"}],""" +
+                    """"oldest_offset":800,"latest_offset":900,"has_more":true,"probe_sha256":"probe"}""",
+            )
+            transport.next("read_history")
+            transport.emit(
+                """{"event":"history","session_id":"same","messages":[{"id":"a2","role":"user","text":"Page two"}],""" +
+                    """"oldest_offset":700,"latest_offset":800,"has_more":true,"probe_sha256":"probe"}""",
+            )
+            transport.next("read_history")
+            transport.emit(
+                """{"event":"history","session_id":"same","messages":[{"id":"a3","role":"user","text":"Page three"}],""" +
+                    """"oldest_offset":0,"latest_offset":700,"has_more":false,"probe_sha256":"probe"}""",
+            )
+            withTimeout(5_000) { reader.state.first { it.history.start == 0L && !it.history.more } }
+            val history = reader.state.value.history
+            assertEquals(
+                listOf("Page three", "Page two", "Page one", "Tail one"),
+                history.messages.map { it.text },
+            )
+            assertEquals(1000L, history.offset)
+            assertTrue(transport.requests.tryReceive().isFailure)
+        } finally {
+            reader.close()
+            gate.close()
+            connection.close()
+        }
+    }
+
+    @Test fun aPageThatDoesNotAdvanceTheStartStopsTheLoop(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        val gate = ChatPollGate()
+        val reader = MultibotHistoryReader(connection, session, gate, {}, {})
+        try {
+            gate.acquire()
+            transport.next("watch_session")
+            transport.emit("""{"event":"history","session_id":"same","messages":[],"oldest_offset":900,"latest_offset":1000,"has_more":true}""")
+            withTimeout(5_000) { reader.state.first { it.loaded } }
+            reader.nearTop(true)
+            transport.next("read_history")
+            transport.emit(
+                """{"event":"history","session_id":"same","messages":[{"id":"stuck","role":"user","text":"Stuck page"}],""" +
+                    """"oldest_offset":900,"latest_offset":900,"has_more":true}""",
+            )
+            withTimeout(5_000) { reader.state.first { current -> current.history.messages.any { it.text == "Stuck page" } } }
+            assertEquals(900L, reader.state.value.history.start)
+            Thread.sleep(200)
+            assertTrue(transport.requests.tryReceive().isFailure)
+        } finally {
+            reader.close()
+            gate.close()
+            connection.close()
+        }
+    }
+
+    @Test fun aReconnectKeepsTheOlderPagesAlreadyLoaded() {
+        val tail = MultibotProtocol.Event.History(
+            "same",
+            listOf(MultibotMessage("t1", "user", "Tail one", sourceByteRange = 900L to 1000L)),
+            900, 1000, true, probeSha256 = "probe",
+        )
+        val older = MultibotProtocol.Event.History(
+            "same",
+            listOf(MultibotMessage("a1", "user", "Older page", sourceByteRange = 800L to 900L)),
+            800, 900, true, probeSha256 = "probe",
+        )
+        var history = ChatHistory().applyMultibot("h", tail, keepOlder = true)
+        history = history.applyMultibot("h", older, older = true)
+        assertEquals(listOf("Older page", "Tail one"), history.messages.map { it.text })
+        assertEquals(800L, history.start)
+
+        val moverTail = tail.copy(latestOffset = 1200)
+        val reconnect = history.applyMultibot("h", moverTail, keepOlder = true)
+        assertEquals(listOf("Older page", "Tail one"), reconnect.messages.map { it.text })
+        assertEquals(800L, reconnect.start)
+        assertTrue(reconnect.more)
+
+        val rewritten = history.applyMultibot("h", tail.copy(latestOffset = 1200, probeSha256 = "other"), keepOlder = true)
+        assertEquals(listOf("Tail one"), rewritten.messages.map { it.text })
+        assertEquals(900L, rewritten.start)
+    }
+}

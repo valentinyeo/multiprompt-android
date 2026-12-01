@@ -46,7 +46,8 @@ class MultibotWaveThreeTest {
                 for (permission in listOf(null, "ask", "auto", "full_access")) {
                     val original = MultibotSessionOptions(model = "opus", effort = effort, permission = permission)
                     val (carried, dropped) = MultibotOptions.carryOptionsTo(target, original)
-                    assertEquals(if (caps.model) "opus" else null, carried.model)
+                    val keepsModel = caps.model && MultibotOptions.modelChoices(target).any { it.id == "opus" }
+                    assertEquals(if (keepsModel) "opus" else null, carried.model)
                     assertEquals(if (caps.effort) effort else null, carried.effort)
                     assertEquals(if (caps.permission) permission else null, carried.permission)
                     assertEquals(!caps.effort && effort != null, "Effort" in dropped)

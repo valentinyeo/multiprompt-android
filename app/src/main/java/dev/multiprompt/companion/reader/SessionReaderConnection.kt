@@ -188,6 +188,8 @@ class SessionReaderConnection(
     var multibotSession: dev.multiprompt.companion.model.TmuxSession? = multibotSession
         private set
     private var multibotHistory: MultibotHistoryReader? = null
+    private val _chatHistorySource = MutableStateFlow<ChatHistorySource?>(null)
+    val chatHistorySource: StateFlow<ChatHistorySource?> = _chatHistorySource.asStateFlow()
 
     private fun rejectMutation(): Boolean {
         if (!multibot) return false
@@ -250,7 +252,10 @@ class SessionReaderConnection(
                 onWorking = { working -> _state.update { it.copy(working = working) } },
                 onStatus = { status -> _state.update { it.copy(status = status, lastFailure = (status as? ReaderStatus.Failed)?.message) } },
                 onPromptFailed = { message -> _state.update { it.copy(actionError = message) } },
-            ).also { multibotHistory = it }
+            ).also {
+                multibotHistory = it
+                _chatHistorySource.value = it
+            }
         }
         require(ChatHistoryProtocol.supports(agent, hostSessionId))
         val identity = ChatHistoryProtocol.Identity(agent, tmuxSessionName, cwd, hostSessionId)
@@ -262,6 +267,7 @@ class SessionReaderConnection(
                 historyIdentity = identity
                 historyConnection = it
                 histories.value = it
+                _chatHistorySource.value = it
                 it.start()
             }
     }
@@ -688,9 +694,10 @@ class SessionReaderConnection(
         _state.update { if (it.queued == prompts) it else it.copy(queued = prompts) }
     }
 
-    fun carryMultibotOptions(targetAgent: String) {
-        val (carried, dropped) = MultibotOptions.carryOptionsTo(targetAgent, _state.value.multibotOptions)
+    fun carryMultibotOptions(targetAgent: String, harnesses: List<MultibotHarnessChoice> = emptyList(), targetModel: String? = null): List<String> {
+        val (carried, dropped) = MultibotOptions.carryOptionsTo(targetAgent, _state.value.multibotOptions, harnesses, targetModel)
         _state.update { it.copy(multibotOptions = carried) }
+        return dropped
     }
 
     fun resubscribeMultibot(session: dev.multiprompt.companion.model.TmuxSession) {
@@ -698,7 +705,11 @@ class SessionReaderConnection(
         multibotSession = session
         multibotHistory?.close()
         multibotHistory = null
+        _chatHistorySource.value = null
+        _harnesses.value = emptyList()
+        _state.update { it.copy(nativeSkills = emptyList(), skillsError = null) }
         chatHistory(agent, session.workingDirectory)
+        loadMultibotCommands()
     }
 
     private fun interruptMultibot() {

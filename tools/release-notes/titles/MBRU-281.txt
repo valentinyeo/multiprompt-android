@@ -1,0 +1,1 @@
+Fix AI switch wrong model, frozen chat, and stalled older history
