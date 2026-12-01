@@ -141,7 +141,7 @@ fun MarkdownText(
         fontStyle: FontStyle? = null,
     ) {
         MarkdownLinkedText(
-            rendered.marked(base, matchHits, activeHit, kitColors),
+            rendered.marked.marking(base, matchHits, activeHit, kitColors),
             textFontSize,
             textLineHeight,
             textColor,
@@ -639,8 +639,8 @@ private fun mentionInlineContent(
     val density = LocalDensity.current
     val badge = with(density) { MentionBadgeSize.roundToPx() }
     val clickable = onSessionLink != null
+    val textStyle = TextStyle(fontFamily = chatFontFamily(), fontSize = fontSize, lineHeight = fontSize)
     return remember(rendered, fontSize, density, badge, clickable) {
-        val textStyle = TextStyle(fontFamily = chatFontFamily(), fontSize = fontSize, lineHeight = fontSize)
         rendered.mentions.associate { mention ->
             val measured = measurer.measure(AnnotatedString(mention.label), style = textStyle).size
             val height = maxOf(measured.height, badge).coerceAtLeast(1)

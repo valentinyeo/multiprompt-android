@@ -94,6 +94,7 @@ internal fun toolRowLabel(tool: MultibotMessageBlock.ToolUse): String {
     return if (text.isEmpty()) tool.name else "${tool.name} $text"
 }
 
+@Composable
 private fun toolDotColor(tool: MultibotMessageBlock.ToolUse, sunlight: Boolean): Color = when (tool.status) {
     "running", "in_progress", "pending" -> Kit.AccentUnread
     "error", "failed" -> Kit.Danger
