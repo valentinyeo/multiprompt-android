@@ -108,7 +108,8 @@ fill 'Message Android claude' FIRST_ANDROID_216
 tap_desc 'Send prompt'
 sudo -u verifyssh python3 /home/verifyssh/.multibot/fixture.py held > "$EVIDENCE/multibot-held.json"
 wait_for_text NEWEST_ANDROID_215_claude
-fill 'Message Android claude' QUEUED_ANDROID_216
+wait_for_text 'Queue another message...'
+fill 'Queue another message...' QUEUED_ANDROID_216
 tap_desc 'Send prompt'
 wait_for_text 'Queued · 1'
 wait_for_text QUEUED_ANDROID_216
