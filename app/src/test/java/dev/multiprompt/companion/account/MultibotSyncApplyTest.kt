@@ -173,6 +173,83 @@ class MultibotSyncApplyTest {
     }
 
     @Test
+    fun desktopDeletedWorkspaceIsDroppedAndNeverResurrectedOnTheNextExport() {
+        val general = entity("default", 10, JSONObject().put("id", "default").put("name", "General").put("position", 0))
+        val journal = SyncSnapshot(
+            workspaces = mapOf(
+                "default" to general,
+                "ws-other" to entity("ws-other", 10, JSONObject().put("id", "ws-other").put("name", "Other").put("position", 1)),
+            ),
+            sessionMeta = mapOf(
+                "vps:claude:work" to entity(
+                    "vps:claude:work",
+                    10,
+                    JSONObject().put("workspace_id", "ws-other").put("muted", false).put("last_used_ms", 0),
+                ),
+            ),
+        )
+        val remote = SyncSnapshot(
+            workspaces = mapOf("default" to general, "ws-other" to SyncEntity("ws-other", 20, 20, null)),
+            sessionMeta = mapOf(
+                "vps:claude:work" to entity(
+                    "vps:claude:work",
+                    20,
+                    JSONObject().put("workspace_id", "default").put("muted", false).put("last_used_ms", 0),
+                ),
+            ),
+        )
+        val local = AccountLayout(
+            revision = 1,
+            workspaces = listOf("General", "Other"),
+            tabs = listOf(AccountTab("Work", "work", 0, "Other")),
+            workspaceColors = mapOf("Other" to 3),
+        )
+        val desired = MultibotSyncExport.snapshot(
+            journal,
+            MultibotLocalState.build(local, listOf(profile), mapping, listOf(session), emptyList()),
+            30,
+        )
+        val merged = MultibotSyncMerge.merge(desired, remote)
+        assertTrue(merged.workspaces.getValue("ws-other").deleted)
+
+        val applied = MultibotSyncApply.apply(merged, listOf(profile), local, mapping, listOf(session)).layout!!
+        assertEquals(listOf("General"), applied.workspaces)
+        assertEquals("General", applied.tabs.single().workspace)
+        assertFalse("Other" in applied.workspaceColors)
+
+        val next = MultibotSyncExport.snapshot(
+            merged,
+            MultibotLocalState.build(applied, listOf(profile), mapping, listOf(session), emptyList()),
+            40,
+        )
+        assertTrue(next.workspaces.getValue("ws-other").deleted)
+        assertTrue(next.workspaces.values.none { SyncWorkspaceValue.read(it)?.name == "Other" })
+        assertEquals("default", next.sessionMeta.getValue("vps:claude:work").liveObject()!!.optString("workspace_id"))
+    }
+
+    @Test
+    fun orphanTabOfDeletedColoredWorkspaceMovesToGeneral() {
+        val merged = SyncSnapshot(
+            workspaces = mapOf(
+                "ws-design" to entity("ws-design", 10, JSONObject().put("id", "ws-design").put("name", "Design").put("position", 0)),
+                "ws-general" to entity("ws-general", 10, JSONObject().put("id", "ws-general").put("name", "General").put("position", 1)),
+                "ws-gone" to SyncEntity("ws-gone", 20, 20, null),
+            ),
+        )
+        val local = AccountLayout(
+            revision = 1,
+            workspaces = listOf("Design", "General", "Gone"),
+            tabs = listOf(AccountTab("Work", "work", 0, "Gone")),
+            workspaceColors = mapOf("Design" to 1, "Gone" to 2),
+        )
+        val applied = MultibotSyncApply.apply(merged, listOf(profile), local, mapping, listOf(session)).layout!!
+        assertEquals(listOf("Design", "General"), applied.workspaces)
+        assertEquals("General", applied.tabs.single().workspace)
+        assertEquals(mapOf("Design" to 1), applied.workspaceColors)
+        assertEquals(applied, applied.validate())
+    }
+
+    @Test
     fun noLayoutMeansNoTabChangesButHostsAndIconsStillResolve() {
         val merged = SyncSnapshot(
             hosts = mapOf("vps" to entity("vps", 10, JSONObject().put("label", "vps").put("hostname", "host.example").put("user", "dev").put("port", 22).put("auto_deploy", true))),
