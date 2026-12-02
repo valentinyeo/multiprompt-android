@@ -39,6 +39,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
@@ -188,6 +190,22 @@ class DesignKitTest {
     }
 
     @Test
+    fun optionPillsExposeSelectionAndUpdateAfterClicks() {
+        var highSelected by mutableStateOf(true)
+        var lowSelected by mutableStateOf(false)
+        compose.setContent {
+            Page {
+                KitOptionPill(text = "High", selected = highSelected, onClick = { highSelected = !highSelected })
+                KitOptionPill(text = "Low", selected = lowSelected, onClick = { lowSelected = !lowSelected })
+            }
+        }
+        compose.onNodeWithText("High").assertIsSelected()
+        compose.onNodeWithText("Low").assertIsNotSelected()
+        compose.onNodeWithText("High").performClick().assertIsNotSelected()
+        compose.onNodeWithText("Low").performClick().assertIsSelected()
+    }
+
+    @Test
     fun splitPillIsCompactAndReachesTheTouchTargetThroughPadding() {
         var clicks = 0
         compose.setContent {
@@ -212,6 +230,8 @@ class DesignKitTest {
             val inset = (bitmap.height - Kit.ControlHeight.value.toInt()) / 2
             assertPixel(bitmap, column, inset + 3, expected, "$tag pill fill")
         }
+        compose.onNodeWithText("Favorites").assertIsSelected()
+        compose.onNodeWithText("Frequent").assertIsNotSelected()
         compose.onNodeWithText("Favorites").performClick()
         compose.runOnIdle { assertEquals(1, clicks) }
         compose.onNodeWithTag("split-selected").performTouchInput {

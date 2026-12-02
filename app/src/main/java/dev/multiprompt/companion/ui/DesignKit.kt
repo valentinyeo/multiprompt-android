@@ -192,7 +192,7 @@ internal fun KitOptionPill(
                 if (selected) colors.surfaceRaised else colors.surface,
                 if (selected) colors.text else null,
             )
-            .clickable(role = Role.Button, onClick = onClick)
+            .selectable(selected, role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -366,7 +366,7 @@ internal fun KitSplitPill(
 ) {
     val colors = kit()
     Box(
-        modifier.clickable(role = Role.Button, onClick = onClick).minimumInteractiveComponentSize(),
+        modifier.selectable(selected, role = Role.Button, onClick = onClick).minimumInteractiveComponentSize(),
         contentAlignment = Alignment.Center,
     ) {
         Box(
