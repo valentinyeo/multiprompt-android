@@ -55,23 +55,45 @@ internal object MessageIdentity {
             val footer = body.lastIndexOf("[multibot cross-session depth ", ignoreCase = true)
             if (footer >= 0) body = body.substring(0, footer).trimEnd()
         }
-        val joined = buildString {
-            var word = false
-            body.forEach { char ->
-                if (char.isWhitespace()) {
-                    if (word) append(' ')
-                    word = false
-                } else {
-                    append(char)
-                    word = true
-                }
-            }
-            if (word) append(' ')
+        if (body.endsWith(')')) {
+            val note = body.lastIndexOf(CROSS_MENTION_NOTE)
+            if (note >= 0) body = body.substring(0, note).trimEnd()
         }
-        val cap = joined.offsetByCodePoints(0, minOf(QUEUED_KEY_MAX_CODE_POINTS, joined.codePointCount(0, joined.length)))
-        var key = joined.substring(0, cap).trimEnd().trimEnd('…')
+        val words = mutableListOf<String>()
+        var start = -1
+        body.forEachIndexed { index, char ->
+            if (char.isWhitespace()) {
+                if (start >= 0) words += mentionWord(body.substring(start, index))
+                start = -1
+            } else if (start < 0) {
+                start = index
+            }
+        }
+        if (start >= 0) words += mentionWord(body.substring(start))
+        var key = words.joinToString(" ").trimEnd('…')
         while (key.endsWith("...")) key = key.removeSuffix("...")
         return key.trimEnd()
+    }
+
+    fun promptTextMatchesDelivered(sentText: String, deliveredText: String): Boolean {
+        if (sentText.trim() == deliveredText.trim()) return true
+        val sentNorm = normalizeQueuedMatchKey(sentText)
+        val deliveredNorm = normalizeQueuedMatchKey(deliveredText)
+        if (sentNorm.isEmpty()) return false
+        val truncated = sentText.trimEnd().let { it.endsWith("…") || it.endsWith("...") }
+        return sentNorm == deliveredNorm || (truncated && deliveredNorm.startsWith(sentNorm))
+    }
+
+    private fun mentionWord(word: String): String {
+        if (!word.startsWith('@')) return word
+        val open = word.indexOf('{')
+        if (open < 0) return word
+        val close = word.indexOf('}', open + 1)
+        if (close < 0) return word
+        val name = word.substring(1, open)
+        val id = word.substring(open + 1, close)
+        if (name.isEmpty() || id.isEmpty() || !id.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' }) return word
+        return "@" + name + word.substring(close + 1)
     }
 
     fun queuedPromptMatchesMessage(queueId: String, text: String, message: MultibotMessage, trailingUser: Boolean): Boolean {
@@ -85,11 +107,7 @@ internal object MessageIdentity {
         } else if (!trailingUser) {
             return false
         }
-        val queued = normalizeQueuedMatchKey(text)
-        val delivered = normalizeQueuedMatchKey(message.text)
-        if (queued.isEmpty()) return false
-        val truncated = text.trimEnd().let { it.endsWith("…") || it.endsWith("...") }
-        return queued == delivered || (truncated && delivered.startsWith(queued))
+        return promptTextMatchesDelivered(text, message.text)
     }
 
     private fun queuedAtMs(queueId: String): Long? {
@@ -114,7 +132,7 @@ internal object MessageIdentity {
         return if (reply.isBlank()) text else reply
     }
 
-    private const val QUEUED_KEY_MAX_CODE_POINTS = 159
+    private const val CROSS_MENTION_NOTE = "\n\n(Valentin wrote this to you. It also mentions "
     private const val QUEUED_CLOCK_SKEW_MS = 5_000L
 
     fun replyBoundary(message: ChatHistoryMessage): Boolean = LegacyMessageIdentity.replyBoundary(message)
