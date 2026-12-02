@@ -1,7 +1,9 @@
 package dev.multiprompt.companion.data
 
+import dev.multiprompt.companion.SessionBucket
 import dev.multiprompt.companion.account.FAVORITES_SPLIT_ID
 import dev.multiprompt.companion.account.FREQUENT_SPLIT_ID
+import dev.multiprompt.companion.model.TmuxSession
 
 object InboxSplitFilter {
     fun accepts(
@@ -13,5 +15,22 @@ object InboxSplitFilter {
         FAVORITES_SPLIT_ID -> searching || favorite
         FREQUENT_SPLIT_ID -> true
         else -> searching || selectedWorkspaceId == null || workspaceId == selectedWorkspaceId
+    }
+
+    fun activeSessionCount(
+        sessions: List<TmuxSession>,
+        splitId: String?,
+        archivedKeys: Set<String>,
+        sessionWorkspaceIds: Map<String, String>,
+        isMuted: (TmuxSession) -> Boolean,
+    ): Int = sessions.count { session ->
+        SessionBucketFilter.inBucket(session, SessionBucket.OPEN, archivedKeys) &&
+            !isMuted(session) &&
+            accepts(
+                selectedWorkspaceId = splitId,
+                workspaceId = sessionWorkspaceIds[SessionReadStore.key(session.hostId, session.name)],
+                searching = false,
+                favorite = false,
+            )
     }
 }

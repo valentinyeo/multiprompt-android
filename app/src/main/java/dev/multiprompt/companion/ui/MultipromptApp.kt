@@ -1942,11 +1942,13 @@ internal fun SessionsScreen(
                         state.workspaces.firstOrNull { it.id == id }
                     }
                     val splitName = workspace?.name ?: "All"
-                    val sessionCount = if (splitId == null) {
-                        state.inboxSessions.count { !isMutedSession(it, state.accountLayout, state.accountHosts) }
-                    } else {
-                        state.inboxSessions.count { !isMutedSession(it, state.accountLayout, state.accountHosts) && state.sessionWorkspaceIds[SessionReadStore.key(it.hostId, it.name)] == splitId }
-                    }
+                    val sessionCount = InboxSplitFilter.activeSessionCount(
+                        sessions = state.inboxSessions,
+                        splitId = splitId,
+                        archivedKeys = state.archivedSessionKeys,
+                        sessionWorkspaceIds = state.sessionWorkspaceIds,
+                        isMuted = { isMutedSession(it, state.accountLayout, state.accountHosts) },
+                    )
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
