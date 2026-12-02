@@ -3,7 +3,14 @@ package dev.multiprompt.companion.ui
 import android.app.Application
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -54,6 +61,67 @@ class ChatOptionsTrayTest {
         compose.onNodeWithTag("options-model-pills", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("options-effort-pills", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("options-permission-pills", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    private fun renderPermissions(
+        options: () -> MultibotSessionOptions,
+        onSelect: (MultibotSessionOptions) -> Unit,
+        fullAccessDisabled: Boolean,
+        hostPermission: String? = null,
+    ) = render {
+        MultibotOptionsPanel(
+            agent = "claude",
+            options = options(),
+            harnesses = emptyList(),
+            workers = 0,
+            onSelect = onSelect,
+            onAddImage = {},
+            onAddFile = {},
+            onSwitchAi = {},
+            onWorkers = {},
+            fullAccessDisabled = fullAccessDisabled,
+            hostPermission = hostPermission,
+        )
+    }
+
+    @Test fun anEnforcingHostDisablesFullAccessSelectsAutoAndExplainsWhy() {
+        var selected by mutableStateOf(MultibotSessionOptions(permission = "full_access"))
+        renderPermissions({ selected }, { selected = it }, fullAccessDisabled = true)
+        compose.onNodeWithText("Full access").assertIsNotEnabled().assertIsNotSelected()
+        compose.onNodeWithText("Auto").assertIsSelected()
+        compose.onNodeWithText("Ask").assertIsNotSelected()
+        compose.onNodeWithText("Full access is disabled on this host. Using Auto.").assertIsDisplayed()
+        compose.onNodeWithText("Full access").performClick()
+        compose.runOnIdle { assertEquals("full_access", selected.permission) }
+        compose.onNodeWithText("Ask").performClick()
+        compose.runOnIdle { assertEquals("ask", selected.permission) }
+        compose.onNodeWithText("Ask").assertIsSelected()
+        compose.onNodeWithText("Full access is disabled on this host. Using Ask.").assertIsDisplayed()
+    }
+
+    @Test fun anEnforcingHostInAskModeSelectsAsk() {
+        renderPermissions({ MultibotSessionOptions() }, {}, fullAccessDisabled = true, hostPermission = "ask")
+        compose.onNodeWithText("Ask").assertIsSelected()
+        compose.onNodeWithText("Auto").assertIsNotSelected()
+        compose.onNodeWithText("Full access").assertIsNotEnabled()
+        compose.onNodeWithText("Full access is disabled on this host. Using Ask.").assertIsDisplayed()
+    }
+
+    @Test fun anOpenHostKeepsEveryPermissionPillAndTheExactSelection() {
+        var selected by mutableStateOf(MultibotSessionOptions())
+        renderPermissions({ selected }, { selected = it }, fullAccessDisabled = false, hostPermission = "ask")
+        listOf("Ask", "Auto", "Full access").forEach { compose.onNodeWithText(it).assertIsEnabled().assertIsNotSelected() }
+        compose.onNodeWithTag("options-permission-host-hint").assertDoesNotExist()
+        compose.onNodeWithText("Ask").performClick()
+        compose.runOnIdle { assertEquals("ask", selected.permission) }
+        compose.onNodeWithText("Ask").assertIsSelected()
+        compose.onNodeWithText("Full access").performClick()
+        compose.runOnIdle { assertEquals("full_access", selected.permission) }
+        compose.onNodeWithText("Full access").assertIsSelected()
+        compose.onNodeWithText("Ask").assertIsNotSelected()
+        compose.onNodeWithText("Auto").performClick()
+        compose.runOnIdle { assertEquals("auto", selected.permission) }
+        compose.onNodeWithText("Auto").assertIsSelected()
     }
 
     @Test fun tappingASelectedPillAgainResetsThatOptionToDefault() {

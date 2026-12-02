@@ -181,25 +181,27 @@ internal fun KitOptionPill(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val colors = kit()
     Box(
         modifier
             .minimumInteractiveComponentSize()
             .height(Kit.ControlHeight)
+            .alpha(if (enabled) 1f else 0.45f)
             .kitSurface(
                 Kit.PillShape,
                 if (selected) colors.surfaceRaised else colors.surface,
-                if (selected) colors.text else null,
+                if (selected && enabled) colors.text else null,
             )
-            .selectable(selected, role = Role.Button, onClick = onClick)
+            .selectable(selected, enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text,
             style = Kit.Hint.copy(fontWeight = FontWeight.Medium),
-            color = if (selected) colors.text else colors.textMuted,
+            color = if (selected && enabled) colors.text else colors.textMuted,
             maxLines = 1,
             softWrap = false,
         )

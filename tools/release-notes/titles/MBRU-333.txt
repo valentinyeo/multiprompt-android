@@ -1,0 +1,1 @@
+Reflect host-enforced permission modes in Chat options

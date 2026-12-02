@@ -48,6 +48,8 @@ data class TmuxSession(
     val multibotLastAssistantMs: Long? = null,
     val multibotEscalation: String? = null,
     val multibotBlockedReason: String? = null,
+    val multibotEffectivePermission: String? = null,
+    val multibotFullAccessDisabled: Boolean = false,
 ) {
     val isMultibot: Boolean get() = multibotSessionId.isNotBlank()
 

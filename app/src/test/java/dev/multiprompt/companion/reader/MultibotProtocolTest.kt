@@ -318,6 +318,39 @@ class MultibotProtocolTest {
         assertEquals(16_000, MultibotHandoverContext.MAX_TOTAL_CHARS)
     }
 
+    @Test fun hostPermissionPolicyRoundTripsAndDefaultsWhenOmitted() {
+        val enforced = """{"event":"sessions","sessions":[{"id":"s1","agent":"claude","title":"demo","cwd":"/repo","source_path":"/p.jsonl","updated_at_ms":1000,"working":false,"effective_permission":"ask","full_access_disabled":true}]}"""
+        val summary = (event(enforced) as MultibotProtocol.Event.Sessions).sessions.single()
+        assertEquals("ask", summary.effectivePermission)
+        assertTrue(summary.fullAccessDisabled)
+        val session = summary.toTmuxSession("h")
+        assertEquals("ask", session.multibotEffectivePermission)
+        assertTrue(session.multibotFullAccessDisabled)
+        assertEquals("ask", session.toMultibotSummary().effectivePermission)
+        assertTrue(session.toMultibotSummary().fullAccessDisabled)
+        val switched = JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.SwitchHarness(
+            summary, MultibotHarnessChoice("codex", null, "Codex"), MultibotHandoverContext(emptyList()),
+        ))).getJSONObject("session")
+        assertEquals("ask", switched.getString("effective_permission"))
+        assertTrue(switched.getBoolean("full_access_disabled"))
+
+        val updated = event("""{"event":"session_updated","session":{"id":"s1","agent":"claude","title":"demo","cwd":null,"source_path":"/p.jsonl","updated_at_ms":1000,"working":false,"effective_permission":null,"full_access_disabled":false}}""") as MultibotProtocol.Event.SessionUpdated
+        assertNull(updated.session.effectivePermission)
+        assertFalse(updated.session.fullAccessDisabled)
+
+        val older = """{"event":"sessions","sessions":[{"id":"s1","agent":"claude","title":"demo","cwd":"/repo","source_path":"/p.jsonl","updated_at_ms":1000,"working":false}]}"""
+        val legacy = (event(older) as MultibotProtocol.Event.Sessions).sessions.single()
+        assertNull(legacy.effectivePermission)
+        assertFalse(legacy.fullAccessDisabled)
+        assertNull(legacy.toTmuxSession("h").multibotEffectivePermission)
+        assertFalse(legacy.toTmuxSession("h").multibotFullAccessDisabled)
+        val legacyWire = JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.SwitchHarness(
+            legacy, MultibotHarnessChoice("codex", null, "Codex"), MultibotHandoverContext(emptyList()),
+        ))).getJSONObject("session")
+        assertFalse(legacyWire.has("effective_permission"))
+        assertFalse(legacyWire.has("full_access_disabled"))
+    }
+
     @Test fun phoneSessionsRoundTripIntoSwitchHarnessSummaries(): Unit {
         val summary = MultibotSessionSummary("s1", "claude", "My chat", "/repo", "/p.jsonl", 1000, false).toTmuxSession("h")
         val back = summary.toMultibotSummary()

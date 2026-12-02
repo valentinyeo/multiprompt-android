@@ -1,7 +1,11 @@
 package dev.multiprompt.companion.reader
 
+import dev.multiprompt.companion.model.TmuxSession
+
 object MultibotOptions {
     const val DEFAULT_PERMISSION_LABEL = "Default"
+    const val FULL_ACCESS = "full_access"
+    private const val HOST_FALLBACK_PERMISSION = "auto"
 
     data class Capabilities(val model: Boolean, val effort: Boolean, val maxEffort: Boolean, val permission: Boolean)
 
@@ -30,9 +34,10 @@ object MultibotOptions {
             carried = carried.copy(model = null)
         } else {
             val offered = modelChoices(targetAgent, harnesses).map { it.id }
-            val picked = carried.model
+            val target = wireModel(targetModel)
+            val picked = wireModel(carried.model)
             val next = when {
-                targetModel != null && (offered.isEmpty() || targetModel in offered) -> targetModel
+                target != null && (offered.isEmpty() || target in offered) -> target
                 picked != null && picked in offered -> picked
                 else -> null
             }
@@ -43,11 +48,33 @@ object MultibotOptions {
             carried = carried.copy(effort = null)
         }
         if (!caps.permission) {
-            if (carried.permission != null && carried.permission != "full_access") dropped.add("Permission")
+            if (carried.permission != null && carried.permission != FULL_ACCESS) dropped.add("Permission")
             carried = carried.copy(permission = null)
         }
         return carried to dropped
     }
+
+    fun wireModel(model: String?): String? = model?.takeUnless { it.any(Char::isWhitespace) }
+
+    fun fullAccessDisabled(session: TmuxSession?): Boolean =
+        session != null && session.multibotAgent == "claude" && session.multibotFullAccessDisabled
+
+    fun effectivePermission(options: MultibotSessionOptions, fullAccessDisabled: Boolean, hostPermission: String?): String? =
+        if (fullAccessDisabled && (options.permission == null || options.permission == FULL_ACCESS)) {
+            hostPermission?.takeUnless { it == FULL_ACCESS } ?: HOST_FALLBACK_PERMISSION
+        } else {
+            options.permission
+        }
+
+    fun fullAccessDisabledHint(effectivePermission: String?): String {
+        val label = composerPermissionChoices.firstOrNull { it.value == effectivePermission }?.label ?: "Auto"
+        return "Full access is disabled on this host. Using $label."
+    }
+
+    fun sendable(options: MultibotSessionOptions, session: TmuxSession?): MultibotSessionOptions? = options.copy(
+        model = wireModel(options.model),
+        permission = options.permission.takeUnless { it == FULL_ACCESS && fullAccessDisabled(session) },
+    ).takeUnless { it.isEmpty }
 
     fun modelChoices(agent: String, harnesses: List<MultibotHarnessChoice> = emptyList()): List<ModelChoice> = when (agent) {
         "claude" -> listOf(
@@ -89,13 +116,13 @@ object MultibotOptions {
         Choice(DEFAULT_PERMISSION_LABEL, null),
         Choice("Ask", "ask"),
         Choice("Auto", "auto"),
-        Choice("Full access", "full_access"),
+        Choice("Full access", FULL_ACCESS),
     )
 
     val composerPermissionChoices: List<Choice<String>> = listOf(
         Choice("Ask", "ask"),
         Choice("Auto", "auto"),
-        Choice("Full access", "full_access"),
+        Choice("Full access", FULL_ACCESS),
     )
 
     val defaultHarnesses = listOf(
