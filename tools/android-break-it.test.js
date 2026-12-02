@@ -103,7 +103,7 @@ test('the shared session-ready event runs all stress before drivers that never f
   assert.match(run.stdout, /ACTION Back\nWAIT Inbox\nTAP All/);
   const driver = fs.readFileSync(path.join(__dirname, '../.claude/skills/verify-multiprompt-android/scripts/drive.sh'), 'utf8');
   assert.match(driver, /shot sessions\nbreak_it_ready\n/);
-  assert.match(run.stdout, /ACTION Search sessions\nFILL Search all sessions live-pi_verify-breakit-probe\nWAIT 1 result across all splits\nACTION Session row live-pi_verify-breakit-probe\nWAIT BREAK_IT_READY/);
+  assert.match(run.stdout, /ACTION Search sessions\nFILL Search all sessions live-pi_verify-breakit-probe\nACTION Session row live-pi_verify-breakit-probe\nWAIT BREAK_IT_READY/);
   const seed = fs.readFileSync(path.join(__dirname, '../.claude/skills/verify-multiprompt-android/scripts/fixture.sh'), 'utf8');
   assert.match(seed, /new-session -d -s live-pi_verify-breakit-probe[^\n]*'sleep infinity'/);
   assert.match(seed, /rename-window -t live-pi_verify-breakit-probe verify-breakit-probe/);
@@ -119,7 +119,6 @@ test('chat opening retries a missed inbox tap but never drops the target asserti
     select_node() { [[ "$2" == Inbox ]]; }
     waits=0
     wait_for_text() {
-      [[ "$1" == '1 result across all splits' ]] && return 0
       waits=$((waits + 1))
       printf 'ASSERT %s\\n' "$1"
       [[ "$waits" == 2 && "$RECOVERS" == true ]]

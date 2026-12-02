@@ -98,7 +98,6 @@ break_it_open_chat() {
     if select_node desc 'Close session search' >/dev/null 2>&1; then tap_desc 'Close session search'; fi
     tap_desc 'Search sessions'
     fill 'Search all sessions' "$1"
-    wait_for_text '1 result across all splits'
     tap_desc "Session row $1"
     if wait_for_text "$2"; then return; fi
     select_node text Inbox >/dev/null 2>&1 || return 1

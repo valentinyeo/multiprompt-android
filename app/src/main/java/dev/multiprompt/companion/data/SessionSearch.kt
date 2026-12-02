@@ -4,6 +4,7 @@ import dev.multiprompt.companion.account.AccountHostMap
 import dev.multiprompt.companion.account.AccountLayout
 import dev.multiprompt.companion.model.HostProfile
 import dev.multiprompt.companion.model.TmuxSession
+import dev.multiprompt.companion.model.Workspace
 import java.util.Locale
 
 object SessionSearch {
@@ -71,6 +72,62 @@ object SessionSearch {
         return Rank(used, position)
     }
 
+    fun paletteTextMatchRank(text: String, query: String): Int {
+        val q = query.trim().lowercase(Locale.ROOT)
+        if (q.isEmpty()) return 0
+        val t = text.lowercase(Locale.ROOT)
+        if (t.length < q.length) return 0
+        return when {
+            t == q -> EXACT
+            t.startsWith(q) -> PREFIX
+            t.indices.any { i -> !t[i].isWhitespace() && (i == 0 || !t[i - 1].isLetterOrDigit()) && t.startsWith(q, i) } -> WORD_START
+            q in t -> SUBSTRING
+            else -> 0
+        }
+    }
+
+    fun matchRank(session: TmuxSession, query: String): Int {
+        val fields = paletteFields(session)
+        val phrase = fields.maxOf { paletteTextMatchRank(it, query) }
+        if (phrase > 0) return phrase
+        val terms = query.trim().split(WHITESPACE).filter(String::isNotBlank)
+        if (terms.size < 2) return 0
+        return terms.minOf { term -> fields.maxOf { paletteTextMatchRank(it, term) } }
+    }
+
+    fun rankPalette(
+        sessions: List<TmuxSession>,
+        query: String,
+        interactionEpochSeconds: Map<String, Long> = emptyMap(),
+        layout: AccountLayout? = null,
+        mapping: Map<Int, HostProfile> = emptyMap(),
+    ): List<TmuxSession> = sessions
+        .map { session -> Triple(session, matchRank(session, query), rank(session, interactionEpochSeconds, layout, mapping).used) }
+        .filter { it.second > 0 }
+        .sortedWith(
+            compareByDescending<Triple<TmuxSession, Int, Long>> { it.second }
+                .thenByDescending { it.third }
+                .thenBy { it.first.displayName.lowercase(Locale.ROOT) },
+        )
+        .map { it.first }
+
+    fun rankWorkspaces(workspaces: List<Workspace>, archivedIds: Set<String>, query: String): List<Workspace> = workspaces
+        .map { it to paletteTextMatchRank(it.name, query) }
+        .filter { it.second > 0 }
+        .sortedWith(
+            compareBy<Pair<Workspace, Int>> { it.first.id in archivedIds }
+                .thenByDescending { it.second }
+                .thenBy { it.first.name.lowercase(Locale.ROOT) },
+        )
+        .map { it.first }
+
+    private fun paletteFields(session: TmuxSession): List<String> = listOf(
+        session.displayName,
+        session.name,
+        session.workingDirectory.trimEnd('/').substringAfterLast('/'),
+        session.agent.label,
+    )
+
     fun matches(
         session: TmuxSession,
         query: String,
@@ -97,5 +154,9 @@ object SessionSearch {
         return terms.all { term -> term in searchable }
     }
 
+    private const val EXACT = 4
+    private const val PREFIX = 3
+    private const val WORD_START = 2
+    private const val SUBSTRING = 1
     private val WHITESPACE = Regex("\\s+")
 }

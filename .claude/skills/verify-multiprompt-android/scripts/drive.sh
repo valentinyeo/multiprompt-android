@@ -630,7 +630,6 @@ if [[ "$feature" == session-favorite-dot.md ]]; then
                 ;;
             search)
                 python3 "$scripts/mpa" read --xml "$path" --select absent --value verify-keep >/dev/null
-                python3 "$scripts/mpa" read --xml "$path" --select text --value '1 result across all splits' >/dev/null
                 python3 "$scripts/mpa" read --xml "$path" --select desc --value 'Session favorite dot' --inside 'Session row verify-session'
                 ;;
             plain)
@@ -704,7 +703,7 @@ PYPROXY
     prove_dot starred favorite-dot-all
     tap_desc 'Search sessions'
     fill 'Search all sessions' verify-session
-    wait_for_text '1 result across all splits'
+    wait_for_absence verify-keep
     prove_dot search favorite-dot-search
     tap_desc 'Close session search'
     wait_for_absence 'Search all sessions'
@@ -1707,7 +1706,6 @@ if [[ "$feature" == sessions.md ]]; then
     adb shell input text "$deep_target"
     dump_ui
     python3 "$scripts/ui.py" "$EVIDENCE/current.xml" field-value 'Search all sessions' "$deep_target"
-    wait_for_text '1 result across all splits'
     wait_for_text "$deep_target"
     adb shell dumpsys input_method > "$EVIDENCE/search-ime.txt"
     adb shell dumpsys window > "$EVIDENCE/search-window.txt"
@@ -1719,12 +1717,10 @@ if [[ "$feature" == sessions.md ]]; then
         "$deep_description" > "$EVIDENCE/search-keyboard.json"
     cat "$EVIDENCE/search-keyboard.json"
     shot search-match
-    python3 "$scripts/ui.py" "$EVIDENCE/current.xml" contains '1 result across all splits' >/dev/null
     python3 "$scripts/ui.py" "$EVIDENCE/current.xml" reach-desc "$deep_description" | grep -q '^tap '
     cp "$EVIDENCE/current.xml" "$EVIDENCE/seed-search.xml"
     tap_desc 'Close session search'
     wait_for_absence 'Search all sessions'
-    wait_for_absence '1 result across all splits'
     wait_for_text "$deep_target"
     shot search-cleared
     dump_ui

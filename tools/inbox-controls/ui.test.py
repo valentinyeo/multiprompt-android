@@ -187,7 +187,7 @@ fill() { return 1; }
 clear_field() { select_node focused-field ''; cleared=true; }
 dump_ui() { :; }
 python3() { [[ "$3" == field-value && "$4" == '' && "$5" == verify-session && "$searched" == true && "$keyboard_hidden" == true ]]; }
-wait_for_text() { [[ "$1" == 'Remind me' || "$searched" == true && "$1" == '1 result across all splits' ]]; }
+wait_for_text() { [[ "$1" == 'Remind me' ]]; }
 tap_node() { [[ "$searched" == true && "$1" == desc && "$2" == 'Session row verify-session' && "$3" == reveal ]]; }
 hold_text() { return 1; }
 adb() {

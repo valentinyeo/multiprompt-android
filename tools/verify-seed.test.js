@@ -129,7 +129,7 @@ test('chosen-target search rejects the retained stalled 42-result scan and query
   const directory = mkdtempSync(path.join(tmpdir(), 'seed-search-replay-'));
   const assertions = driver.match(/    shot search-match\n([\s\S]*?)    tap_desc 'Close session search'/)[1];
   const stalled = readFileSync(path.join(root, 'tools/fixtures/verify-seed/search-stalled-44166046469.xml'), 'utf8');
-  const result = name => `<hierarchy><node package="dev.multiprompt.companion.debug" bounds="[0,0][1080,1920]"><node text="1 result across all splits" bounds="[20,200][800,250]"/><node class="android.widget.EditText" text="cl-long-chat" bounds="[20,100][800,180]"/><node clickable="true" bounds="[20,300][1000,450]"><node content-desc="Session row ${name}" bounds="[42,320][168,430]"/></node></node></hierarchy>`;
+  const result = name => `<hierarchy><node package="dev.multiprompt.companion.debug" bounds="[0,0][1080,1920]"><node class="android.widget.EditText" text="cl-long-chat" bounds="[20,100][800,180]"/><node clickable="true" bounds="[20,300][1000,450]"><node content-desc="Session row ${name}" bounds="[42,320][168,430]"/></node></node></hierarchy>`;
   try {
     for (const [xml, passes] of [[stalled, false], [result('different-session'), false], [result('cl-long-chat'), true]]) {
       writeFileSync(path.join(directory, 'current.xml'), xml);
