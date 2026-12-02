@@ -1,0 +1,1 @@
+Android: Count only active inbox sessions in Arrange splits

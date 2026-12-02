@@ -2,11 +2,69 @@ package dev.multiprompt.companion.data
 
 import dev.multiprompt.companion.account.FAVORITES_SPLIT_ID
 import dev.multiprompt.companion.account.FREQUENT_SPLIT_ID
+import dev.multiprompt.companion.model.TmuxSession
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class InboxSplitFilterTest {
+    private fun session(name: String, hibernated: Boolean = false) = TmuxSession(
+        hostId = "host",
+        name = name,
+        windows = 1,
+        attachedClients = 0,
+        lastActivityEpochSeconds = 10,
+        multibotSessionId = name,
+        multibotArchived = hibernated,
+    )
+
+    private fun key(session: TmuxSession) = SessionReadStore.key(session.hostId, session.name)
+
+    private fun count(
+        sessions: List<TmuxSession>,
+        splitId: String?,
+        archivedKeys: Set<String> = emptySet(),
+        muted: Set<TmuxSession> = emptySet(),
+    ) = InboxSplitFilter.activeSessionCount(
+        sessions = sessions,
+        splitId = splitId,
+        archivedKeys = archivedKeys,
+        sessionWorkspaceIds = sessions.associate { key(it) to if (it.name.startsWith("mobile")) "Mobile" else "Other" },
+        isMuted = { it in muted },
+    )
+
+    @Test
+    fun activeUnmutedChatCountsTowardItsWorkspaceAndAll() {
+        val active = session("mobile-active")
+        val other = session("other-active")
+        assertEquals(1, count(listOf(active, other), "Mobile"))
+        assertEquals(1, count(listOf(active, other), "Other"))
+        assertEquals(2, count(listOf(active, other), null))
+    }
+
+    @Test
+    fun doneHibernatedAndMutedChatsCountAsZeroForTheirWorkspaceAndAll() {
+        val done = session("mobile-done")
+        val hibernated = session("mobile-hibernated", hibernated = true)
+        val muted = session("mobile-muted")
+        val sessions = listOf(done, hibernated, muted)
+        assertEquals(0, count(sessions, "Mobile", archivedKeys = setOf(key(done)), muted = setOf(muted)))
+        assertEquals(0, count(sessions, null, archivedKeys = setOf(key(done)), muted = setOf(muted)))
+    }
+
+    @Test
+    fun workspaceWithOnlyDoneAndHibernatedChatsReportsZero() {
+        val done = session("mobile-done")
+        val hibernated = session("mobile-hibernated", hibernated = true)
+        val active = session("other-active")
+        val sessions = listOf(done, hibernated, active)
+        val archivedKeys = setOf(key(done))
+        assertEquals(0, count(sessions, "Mobile", archivedKeys))
+        assertEquals(1, count(sessions, "Other", archivedKeys))
+        assertEquals(1, count(sessions, null, archivedKeys))
+    }
+
     @Test
     fun favoritesSplitHidesUnstarredChatsUntilASearchStarts() {
         assertTrue(InboxSplitFilter.accepts(FAVORITES_SPLIT_ID, "Other", searching = false, favorite = true))
