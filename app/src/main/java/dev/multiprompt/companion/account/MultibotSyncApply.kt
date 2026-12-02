@@ -146,11 +146,12 @@ object MultibotSyncApply {
             )
         }
         val syncedNames = workspaces.mapNotNull { it.name.takeIf(::validWorkspaceName) }.distinct()
-        val ordered = (syncedNames + layout.workspaces.filterNot { it in syncedNames })
-            .filter(::validWorkspaceName).distinct().toMutableList()
-        tabs.map { it.workspace }.filterNot { it in ordered }.distinct().forEach(ordered::add)
+        val ordered = syncedNames.ifEmpty {
+            (layout.workspaces + tabs.map { it.workspace }).filter(::validWorkspaceName).distinct()
+        }
         if (ordered.isEmpty()) return null
         val kept = ordered.take(9)
+        val fallbackWorkspace = kept.firstOrNull { it.equals("General", ignoreCase = true) } ?: kept.first()
         val groupOrder = (groups.map { it.name } + layout.groupOrder.orEmpty())
             .filter(::validGroupName).distinct().take(MAX_GROUPS).takeIf { it.isNotEmpty() }
         val settings = SyncInboxValue.read(merged.inboxSplits)?.let { inbox ->
@@ -164,7 +165,8 @@ object MultibotSyncApply {
         return runCatching {
             layout.copy(
                 workspaces = kept,
-                tabs = tabs.map { tab -> if (tab.workspace in kept) tab else tab.copy(workspace = kept.first()) },
+                workspaceColors = layout.workspaceColors.filterKeys { it in kept },
+                tabs = tabs.map { tab -> if (tab.workspace in kept) tab else tab.copy(workspace = fallbackWorkspace) },
                 settings = settings,
                 groupOrder = groupOrder,
             ).validate()
