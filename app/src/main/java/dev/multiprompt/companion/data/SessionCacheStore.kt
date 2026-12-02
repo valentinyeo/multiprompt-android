@@ -64,6 +64,8 @@ internal object SessionCacheCodec {
                         multibotWaitingForPermission = item.optBoolean("multibotWaitingForPermission"),
                         multibotEscalation = if (item.isNull("multibotEscalation")) null else item.getString("multibotEscalation"),
                         multibotBlockedReason = if (item.isNull("multibotBlockedReason")) null else item.getString("multibotBlockedReason"),
+                        multibotEffectivePermission = if (item.isNull("multibotEffectivePermission")) null else item.getString("multibotEffectivePermission"),
+                        multibotFullAccessDisabled = item.optBoolean("multibotFullAccessDisabled"),
                         multibotLastAssistantId = if (item.isNull("multibotLastAssistantId")) null else item.getString("multibotLastAssistantId"),
                         multibotLastAssistantMs = if (item.isNull("multibotLastAssistantMs")) null else item.getLong("multibotLastAssistantMs"),
                         multibotArchived = item.optBoolean("multibotArchived"),
@@ -119,6 +121,8 @@ internal object SessionCacheCodec {
                     .put("multibotWaitingForPermission", session.multibotWaitingForPermission)
                     .put("multibotEscalation", session.multibotEscalation)
                     .put("multibotBlockedReason", session.multibotBlockedReason)
+                    .put("multibotEffectivePermission", session.multibotEffectivePermission)
+                    .put("multibotFullAccessDisabled", session.multibotFullAccessDisabled)
                     .put("multibotLastAssistantId", session.multibotLastAssistantId)
                     .put("multibotLastAssistantMs", session.multibotLastAssistantMs)
                     .put("multibotArchived", session.multibotArchived)

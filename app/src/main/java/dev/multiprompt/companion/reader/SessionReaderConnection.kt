@@ -471,7 +471,7 @@ class SessionReaderConnection(
         val session = multibotSession ?: return PromptAdmission.Rejected(MultibotProtocol.READ_ONLY)
         if (text.isBlank() || '\u0000' in text) return PromptAdmission.Rejected("Message is empty or invalid")
         val clientRequestId = java.util.UUID.randomUUID().toString()
-        val options = _state.value.multibotOptions.takeUnless { it.isEmpty }
+        val options = MultibotOptions.sendable(_state.value.multibotOptions, session)
         _state.update { it.copy(sending = true, actionError = null) }
         return try {
             val accepted = connection.sendPrompt(session, text, clientRequestId, options)
@@ -576,7 +576,7 @@ class SessionReaderConnection(
                     _state.update { it.copy(failedActions = it.failedActions + 1, actionError = QueuedEdit.TOO_LATE_NOTICE) }
                     return@launch
                 }
-                val options = _state.value.multibotOptions.takeUnless { it.isEmpty }
+                val options = MultibotOptions.sendable(_state.value.multibotOptions, session)
                 connection.steerSession(session, prompt.text, options)
                 _state.update { it.copy(completedActions = it.completedActions + 1) }
             } catch (cancelledException: CancellationException) {

@@ -4964,6 +4964,8 @@ internal fun ReaderScreen(
                         options = reader.multibotOptions,
                         harnesses = multibotHarnesses,
                         workers = session.multibotSubworkers.size,
+                        fullAccessDisabled = MultibotOptions.fullAccessDisabled(session),
+                        hostPermission = session.multibotEffectivePermission,
                         onSelect = { connection.setMultibotOptions(it) },
                         onAddImage = {
                             multibotOptionsOpen = false
@@ -6646,10 +6648,13 @@ internal fun MultibotOptionsPanel(
     onSwitchAi: () -> Unit,
     onWorkers: () -> Unit,
     modifier: Modifier = Modifier,
+    fullAccessDisabled: Boolean = false,
+    hostPermission: String? = null,
 ) {
     val caps = MultibotOptions.capabilities(agent)
     val models = remember(agent, harnesses) { MultibotOptions.modelChoices(agent, harnesses) }
     val permissionPills = MultibotOptions.composerPermissionChoices
+    val effectivePermission = MultibotOptions.effectivePermission(options, fullAccessDisabled, hostPermission)
     Column(
         modifier.fillMaxWidth().kitSurface(Kit.CardShape).padding(horizontal = Kit.SideChange, vertical = Kit.ControlGap),
         verticalArrangement = Arrangement.spacedBy(Kit.ControlGap),
@@ -6684,10 +6689,19 @@ internal fun MultibotOptionsPanel(
                 permissionPills.forEach { choice ->
                     KitOptionPill(
                         text = choice.label,
-                        selected = options.permission == choice.value,
+                        selected = effectivePermission == choice.value,
                         onClick = { onSelect(MultibotOptions.togglePermission(options, choice.value)) },
+                        enabled = !(fullAccessDisabled && choice.value == MultibotOptions.FULL_ACCESS),
                     )
                 }
+            }
+            if (fullAccessDisabled) {
+                Text(
+                    MultibotOptions.fullAccessDisabledHint(effectivePermission),
+                    style = Kit.Hint,
+                    color = Kit.TextMuted,
+                    modifier = Modifier.testTag("options-permission-host-hint"),
+                )
             }
         }
         Row(

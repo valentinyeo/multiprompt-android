@@ -2,6 +2,8 @@ package dev.multiprompt.companion.data
 
 import dev.multiprompt.companion.model.TmuxSession
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.Executors
@@ -57,6 +59,23 @@ class SessionCacheStoreTest {
 
     private fun seeded(backing: FakeBacking, vararg sessions: TmuxSession) {
         backing.values["host::h1"] = SessionCacheCodec.encode(sessions.toList())
+    }
+
+    @Test
+    fun hostPermissionPolicyRoundTripsAndDefaultsWhenMissing() {
+        val enforced = session("a").copy(
+            multibotSessionId = "s1", multibotAgent = "claude",
+            multibotEffectivePermission = "ask", multibotFullAccessDisabled = true,
+        )
+        val decoded = SessionCacheCodec.decode("h1", SessionCacheCodec.encode(listOf(enforced, session("b")))).associateBy { it.name }
+        assertEquals("ask", decoded.getValue("a").multibotEffectivePermission)
+        assertTrue(decoded.getValue("a").multibotFullAccessDisabled)
+        assertNull(decoded.getValue("b").multibotEffectivePermission)
+        assertFalse(decoded.getValue("b").multibotFullAccessDisabled)
+
+        val legacy = SessionCacheCodec.decode("h1", """[{"name":"old","multibotSessionId":"s9","multibotAgent":"claude"}]""").single()
+        assertNull(legacy.multibotEffectivePermission)
+        assertFalse(legacy.multibotFullAccessDisabled)
     }
 
     @Test

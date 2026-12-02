@@ -36,6 +36,18 @@ class MultibotOptionsCarryTest {
         assertEquals("sonnet", MultibotOptions.carryOptionsTo("claude", MultibotSessionOptions(model = "sonnet")).first.model)
     }
 
+    @Test fun displayLabelModelsAreNeverCarriedAsCliOverrides() {
+        assertNull(MultibotOptions.carryOptionsTo("pi", MultibotSessionOptions(), targetModel = "Sonnet 4.5").first.model)
+        assertNull(MultibotOptions.carryOptionsTo("claude", MultibotSessionOptions(model = "Sonnet 4.5")).first.model)
+        assertEquals("opus", MultibotOptions.carryOptionsTo("claude", MultibotSessionOptions(model = "opus"), targetModel = "Opus 4.5").first.model)
+        assertEquals("claude-sonnet-4-6", MultibotOptions.carryOptionsTo("pi", MultibotSessionOptions(), targetModel = "claude-sonnet-4-6").first.model)
+        assertEquals("sonnet", MultibotOptions.carryOptionsTo("claude", MultibotSessionOptions(), targetModel = "sonnet").first.model)
+        assertNull(MultibotOptions.wireModel("Sonnet 4.5"))
+        assertNull(MultibotOptions.wireModel("opus\t"))
+        assertEquals("claude-sonnet-4-6", MultibotOptions.wireModel("claude-sonnet-4-6"))
+        assertEquals("sonnet", MultibotOptions.wireModel("sonnet"))
+    }
+
     @Test fun switchingKeepsTheFieldsTheTargetAgentStillSupports() {
         val carried = MultibotOptions.carryOptionsTo(
             "codex",

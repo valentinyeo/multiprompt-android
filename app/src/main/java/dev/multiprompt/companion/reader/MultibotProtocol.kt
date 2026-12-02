@@ -198,6 +198,7 @@ object MultibotProtocol {
         lastTurnOrigin = j.string("last_turn_origin") ?: "human",
         waitingForPermission = j.optBoolean("waiting_for_permission"),
         escalation = j.string("escalation"), blockedReason = j.string("blocked_reason"),
+        effectivePermission = j.string("effective_permission"), fullAccessDisabled = j.optBoolean("full_access_disabled"),
     )
 
     private fun message(j: JSONObject): MultibotMessage {
@@ -232,6 +233,7 @@ object MultibotProtocol {
         .putOpt("last_assistant_ms", lastAssistantMs).putOpt("model", model).putOpt("effort", effort)
         .putOpt("context_tokens", contextTokens).putOpt("context_limit", contextLimit).putOpt("workspace", workspace)
         .putOpt("repo_favicon_hash", repoFaviconHash)
+        .putOpt("effective_permission", effectivePermission).putOpt("full_access_disabled", fullAccessDisabled.takeIf { it })
         .put("subworkers", JSONArray().apply { subworkers.forEach { put(it.wire()) } })
 
     private fun MultibotSubworker.wire(): JSONObject = JSONObject()
@@ -271,6 +273,7 @@ data class MultibotSessionSummary(
     val repoFaviconHash: String? = null,
     val lastTurnOrigin: String = "human", val waitingForPermission: Boolean = false,
     val escalation: String? = null, val blockedReason: String? = null,
+    val effectivePermission: String? = null, val fullAccessDisabled: Boolean = false,
 ) {
     fun toTmuxSession(hostId: String): TmuxSession = TmuxSession(
         hostId = hostId, name = id, windows = 1, attachedClients = if (shellAttached == true) 1 else 0,
@@ -287,6 +290,7 @@ data class MultibotSessionSummary(
         multibotLastTurnOrigin = lastTurnOrigin, multibotWaitingForPermission = waitingForPermission,
         multibotEscalation = escalation, multibotBlockedReason = blockedReason,
         multibotLastAssistantId = lastAssistantId, multibotLastAssistantMs = lastAssistantMs,
+        multibotEffectivePermission = effectivePermission, multibotFullAccessDisabled = fullAccessDisabled,
     )
 }
 
@@ -378,6 +382,8 @@ fun TmuxSession.toMultibotSummary(): MultibotSessionSummary = MultibotSessionSum
     model = multibotModel,
     effort = multibotEffort,
     repoFaviconHash = multibotRepoFaviconHash,
+    effectivePermission = multibotEffectivePermission,
+    fullAccessDisabled = multibotFullAccessDisabled,
 )
 
 class LineAccumulator(private val maxLineBytes: Int = 8 * 1024 * 1024) {

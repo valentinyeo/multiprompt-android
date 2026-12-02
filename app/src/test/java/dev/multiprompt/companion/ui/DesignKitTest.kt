@@ -39,6 +39,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.performClick
@@ -203,6 +205,21 @@ class DesignKitTest {
         compose.onNodeWithText("Low").assertIsNotSelected()
         compose.onNodeWithText("High").performClick().assertIsNotSelected()
         compose.onNodeWithText("Low").performClick().assertIsSelected()
+    }
+
+    @Test
+    fun disabledOptionPillIgnoresClicksAndStaysUnselected() {
+        var clicks = 0
+        compose.setContent {
+            Page {
+                KitOptionPill(text = "Full access", selected = false, onClick = { clicks++ }, enabled = false)
+                KitOptionPill(text = "Auto", selected = true, onClick = { clicks++ })
+            }
+        }
+        compose.onNodeWithText("Full access").assertIsNotEnabled().assertIsNotSelected()
+        compose.onNodeWithText("Full access").performClick()
+        compose.onNodeWithText("Auto").assertIsEnabled().assertIsSelected()
+        compose.runOnIdle { assertEquals(0, clicks) }
     }
 
     @Test
