@@ -124,7 +124,8 @@ class InboxSearchKeyboardTest {
             assertTrue("Fixture must deliver a real nonzero Compose IME inset", imeBottom > 0)
             assertEquals(keyboardHeight, imeBottom)
         }
-        compose.onNodeWithText("2 results across all splits").assertIsDisplayed()
+        compose.onNodeWithText(newest).assertIsDisplayed()
+        compose.onNodeWithText("across all splits", substring = true).assertDoesNotExist()
     }
 
     private fun list() = compose.onNode(hasScrollAction() and hasAnyDescendant(hasText(newest)))
@@ -132,9 +133,9 @@ class InboxSearchKeyboardTest {
     @Test
     fun searchResultsStartDirectlyBelowSearchBoxWithKeyboard() {
         openSearchWithKeyboard()
-        val summary = compose.onNodeWithText("2 results across all splits").getUnclippedBoundsInRoot()
+        val field = compose.onNode(hasSetTextAction()).getUnclippedBoundsInRoot()
         val first = compose.onNodeWithText(newest).getUnclippedBoundsInRoot()
-        assertEquals("Search results must not be bottom anchored", summary.bottom.value + 4f, first.top.value, 1f)
+        assertEquals("Search results must not be bottom anchored", field.bottom.value + 4f, first.top.value, 1f)
         val older = compose.onNodeWithText("match older").getUnclippedBoundsInRoot()
         assertTrue("Newest result must be first", first.bottom <= older.top)
     }

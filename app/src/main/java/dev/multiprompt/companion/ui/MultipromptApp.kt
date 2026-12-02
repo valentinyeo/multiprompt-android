@@ -284,7 +284,6 @@ import dev.multiprompt.companion.data.SessionReadStore
 import dev.multiprompt.companion.data.SessionSearch
 import dev.multiprompt.companion.data.SnippetStore
 import dev.multiprompt.companion.data.Snippets
-import dev.multiprompt.companion.data.SessionHistorySearch
 import dev.multiprompt.companion.ssh.HostKeyWarning
 import dev.multiprompt.companion.ssh.SshProblem
 import dev.multiprompt.companion.ssh.TmuxText
@@ -658,8 +657,6 @@ private fun AppScreens(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
                     onRenameSession = viewModel::renameSession,
                     onSetFavorite = { tab, value -> viewModel.editAccountLayout { it.setFavorite(tab.identity, value) } },
                     onSetPinned = viewModel::setSessionPinned,
-                    onSearchHistory = viewModel::searchDaemonHistory,
-                    onClearHistory = viewModel::clearDaemonHistory,
                     onSetMuted = { tab, value -> viewModel.editAccountLayout { it.setMuted(tab.identity, value) } },
                     onRefresh = viewModel::refresh,
                     onRefreshRooms = { viewModel.refreshRooms() },
@@ -1436,8 +1433,6 @@ internal fun SessionsScreen(
     onDismissAiUsage: () -> Unit = {},
     onRestartIdleChats: () -> Unit = {},
     onSetPinned: (TmuxSession, Boolean) -> Unit = { _, _ -> },
-    onSearchHistory: (String) -> Unit = {},
-    onClearHistory: () -> Unit = {},
     sessionListState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
     onArchiveMultibot: (TmuxSession) -> Unit = {},
     onToggleSection: (String) -> Unit = {},
@@ -1457,11 +1452,11 @@ internal fun SessionsScreen(
     var splitOrderDialogVisible by remember { mutableStateOf(false) }
     var reminderPromptSession by remember { mutableStateOf<TmuxSession?>(null) }
     var movedToDone by remember { mutableStateOf<TmuxSession?>(null) }
-    var doneBannerBounds by remember { mutableStateOf(Rect.Zero) }
+    var doneTabBounds by remember { mutableStateOf(Rect.Zero) }
     var scaffoldOrigin by remember { mutableStateOf(Offset.Zero) }
     LaunchedEffect(movedToDone) {
         if (movedToDone != null) {
-            delay(5_000)
+            delay(DONE_UNDO_TAB_MS)
             movedToDone = null
         }
     }
@@ -1518,17 +1513,7 @@ internal fun SessionsScreen(
     }
     val arrangedWorkspaceSplitIds = displayedWorkspaceSplitIds.filterNot { it == FAVORITES_SPLIT_ID || it == FREQUENT_SPLIT_ID }
     LaunchedEffect(searchVisible) {
-        if (!searchVisible) onClearHistory()
         if (searchVisible) searchFocusRequester.requestFocus()
-    }
-    val historyQuery = searchQuery.trim()
-    LaunchedEffect(searchVisible, historyQuery) {
-        if (!searchVisible || historyQuery.length < SessionHistorySearch.MIN_QUERY_CHARS) {
-            onClearHistory()
-            return@LaunchedEffect
-        }
-        delay(SESSION_HISTORY_QUERY_DEBOUNCE_MS)
-        onSearchHistory(historyQuery)
     }
     LaunchedEffect(signedIn) { onRefreshRooms() }
     renamePromptSession?.let { session ->
@@ -2051,35 +2036,36 @@ internal fun SessionsScreen(
         }
     }
     val normalizedQuery = searchQuery.trim()
-    val workspaceNames = state.workspaces.associate { it.id to it.name }
-    val matchingSessions = SessionBucketFilter.visible(
+    val searching = normalizedQuery.isNotBlank()
+    val matchingSessions = if (searching) emptyList() else SessionBucketFilter.visible(
         sessions = state.inboxSessions,
         bucket = state.sessionBucket,
         archivedKeys = state.archivedSessionKeys,
         unreadKeys = state.unreadSessionKeys,
         unreadOnly = state.unreadOnly,
-        searching = normalizedQuery.isNotBlank(),
     )
-        .filterNot { isHiddenAsMuted(it, state.accountLayout, state.accountHosts, state.selectedWorkspaceId, normalizedQuery.isNotBlank()) }
+        .filterNot { isHiddenAsMuted(it, state.accountLayout, state.accountHosts, state.selectedWorkspaceId) }
         .filter { session ->
-            val key = SessionReadStore.key(session.hostId, session.name)
             InboxSplitFilter.accepts(
                 selectedWorkspaceId = state.selectedWorkspaceId,
-                workspaceId = state.sessionWorkspaceIds[key],
-                searching = normalizedQuery.isNotBlank(),
+                workspaceId = state.sessionWorkspaceIds[SessionReadStore.key(session.hostId, session.name)],
+                searching = false,
                 favorite = isFavoriteSession(session, state.accountLayout, state.accountHosts),
-            ) &&
-                SessionSearch.matches(
-                    session = session,
-                    query = normalizedQuery,
-                    hostLabel = hostLabels[session.hostId].orEmpty(),
-                    workspaceName = workspaceNames[state.sessionWorkspaceIds[key]].orEmpty(),
-                )
+            )
         }
-    val reversedSessions = normalizedQuery.isBlank() && state.newestSessionsAtBottom
-    val sortedSessions = (if (state.selectedWorkspaceId == FREQUENT_SPLIT_ID && normalizedQuery.isBlank()) {
-        frequentSessions(matchingSessions, state.accountLayout, state.accountHosts, etaNowMillis)
-    } else SessionSearch.newestFirst(matchingSessions, state.sessionInteractionEpochSeconds, state.accountLayout, state.accountHosts))
+    val reversedSessions = !searching && state.newestSessionsAtBottom
+    val sortedSessions = when {
+        searching -> SessionSearch.rankPalette(
+            state.inboxSessions, normalizedQuery, state.sessionInteractionEpochSeconds, state.accountLayout, state.accountHosts,
+        )
+        state.selectedWorkspaceId == FREQUENT_SPLIT_ID -> frequentSessions(matchingSessions, state.accountLayout, state.accountHosts, etaNowMillis)
+        else -> SessionSearch.newestFirst(matchingSessions, state.sessionInteractionEpochSeconds, state.accountLayout, state.accountHosts)
+    }
+    val matchingWorkspaces = if (searching) {
+        SessionSearch.rankWorkspaces(state.workspaces, state.archivedWorkspaceIds, normalizedQuery)
+    } else {
+        emptyList()
+    }
     var frozenOrder by remember(
         state.sessionBucket, state.selectedWorkspaceId, normalizedQuery, state.unreadOnly,
         state.newestSessionsAtBottom, state.readerSession != null, state.terminalSession != null,
@@ -2097,7 +2083,7 @@ internal fun SessionsScreen(
     SideEffect {
         if (freezeInbox) frozenOrder = frozenOrder.includeNew(sortedSessions)
     }
-    val visibleSessions = InboxOrder.display(
+    val visibleSessions = if (searching) sortedSessions else InboxOrder.display(
         if (freezeInbox) frozenDisplay.sessions else sortedSessions, state.pinnedSessionKeys, reversedSessions,
     )
     val reorderInbox by rememberUpdatedState<() -> Unit> {
@@ -2164,8 +2150,8 @@ internal fun SessionsScreen(
     val pinnedSessions = if (state.pinnedSessionKeys.isEmpty()) emptyList() else visibleSessions.filter {
         SessionReadStore.key(it.hostId, it.name) in state.pinnedSessionKeys
     }
-    val sessionGroups = remember(visibleSessions, state.accountLayout, state.accountHosts, state.selectedWorkspaceId, pinnedSessions, reversedSessions) {
-        SessionGroups.withPinned(
+    val sessionGroups = remember(visibleSessions, state.accountLayout, state.accountHosts, state.selectedWorkspaceId, pinnedSessions, reversedSessions, searching) {
+        if (searching) listOfNotNull(SessionGroup(null, visibleSessions).takeIf { visibleSessions.isNotEmpty() }) else SessionGroups.withPinned(
             SessionGroups.split(visibleSessions, state.accountLayout?.groupOrder?.let { if (reversedSessions) it.asReversed() else it }) { session ->
                 val tab = state.accountLayout?.let { AccountHostMap.tabFor(session, it, state.accountHosts) }
                 tab?.groupIn(state.selectedWorkspaceId == FAVORITES_SPLIT_ID)
@@ -2180,7 +2166,7 @@ internal fun SessionsScreen(
     val sessionListEntries = sessionGroups.sumOf { group ->
         (if (SessionGroups.collapsed(group, sessionGroups, collapsedKeys)) 0 else group.items.size) +
             if (SessionGroups.heading(group, sessionGroups) != null) 1 else 0
-    } + (if (rooms.isNotEmpty()) 1 else 0) +
+    } + matchingWorkspaces.size + (if (rooms.isNotEmpty()) 1 else 0) +
         state.hostErrors.count { (hostId, error) -> hostId !in state.cachedHostIds && !SshProblem.isKeyRejected(error) }
     val listEnd = remember { InboxListEnd() }
     val openSplitId = state.selectedWorkspaceId.takeIf { it == null || it in displayedWorkspaceSplitIds }
@@ -2206,14 +2192,26 @@ internal fun SessionsScreen(
     val listArchivedKeys = remember(state.archivedSessionKeys) { state.archivedSessionKeys }
     val listReminderDueKeys = remember(state.reminderDueSessionKeys) { state.reminderDueSessionKeys }
     val listPinnedKeys = remember(state.pinnedSessionKeys) { state.pinnedSessionKeys }
+    val listWorkspaceNames = remember(state.workspaces) { state.workspaces.associate { it.id to it.name } }
+    val listSessionWorkspaceIds = remember(state.sessionWorkspaceIds) { state.sessionWorkspaceIds }
+    val listSearching = searching
+    val listWorkspaceMatches = remember(matchingWorkspaces) { matchingWorkspaces }
+    val listArchivedWorkspaceIds = remember(state.archivedWorkspaceIds) { state.archivedWorkspaceIds }
+    val openWorkspaceMatch = { workspace: Workspace ->
+        if (workspace.id in listArchivedWorkspaceIds) onRestoreWorkspace(workspace.id)
+        onSelectWorkspace(workspace.id)
+        searchQuery = ""
+        searchVisible = false
+        focusManager.clearFocus()
+    }
     val listOpenSession = state.readerSession?.let { SessionReadStore.key(it.hostId, it.name) }
     val listSignedIn = state.signedIn
     val listBucket = state.sessionBucket
     val listFavorites = state.selectedWorkspaceId == FAVORITES_SPLIT_ID
     val listDissolved = remember(visibleDissolvedSessions) { visibleDissolvedSessions }
-    val listEmpty = visibleSessions.isEmpty() && listDissolved.isEmpty() && !state.refreshing
+    val listEmpty = visibleSessions.isEmpty() && listWorkspaceMatches.isEmpty() && listDissolved.isEmpty() && !state.refreshing
     val listEmptyLabel = when {
-        normalizedQuery.isNotBlank() -> "No sessions match “$normalizedQuery”"
+        searching -> "No sessions match “$normalizedQuery”"
         listFavorites -> "No starred sessions"
         state.selectedWorkspaceId == FREQUENT_SPLIT_ID -> "No frequent sessions"
         listBucket == SessionBucket.ARCHIVE -> "Nothing hibernated yet"
@@ -2237,7 +2235,7 @@ internal fun SessionsScreen(
                 if (movedToDone != null) awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
-                        if (event.changes.any { it.pressed && !it.previousPressed && !doneBannerBounds.contains(it.position + scaffoldOrigin) }) {
+                        if (event.changes.any { it.pressed && !it.previousPressed && !doneTabBounds.contains(it.position + scaffoldOrigin) }) {
                             movedToDone = null
                             break
                         }
@@ -2245,23 +2243,6 @@ internal fun SessionsScreen(
                 }
             },
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = {
-            movedToDone?.let { session ->
-                Row(
-                    Modifier.padding(Kit.ScreenEdge).fillMaxWidth().kitSurface()
-                        .onGloballyPositioned { doneBannerBounds = it.boundsInRoot() }
-                        .padding(horizontal = Kit.SideChange, vertical = Kit.ControlGap),
-                    horizontalArrangement = Arrangement.spacedBy(Kit.ControlGap),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Moved to Done · returns on reply or approval", Modifier.weight(1f), style = Kit.Hint, color = Kit.TextSecondary)
-                    KitSecondaryButton("Undo", onClick = {
-                        movedToDone = null
-                        onRestore(session)
-                    })
-                }
-            }
-        },
         topBar = {
             Box(Modifier.fillMaxWidth()) {
             TopFade {
@@ -2363,30 +2344,6 @@ internal fun SessionsScreen(
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                         )
-                        if (normalizedQuery.isNotBlank()) {
-                            Text(
-                                "${visibleSessions.size} ${if (visibleSessions.size == 1) "result" else "results"} across all splits",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-                if (normalizedQuery.length >= SessionHistorySearch.MIN_QUERY_CHARS && state.daemonHistory.isNotEmpty()) {
-                    val earlierChats = SessionHistorySearch.matchedKeys(state.daemonHistory).size
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            "${SessionHistorySearch.describe(state.daemonHistory.size)} in $earlierChats earlier ${if (earlierChats == 1) "chat" else "chats"}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        state.daemonHistory.take(3).forEach { earlier ->
-                            KitListRow(
-                                label = earlier.label,
-                                trailing = { Text(earlier.session.displayName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                                onClick = { onOpen(earlier.session) },
-                            )
-                        }
                     }
                 }
                 if (LocalMaterial3.current) {
@@ -2522,6 +2479,7 @@ internal fun SessionsScreen(
             }
         },
     ) { padding ->
+        Box(Modifier.fillMaxSize()) {
         if (state.hosts.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(padding)) {
                 EmptyState("No sessions yet", "Configure servers through the CLI, then check Host mapping in Settings.") { settingsPage = SettingsPage.MAPPING }
@@ -2581,6 +2539,13 @@ internal fun SessionsScreen(
                         val starred = tab?.favorite == true
                         val pinned = key in listPinnedKeys
                         val archived = key in listArchivedKeys
+                        val searchCue = if (listSearching) {
+                            when (val bucket = SessionBucketFilter.bucketOf(session, listArchivedKeys)) {
+                                SessionBucket.OPEN, SessionBucket.DISSOLVED -> null
+                                else -> listWorkspaceNames[listSessionWorkspaceIds[key]]
+                                    ?.let { "$it · ${bucketTitle(bucket)}" } ?: bucketTitle(bucket)
+                            }
+                        } else null
                         CompositionLocalProvider(
                             LocalOpenSession provides listOpenSession,
                             LocalBotSelection provides if (selectingBots) BotSelection(chosenBots.toSet()) { session ->
@@ -2636,10 +2601,25 @@ internal fun SessionsScreen(
                                 onForget = { onForgetSession(session) },
                                 onMoveToGroup = if (tab != null && listSignedIn) ({ groupMoveTarget = tab }) else null,
                                 inFavoritesView = listFavorites,
+                                searchCue = searchCue,
                             )
                         }
                     }
                     if (reversedSessions) heading()
+                }
+                items(listWorkspaceMatches, key = { "workspace:${it.id}" }) { workspace ->
+                    KitListRow(
+                        label = workspace.name,
+                        modifier = Modifier.semantics { contentDescription = "Workspace result ${workspace.name}" },
+                        trailing = {
+                            Text(
+                                if (workspace.id in listArchivedWorkspaceIds) "Archived workspace" else "Workspace",
+                                style = Kit.Hint,
+                                color = Kit.TextMuted,
+                            )
+                        },
+                        onClick = { openWorkspaceMatch(workspace) },
+                    )
                 }
                 items(listDissolved, key = { "dissolved:${it.key}" }) { session ->
                     DissolvedSessionCard(
@@ -2655,6 +2635,37 @@ internal fun SessionsScreen(
                 }
             }
         }
+        movedToDone?.let { session ->
+            DoneUndoTab(
+                onUndo = {
+                    movedToDone = null
+                    onRestore(session)
+                },
+                modifier = Modifier.align(Alignment.CenterEnd).onGloballyPositioned { doneTabBounds = it.boundsInRoot() },
+            )
+        }
+        }
+    }
+}
+
+@Composable
+private fun DoneUndoTab(onUndo: () -> Unit, modifier: Modifier = Modifier) {
+    val day = LocalSunlight.current
+    val dark = kitPalette(sunlight = false)
+    val shape = RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp, topEnd = 0.dp, bottomEnd = 0.dp)
+    Row(
+        modifier
+            .widthIn(min = 88.dp)
+            .clip(shape)
+            .background(if (day) Kit.Text else Kit.SurfaceRaised, shape)
+            .then(if (day) Modifier else Modifier.border(Kit.OutlineWidth, Kit.Outline, shape))
+            .clickable(onClickLabel = "Undo", role = Role.Button, onClick = onUndo)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Marked\ndone", color = dark.text, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
+        Text("UNDO", color = dark.accentUnread, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -2882,6 +2893,7 @@ private fun SessionCard(
     pinned: Boolean = false,
     pinEnabled: Boolean = false,
     onTogglePin: (() -> Unit)? = null,
+    searchCue: String? = null,
 ) {
     var menuExpanded by remember(session.hostId, session.name) { mutableStateOf(false) }
     val dismissState = rememberSwipeToDismissBoxState(
@@ -3009,6 +3021,17 @@ private fun SessionCard(
                                     .background(Kit.AccentUnread, CircleShape)
                                     .semantics { contentDescription = "${unreadCount.coerceAtLeast(1)} unread messages" }
                                     .testTag("Session unread badge"),
+                            )
+                        }
+                        if (searchCue != null) {
+                            Text(
+                                searchCue,
+                                modifier = Modifier.widthIn(max = 160.dp).testTag("Session search cue"),
+                                color = Kit.TextMuted,
+                                fontSize = 13.sp,
+                                lineHeight = 16.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         val activityLabel = sessionActivityLabel(session.lastActivityEpochSeconds, System.currentTimeMillis() / 1000)
@@ -6506,7 +6529,7 @@ private const val DOUBLE_TAP_TIMEOUT_MS = 320L
 private const val UPDATE_POLL_INTERVAL_MS = 5 * 60 * 1000L
 private const val INBOX_REORDER_INTERVAL_MS = 30_000L
 private const val DRAFT_SAVE_DEBOUNCE_MS = 600L
-private const val SESSION_HISTORY_QUERY_DEBOUNCE_MS = 400L
+private const val DONE_UNDO_TAB_MS = 3_500L
 
 private fun statusLabel(status: TerminalStatus): String = when (status) {
     TerminalStatus.Connecting -> "Connecting…"

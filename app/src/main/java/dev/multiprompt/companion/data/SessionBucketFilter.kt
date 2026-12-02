@@ -14,6 +14,12 @@ object SessionBucketFilter {
         }
     }
 
+    fun bucketOf(session: TmuxSession, archivedKeys: Set<String>): SessionBucket = when {
+        session.multibotArchived -> SessionBucket.ARCHIVE
+        SessionReadStore.key(session.hostId, session.name) in archivedKeys -> SessionBucket.WAITING
+        else -> SessionBucket.OPEN
+    }
+
     fun visible(
         sessions: List<TmuxSession>,
         bucket: SessionBucket,

@@ -154,7 +154,6 @@ find_inbox_session() {
         dump_ui
         python3 "$scripts/ui.py" "$EVIDENCE/current.xml" field-value '' verify-session
     fi
-    wait_for_text '1 result across all splits'
     tap_node desc 'Session row verify-session' reveal
 }
 open_inbox_reminder() {

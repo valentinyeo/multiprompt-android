@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -74,14 +75,21 @@ class DeepWorkInboxTest {
     private fun top(name: String) = compose.onNodeWithText(name).fetchSemanticsNode().boundsInRoot.top
 
     @Test
-    fun swipeDoneIsLocalAndUndoRestoresTheSession() {
+    fun swipeDoneShowsACompactRightEdgeUndoTabThatRestoresTheSession() {
         render()
         compose.onNodeWithContentDescription("Session row Alpha").performTouchInput { swipeLeft() }
-        compose.onNodeWithText("Moved to Done · returns on reply or approval").assertIsDisplayed()
+        compose.onNodeWithText(OLD_BANNER).assertDoesNotExist()
+        val tab = compose.onNodeWithText("Marked\ndone").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val splits = compose.onNodeWithText("All").fetchSemanticsNode().boundsInRoot
+        assertEquals("Undo tab sits flush on the right edge", root.right, tab.right, 1f)
+        assertTrue("Undo tab is compact, not a full-width bar", tab.width < root.width / 2)
+        assertTrue("Undo tab never covers the split pills", tab.bottom <= splits.top)
         compose.onNodeWithText("Alpha").assertDoesNotExist()
-        compose.onNodeWithText("Undo").performClick()
+        compose.onNodeWithText("UNDO").performClick()
         compose.onNodeWithText("Alpha").assertIsDisplayed()
-        compose.onNodeWithText("Moved to Done · returns on reply or approval").assertDoesNotExist()
+        compose.onNodeWithText("Marked\ndone").assertDoesNotExist()
+        compose.onNodeWithText("UNDO").assertDoesNotExist()
         compose.runOnIdle {
             assertEquals(1, doneCalls)
             assertEquals(1, restoreCalls)
@@ -90,17 +98,21 @@ class DeepWorkInboxTest {
     }
 
     @Test
-    fun doneBannerClearsOnNextActionAndExpires() {
+    fun undoTabClearsOnSearchAndExpiresAfterItsTimer() {
         render()
         compose.onNodeWithContentDescription("Session row Alpha").performTouchInput { swipeLeft() }
-        compose.onNodeWithText("Moved to Done · returns on reply or approval").assertIsDisplayed()
+        compose.onNodeWithText("UNDO").assertIsDisplayed()
         compose.onNodeWithContentDescription("Search sessions").performClick()
-        compose.onNodeWithText("Moved to Done · returns on reply or approval").assertDoesNotExist()
+        compose.onNodeWithText("UNDO").assertDoesNotExist()
         compose.onNodeWithContentDescription("Close session search").performClick()
         compose.onNodeWithContentDescription("Session row Beta").performTouchInput { swipeLeft() }
-        compose.onNodeWithText("Undo").assertIsDisplayed()
-        compose.mainClock.advanceTimeBy(5_100)
-        compose.onNodeWithText("Undo").assertDoesNotExist()
+        compose.onNodeWithText("UNDO").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.onNodeWithText("UNDO").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(1_600)
+        compose.onNodeWithText("UNDO").assertDoesNotExist()
+        compose.onNodeWithText(OLD_BANNER).assertDoesNotExist()
+        compose.runOnIdle { assertEquals(0, restoreCalls) }
     }
 
     @Test
@@ -138,5 +150,9 @@ class DeepWorkInboxTest {
         compose.onNodeWithText("Done · 1 working").assertIsDisplayed()
         compose.onNodeWithText("Alpha").assertIsDisplayed()
         compose.onNodeWithText("Beta").assertDoesNotExist()
+    }
+
+    private companion object {
+        const val OLD_BANNER = "Moved to Done · returns on reply or approval"
     }
 }
