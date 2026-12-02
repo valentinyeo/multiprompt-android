@@ -2,9 +2,11 @@ package dev.multiprompt.companion.account
 
 import dev.multiprompt.companion.AppUiState
 import dev.multiprompt.companion.data.SessionReadStore
+import dev.multiprompt.companion.model.HostBackend
 import dev.multiprompt.companion.model.HostProfile
 import dev.multiprompt.companion.model.TmuxSession
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -71,5 +73,45 @@ class AccountSplitParityTest {
     @Test fun withoutAnAccountLayoutTheInventoryIsUnchanged() {
         assertEquals(listOf(live), AccountHostMap.withAccountSessions(listOf(live), null, mapping))
         assertTrue(AccountHostMap.workspaceAssignments(listOf(live), null, mapping).isEmpty())
+    }
+
+    @Test fun multibotHostListsOnlyItsLiveInventory() {
+        val multibot = host.copy(backend = HostBackend.MULTIBOT)
+        val multibotMapping = mapOf(0 to multibot)
+        val liveSession = live.copy(hostId = multibot.id)
+        val listed = AccountHostMap.withAccountSessions(listOf(liveSession), layout, multibotMapping)
+        assertEquals(listOf("live-one"), listed.map { it.name })
+        assertEquals(listOf("live-one"), listed.filter { isFavoriteSession(it, layout, multibotMapping) }.map { it.name })
+        val assignments = AccountHostMap.workspaceAssignments(listOf(liveSession), layout, multibotMapping)
+        assertEquals(mapOf(SessionReadStore.key(multibot.id, "live-one") to "Work"), assignments)
+        assertNull(AccountHostMap.sessionFor(goneTab, listOf(liveSession), multibotMapping, layout))
+    }
+
+    @Test fun multibotTabsKeepTheirLookKeyBeforeTheInventoryLoads() {
+        val multibot = host.copy(backend = HostBackend.MULTIBOT)
+        val multibotMapping = mapOf(0 to multibot)
+        assertEquals(SessionReadStore.key(multibot.id, "gone-one"), AccountHostMap.sessionKey(goneTab, emptyList(), multibotMapping))
+        assertEquals(SessionReadStore.key(multibot.id, "LIVE-ONE"), AccountHostMap.sessionKey(liveTab, listOf(live.copy(name = "LIVE-ONE")), multibotMapping))
+        assertNull(AccountHostMap.sessionKey(unmappedTab, emptyList(), multibotMapping))
+    }
+
+    @Test fun multibotLiveSessionsKeepTheirSyncedAccountNameAndWorkspace() {
+        val multibot = host.copy(backend = HostBackend.MULTIBOT)
+        val multibotMapping = mapOf(0 to multibot)
+        val colored = layout.copy(workspaceColors = mapOf("Work" to 3))
+        val liveSession = live.copy(hostId = multibot.id)
+        val listed = AccountHostMap.withAccountSessions(listOf(liveSession), colored, multibotMapping)
+        assertEquals(listOf(liveSession.copy(accountName = "Live one", workspaceName = "Work", workspaceColor = 3)), listed)
+        val reader = AccountHostMap.sessionFor(liveTab, listOf(liveSession), multibotMapping, colored)!!
+        assertEquals("Live one", reader.accountName)
+        assertEquals("Work", reader.workspaceName)
+        assertEquals(3, reader.workspaceColor)
+    }
+
+    @Test fun legacyHostStillListsAccountTabsWithoutALiveSession() {
+        assertEquals(HostBackend.LEGACY, host.backend)
+        val listed = AccountHostMap.withAccountSessions(listOf(live), layout, mapping)
+        assertEquals(listOf("live-one", "gone-one"), listed.map { it.name })
+        assertEquals("gone-one", AccountHostMap.sessionFor(goneTab, listOf(live), mapping, layout)?.name)
     }
 }

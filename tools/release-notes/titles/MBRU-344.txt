@@ -1,0 +1,1 @@
+Android: Hide closed ghost sessions from Multibot workspaces
