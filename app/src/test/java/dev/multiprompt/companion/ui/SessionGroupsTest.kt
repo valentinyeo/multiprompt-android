@@ -117,4 +117,18 @@ class SessionGroupsTest {
         assertEquals(groups, SessionGroups.withPinned(groups, emptyList(), atEnd = false))
         assertEquals(groups, SessionGroups.withPinned(groups, emptyList(), atEnd = true))
     }
+
+    @Test fun aSectionCollapsesOnlyWhileItsHeadingIsShown() {
+        val withGroups = SessionGroups.split(listOf("r1", "lead", "d1")) { groups[it] }
+        val keys = setOf("recents", "group:Runners")
+        assertEquals(listOf(true, true, false), withGroups.map { SessionGroups.collapsed(it, withGroups, keys) })
+        val flat = SessionGroups.split(listOf("a", "b")) { null }
+        assertEquals(listOf(false), flat.map { SessionGroups.collapsed(it, flat, keys) })
+    }
+
+    @Test fun toggleAddsThenRemovesOneSectionKey() {
+        val once = SessionGroups.toggle(setOf("recents"), SessionGroups.PINNED_KEY)
+        assertEquals(setOf("recents", SessionGroups.PINNED_KEY), once)
+        assertEquals(setOf("recents"), SessionGroups.toggle(once, SessionGroups.PINNED_KEY))
+    }
 }

@@ -104,6 +104,7 @@ import dev.multiprompt.companion.update.UpdateRelease
 import dev.multiprompt.companion.upload.ScreencastUploader
 import dev.multiprompt.companion.ui.AppTheme
 import dev.multiprompt.companion.ui.isWorking
+import dev.multiprompt.companion.ui.SessionGroups
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -116,6 +117,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collectLatest
@@ -194,6 +196,7 @@ data class AppUiState(
     val aiUsage: AiUsageState? = null,
     val newestSessionsAtBottom: Boolean = true,
     val allSplitOnRight: Boolean = true,
+    val collapsedSectionKeys: Set<String> = emptySet(),
     val readerDefaultFontScale: Float = 1f,
     val readerTechnicalMode: Boolean = false,
     val shellFontSize: Float? = null,
@@ -374,6 +377,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             newestSessionsAtBottom = sessionReads.newestSessionsAtBottom(),
             pinnedSessionKeys = pinnedChats.load(),
             allSplitOnRight = sessionReads.allSplitOnRight(),
+            collapsedSectionKeys = sessionReads.collapsedInboxSections(),
             readerDefaultFontScale = sessionReads.readerDefaultFontScale(),
             readerTechnicalMode = sessionReads.readerTechnicalMode(),
             shellFontSize = sessionReads.shellFontSize(),
@@ -749,6 +753,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAllSplitOnRight(enabled: Boolean) {
         sessionReads.setAllSplitOnRight(enabled)
         _state.update { it.copy(allSplitOnRight = enabled) }
+    }
+
+    fun toggleInboxSection(key: String) {
+        val keys = _state.updateAndGet { it.copy(collapsedSectionKeys = SessionGroups.toggle(it.collapsedSectionKeys, key)) }.collapsedSectionKeys
+        sessionReads.setCollapsedInboxSections(keys)
     }
 
     fun setSessionListSetting(key: String, enabled: Boolean) {

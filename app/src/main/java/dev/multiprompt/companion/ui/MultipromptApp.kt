@@ -675,6 +675,7 @@ private fun AppScreens(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
                     onStartNewSession = viewModel::startNewSession,
                     onSetNewestSessionsAtBottom = viewModel::setNewestSessionsAtBottom,
                     onSetAllSplitOnRight = viewModel::setAllSplitOnRight,
+                    onToggleSection = viewModel::toggleInboxSection,
                     onSetSessionListSetting = viewModel::setSessionListSetting,
                     onSetWorkspaceColor = viewModel::setAccountWorkspaceColor,
                     onRenameGroup = viewModel::renameAccountGroup,
@@ -1439,6 +1440,7 @@ internal fun SessionsScreen(
     onClearHistory: () -> Unit = {},
     sessionListState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
     onArchiveMultibot: (TmuxSession) -> Unit = {},
+    onToggleSection: (String) -> Unit = {},
 ) = MultipromptTheme(
     sunlight = when (appTheme) {
         AppTheme.SYSTEM -> !isSystemInDarkTheme()
@@ -2172,8 +2174,12 @@ internal fun SessionsScreen(
             reversedSessions,
         )
     }
+    val collapsedKeys = remember(state.collapsedSectionKeys, normalizedQuery) {
+        if (normalizedQuery.isNotBlank()) emptySet() else state.collapsedSectionKeys
+    }
     val sessionListEntries = sessionGroups.sumOf { group ->
-        group.items.size + if (SessionGroups.heading(group, sessionGroups) != null) 1 else 0
+        (if (SessionGroups.collapsed(group, sessionGroups, collapsedKeys)) 0 else group.items.size) +
+            if (SessionGroups.heading(group, sessionGroups) != null) 1 else 0
     } + (if (rooms.isNotEmpty()) 1 else 0) +
         state.hostErrors.count { (hostId, error) -> hostId !in state.cachedHostIds && !SshProblem.isKeyRejected(error) }
     val listEnd = remember { InboxListEnd() }
@@ -2183,7 +2189,9 @@ internal fun SessionsScreen(
             sessionListState.scrollToItem(0)
         }
     }
-    val newestRowKey = sessionGroups.firstNotNullOfOrNull { it.items.firstOrNull() }?.let { "${it.hostId}:${it.name}" }
+    val newestRowKey = sessionGroups.firstNotNullOfOrNull { group ->
+        group.items.firstOrNull()?.takeUnless { SessionGroups.collapsed(group, sessionGroups, collapsedKeys) }
+    }?.let { "${it.hostId}:${it.name}" }
     SideEffect {
         val atNewest = sessionListState.firstVisibleItemIndex == 0 && sessionListState.firstVisibleItemScrollOffset == 0
         if (listEnd.keepsNewestAtEnd(newestRowKey, atNewest)) sessionListState.requestScrollToItem(0)
@@ -2540,15 +2548,21 @@ internal fun SessionsScreen(
                     }
                 }
                 sessionGroups.forEach { group ->
+                    val collapsed = SessionGroups.collapsed(group, sessionGroups, collapsedKeys)
                     val heading: () -> Unit = {
                         val title = SessionGroups.heading(group, sessionGroups)
                         if (title != null) {
                             item(key = SessionGroups.key(group)) {
                                 val name = SessionGroups.renameTarget(group)
+                                val sectionKey = SessionGroups.key(group)
+                                val toggleLabel = if (collapsed) "Expand section" else "Collapse section"
                                 KitSectionLabel(
-                                    title,
-                                    if (name == null) Modifier else Modifier.combinedClickable(
-                                        onClick = {},
+                                    if (collapsed) "$title · ${group.items.size}" else title,
+                                    if (name == null) Modifier.clickable(onClickLabel = toggleLabel, role = Role.Button) { onToggleSection(sectionKey) }
+                                    else Modifier.combinedClickable(
+                                        onClickLabel = toggleLabel,
+                                        role = Role.Button,
+                                        onClick = { onToggleSection(sectionKey) },
                                         onLongClickLabel = "Rename group",
                                         onLongClick = {
                                             groupDraft = name
@@ -2561,7 +2575,7 @@ internal fun SessionsScreen(
                         }
                     }
                     if (!reversedSessions) heading()
-                    items(group.items, key = { "${it.hostId}:${it.name}" }) { session ->
+                    if (!collapsed) items(group.items, key = { "${it.hostId}:${it.name}" }) { session ->
                         val key = SessionReadStore.key(session.hostId, session.name)
                         val tab = listAccountLayout?.let { AccountHostMap.tabFor(session, it, listAccountHosts) }
                         val starred = tab?.favorite == true
