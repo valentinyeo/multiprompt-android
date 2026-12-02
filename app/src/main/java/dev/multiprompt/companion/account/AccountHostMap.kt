@@ -1,6 +1,7 @@
 package dev.multiprompt.companion.account
 
 import dev.multiprompt.companion.data.SessionReadStore
+import dev.multiprompt.companion.model.HostBackend
 import dev.multiprompt.companion.model.HostProfile
 import dev.multiprompt.companion.model.TmuxSession
 
@@ -33,7 +34,14 @@ object AccountHostMap {
     fun sessionFor(tab: AccountTab, inventory: List<TmuxSession>, mapping: Map<Int, HostProfile>, layout: AccountLayout? = null): TmuxSession? {
         val host = mapping[tab.host] ?: return null
         val live = inventory.firstOrNull { it.hostId == host.id && it.name.equals(tab.session, ignoreCase = true) }
+        if (live == null && host.backend == HostBackend.MULTIBOT) return null
         return (live ?: TmuxSession(host.id, tab.session, 1, 0, 0)).copy(title = tab.name, windowName = tab.name, accountName = tab.name, workspaceName = tab.workspace, workspaceColor = layout?.workspaceColor(tab.workspace) ?: 0)
+    }
+
+    fun sessionKey(tab: AccountTab, inventory: List<TmuxSession>, mapping: Map<Int, HostProfile>): String? {
+        val host = mapping[tab.host] ?: return null
+        val name = inventory.firstOrNull { it.hostId == host.id && it.name.equals(tab.session, ignoreCase = true) }?.name ?: tab.session
+        return SessionReadStore.key(host.id, name)
     }
 
     fun withAccountSessions(inventory: List<TmuxSession>, layout: AccountLayout?, mapping: Map<Int, HostProfile>): List<TmuxSession> {

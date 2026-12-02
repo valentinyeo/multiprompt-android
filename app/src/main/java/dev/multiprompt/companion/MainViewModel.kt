@@ -1552,6 +1552,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 readerUnreadMessageKey = unreadMessageKey,
                 readerUnreadSince = unreadSince,
                 readerNotice = null,
+                sessionActionError = null,
                 userSelectedSessionKey = key.takeIf { userInitiated },
                 readerSwipeOrder = swipeOrder,
                 unreadSessionKeys = it.unreadSessionKeys - key,
@@ -2650,6 +2651,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 terminal = terminal,
                 terminalSession = session,
+                sessionActionError = null,
                 userSelectedSessionKey = SessionReadStore.key(session.hostId, session.name).takeIf { userInitiated },
                 terminalFromReader = fromReader,
                 reader = null,
@@ -2736,14 +2738,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val assignments = AccountHostMap.workspaceAssignments(current.sessions, layout, mapping)
             if (layout != null) {
                 sessionReads.applySharedBotLooks(layout.tabs.mapNotNull { tab ->
-                    AccountHostMap.sessionFor(tab, current.sessions, mapping, layout)?.let {
-                        SessionReadStore.key(it.hostId, it.name) to (tab.face to tab.color)
-                    }
+                    AccountHostMap.sessionKey(tab, current.sessions, mapping)?.let { it to (tab.face to tab.color) }
                 }.toMap())
                 sessionReads.applySyncedBotPhotos(layout.tabs.mapNotNull { tab ->
-                    AccountHostMap.sessionFor(tab, current.sessions, mapping, layout)?.let {
-                        SessionReadStore.key(it.hostId, it.name) to botPhotos.file(tab)?.absolutePath
-                    }
+                    AccountHostMap.sessionKey(tab, current.sessions, mapping)?.let { it to botPhotos.file(tab)?.absolutePath }
                 }.toMap())
             }
             current.copy(accountLayout = layout, botPhotoRevision = current.botPhotoRevision + if (photosChanged) 1 else 0,
