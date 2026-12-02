@@ -408,6 +408,13 @@ class SessionReadStore(context: Context) {
         return { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
+    fun collapsedInboxSections(): Set<String> =
+        preferences.getStringSet(COLLAPSED_INBOX_SECTIONS, null)?.toSet().orEmpty()
+
+    fun setCollapsedInboxSections(keys: Set<String>) {
+        preferences.edit().putStringSet(COLLAPSED_INBOX_SECTIONS, keys.toSet()).apply()
+    }
+
     fun sessionBucket(): String? = preferences.getString(SESSION_BUCKET, null)
 
     fun setSessionBucket(bucket: String) {
@@ -479,6 +486,7 @@ class SessionReadStore(context: Context) {
         private const val NEWEST_SESSIONS_ORDER_SETTLED = "newest_sessions_order_settled"
         private const val ALL_SPLIT_ON_RIGHT = "all_split_on_right"
         private const val SESSION_BUCKET = "session_bucket"
+        private const val COLLAPSED_INBOX_SECTIONS = "collapsed_inbox_sections"
         private const val UNREAD_ONLY = "unread_only"
         private const val DRAFT_PREFIX = "composer_draft::"
         private const val BOT_FACE_PREFIX = "bot_face::"

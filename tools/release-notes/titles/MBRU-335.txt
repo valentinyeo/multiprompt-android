@@ -1,0 +1,1 @@
+Android: Collapse and expand Inbox sections on header tap

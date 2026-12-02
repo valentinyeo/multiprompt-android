@@ -17,6 +17,11 @@ object SessionGroups {
         else -> RECENTS_KEY
     }
 
+    fun <T> collapsed(group: SessionGroup<T>, all: List<SessionGroup<T>>, keys: Set<String>): Boolean =
+        keys.isNotEmpty() && heading(group, all) != null && key(group) in keys
+
+    fun toggle(keys: Set<String>, key: String): Set<String> = if (key in keys) keys - key else keys + key
+
     fun <T> renameTarget(group: SessionGroup<T>): String? = group.name?.takeUnless { group.pinned }
 
     fun <T> withPinned(groups: List<SessionGroup<T>>, pinned: List<T>, atEnd: Boolean): List<SessionGroup<T>> {
