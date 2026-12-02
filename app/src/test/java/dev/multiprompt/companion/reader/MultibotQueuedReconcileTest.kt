@@ -19,9 +19,63 @@ class MultibotQueuedReconcileTest {
         assertEquals("> only a quote", MessageIdentity.normalizeQueuedMatchKey("> only a quote"))
         assertEquals("hold on.", MessageIdentity.normalizeQueuedMatchKey("hold on...."))
         val long = MessageIdentity.normalizeQueuedMatchKey("é".repeat(200))
-        assertEquals(159, long.codePointCount(0, long.length))
+        assertEquals("é".repeat(200), long)
+        assertEquals(200, long.codePointCount(0, long.length))
         assertEquals("mention [Multibot cross-session depth] inline",
             MessageIdentity.normalizeQueuedMatchKey("mention [Multibot cross-session depth] inline"))
+    }
+
+    @Test fun mentionTokensAndCrossMentionNotesNormalizeAway() {
+        assertEquals("@Ontology please check, @Other: done",
+            MessageIdentity.normalizeQueuedMatchKey("@Ontology{1234-abcd} please check, @Other{X9}: done"))
+        assertEquals("@{1234} @Name{} @Name{bad_id} @Name{12",
+            MessageIdentity.normalizeQueuedMatchKey("@{1234} @Name{} @Name{bad_id} @Name{12"))
+        assertEquals("mail{1234-abcd}", MessageIdentity.normalizeQueuedMatchKey("mail{1234-abcd}"))
+        assertEquals("@Ontology review the plan", MessageIdentity.normalizeQueuedMatchKey(
+            "@Ontology{1234-abcd} review the plan\n\n(Valentin wrote this to you. It also mentions @Other; reply only to your part.)"))
+        assertEquals("keep (Valentin wrote this to you. It also mentions @Other)",
+            MessageIdentity.normalizeQueuedMatchKey("keep (Valentin wrote this to you. It also mentions @Other)"))
+    }
+
+    @Test fun promptTextMatchesDeliveredCrossSessionPreviews() {
+        val delivered = "[Message from Valentin (uuid)]: @Ontology{1234-abcd} review   the plan" +
+            "\n\n(Valentin wrote this to you. It also mentions @Other; reply only to your part.)" +
+            "\n[Multibot cross-session depth 1/4; no reply.]"
+        assertTrue(MessageIdentity.promptTextMatchesDelivered("@Ontology{1234-abcd} review the plan", delivered))
+        assertTrue(MessageIdentity.promptTextMatchesDelivered("@Ontology review the plan", delivered))
+        assertTrue(MessageIdentity.promptTextMatchesDelivered("From Valentin: @Ontology review the plan", delivered))
+        assertTrue(MessageIdentity.promptTextMatchesDelivered("  Ship it \n", "Ship it"))
+        val body = "é long body ".repeat(40)
+        val preview = preview("From AB Test Manager: $body")
+        val long = "[Message from AB Test Manager (uuid)]: $body\n[Multibot cross-session depth 1/4; no reply.]"
+        assertTrue(MessageIdentity.promptTextMatchesDelivered(preview, long))
+        assertTrue(MessageIdentity.promptTextMatchesDelivered(preview.replace("…", "..."), long))
+        assertTrue(MessageIdentity.promptTextMatchesDelivered(body, long))
+    }
+
+    @Test fun promptTextMatchesDeliveredRejectsUnrelatedMessages() {
+        assertFalse(MessageIdentity.promptTextMatchesDelivered("Run the tests", "Ship it"))
+        assertFalse(MessageIdentity.promptTextMatchesDelivered("", "Ship it"))
+        assertFalse(MessageIdentity.promptTextMatchesDelivered("…", "Ship it"))
+        assertFalse(MessageIdentity.promptTextMatchesDelivered("Ship", "Ship it"))
+        val shared = "Please review the migration plan for the billing tables and confirm each step ".repeat(3)
+        assertTrue(shared.length > 200)
+        assertFalse(MessageIdentity.promptTextMatchesDelivered(shared + "accept", shared + "reject"))
+        assertFalse(MessageIdentity.promptTextMatchesDelivered(shared + "reject", "[Message from CLI]: ${shared}accept"))
+        assertFalse(MessageIdentity.promptTextMatchesDelivered("${shared}reject…", shared + "accept"))
+        assertFalse(MessageIdentity.promptTextMatchesDelivered("@Ontology{bad_id} review", "@Ontology review"))
+        assertFalse(MessageIdentity.promptTextMatchesDelivered("@Ontology review",
+            "@Other{1234-abcd} review\n\n(Valentin wrote this to you. It also mentions @Ontology; reply only to your part.)"))
+    }
+
+    @Test fun longQueuedPromptsSharingAPrefixNeverClearEachOther() {
+        val shared = "Please review the migration plan for the billing tables and confirm each step ".repeat(3)
+        val queued = ChatHistory("s", multibotHostId = "h")
+            .queueMultibot(MultibotQueuedPrompt("q-1000-1", shared + "accept"))
+            .queueMultibot(MultibotQueuedPrompt("q-1000-2", shared + "reject"))
+        val landed = queued.applyMultibot("h", MultibotProtocol.Event.History("s",
+            listOf(MultibotMessage("m-1", "user", shared + "accept", 1005))))
+        assertEquals(listOf(MultibotQueuedPrompt("q-1000-2", shared + "reject")), landed.multibotQueued)
     }
 
     @Test fun truncatedSenderPreviewsMatchWithTimestampSafety() {
