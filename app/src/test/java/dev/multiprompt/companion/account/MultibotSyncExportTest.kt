@@ -130,7 +130,8 @@ class MultibotSyncExportTest {
         val text = snapshot.json().toString()
         listOf(
             "schema_version", "hosts", "workspaces", "groups", "session_meta",
-            "favorites", "inbox_splits", "favicon_hashes",
+            "favorites", "inbox_splits", "section_collapse", "unread_boundaries",
+            "waiting_sessions", "inbox_excluded", "favicon_hashes",
         ).forEach { field -> assertTrue("Missing $field", text.contains("\"$field\"")) }
         assertEquals(1, snapshot.json().getInt("schema_version"))
     }

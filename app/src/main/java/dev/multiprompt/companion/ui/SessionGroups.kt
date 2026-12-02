@@ -6,7 +6,7 @@ object SessionGroups {
     const val RECENTS = "Recents"
     const val PINNED = "Pinned"
     const val PINNED_KEY = "pinned-section"
-    private const val RECENTS_KEY = "recents"
+    const val RECENTS_KEY = "recents"
 
     fun <T> heading(group: SessionGroup<T>, all: List<SessionGroup<T>>): String? =
         group.name ?: RECENTS.takeIf { all.any { it.name != null } }

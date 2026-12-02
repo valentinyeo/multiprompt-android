@@ -12,6 +12,9 @@ data class SyncApplied(
     val favicons: Map<String, String> = emptyMap(),
     val faviconHashes: Map<String, String> = emptyMap(),
     val pins: Map<String, Boolean> = emptyMap(),
+    val sectionCollapse: SyncSectionCollapse? = null,
+    val unreadBoundaries: Map<String, SyncEntity> = emptyMap(),
+    val waitingSessions: Map<String, SyncEntity> = emptyMap(),
 )
 
 object MultibotSyncApply {
@@ -46,8 +49,14 @@ object MultibotSyncApply {
             favicons = favicons,
             faviconHashes = merged.faviconHashes,
             pins = pins,
+            sectionCollapse = SyncSectionCollapse.read(merged.sectionCollapse),
+            unreadBoundaries = byAndroid(merged.unreadBoundaries, androidByCanonical),
+            waitingSessions = byAndroid(merged.waitingSessions, androidByCanonical),
         )
     }
+
+    private fun byAndroid(entities: Map<String, SyncEntity>, androidByCanonical: Map<String, String>): Map<String, SyncEntity> =
+        entities.mapNotNull { (canonical, entity) -> androidByCanonical[canonical]?.let { it to entity } }.toMap()
 
     fun mergeHosts(profiles: List<HostProfile>, remote: List<SyncHostValue>): List<HostProfile> {
         if (remote.isEmpty()) return profiles

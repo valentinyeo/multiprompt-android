@@ -11,6 +11,10 @@ object MultibotSyncMerge {
         sessionMeta = mergeEntities(local.sessionMeta, remote.sessionMeta),
         favorites = mergeEntities(local.favorites, remote.favorites),
         inboxSplits = mergeEntity(local.inboxSplits, remote.inboxSplits),
+        sectionCollapse = mergeEntity(local.sectionCollapse, remote.sectionCollapse),
+        unreadBoundaries = mergeEntities(local.unreadBoundaries, remote.unreadBoundaries),
+        waitingSessions = mergeEntities(local.waitingSessions, remote.waitingSessions),
+        inboxExcluded = mergeEntities(local.inboxExcluded, remote.inboxExcluded),
         faviconHashes = mergeHashes(local.faviconHashes, remote.faviconHashes),
         extra = mergeExtras(local.extra, remote.extra),
     )

@@ -37,6 +37,7 @@ import dev.multiprompt.companion.room.RoomLoadTrigger
 import dev.multiprompt.companion.notify.ReplyNotificationPolicy
 import dev.multiprompt.companion.notify.ReplyNotifier
 import dev.multiprompt.companion.data.InboxOrder
+import dev.multiprompt.companion.data.ReadStatePlan
 import dev.multiprompt.companion.data.SessionReadStore
 import dev.multiprompt.companion.data.SessionBucketFilter
 import dev.multiprompt.companion.data.RetiredHosts
@@ -84,6 +85,7 @@ import dev.multiprompt.companion.account.MultibotLocalState
 import dev.multiprompt.companion.account.MultibotSyncApply
 import dev.multiprompt.companion.account.MultibotSyncClient
 import dev.multiprompt.companion.account.MultibotSyncEngine
+import dev.multiprompt.companion.account.MultibotSyncReads
 import dev.multiprompt.companion.account.MultibotSyncStore
 import dev.multiprompt.companion.account.MultibotSyncTokens
 import dev.multiprompt.companion.account.SyncRun
@@ -3019,6 +3021,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             mapping,
             state.sessions,
             state.pinnedSessionKeys,
+            collapsedSections = state.collapsedSectionKeys,
+            reads = state.sessions.associate { SessionReadStore.key(it.hostId, it.name) to sessionReads.storedReadState(it) },
         )
         multibotSyncRunning = true
         viewModelScope.launch {
@@ -3053,11 +3057,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (iconPaths.isNotEmpty()) sessionReads.applySyncedFavicons(iconPaths)
         val pins = if (applied.pins.isEmpty()) state.pinnedSessionKeys else pinnedChats.applySynced(applied.pins)
         if (layout != null) publishAccountLayout()
+        val collapsed = applied.sectionCollapse?.applyTo(state.collapsedSectionKeys)
+            ?.takeIf { it != state.collapsedSectionKeys }
+            ?.also(sessionReads::setCollapsedInboxSections)
+        val plans = LinkedHashMap<String, ReadStatePlan>()
+        state.sessions.forEach { session ->
+            val key = SessionReadStore.key(session.hostId, session.name)
+            if (key !in applied.unreadBoundaries && key !in applied.waitingSessions) return@forEach
+            val plan = MultibotSyncReads.plan(
+                sessionReads.storedReadState(session),
+                applied.unreadBoundaries[key],
+                applied.waitingSessions[key],
+            )
+            if (plan.empty) return@forEach
+            sessionReads.applyReadStatePlan(session, plan)
+            plans[key] = plan
+        }
+        val nowUnread = state.sessions.map { SessionReadStore.key(it.hostId, it.name) to it }
+            .filter { (key, session) -> key in plans && sessionReads.isUnread(session) }
+            .mapTo(mutableSetOf()) { it.first }
+        val archived = plans.filterValues { it.archive != null }.keys
+        val restored = plans.filterValues { it.restore }.keys
         _state.update {
             it.copy(
                 hosts = hosts.load(),
                 pinnedSessionKeys = pins,
                 sessionFavicons = it.sessionFavicons + iconPaths,
+                collapsedSectionKeys = collapsed ?: it.collapsedSectionKeys,
+                unreadSessionKeys = it.unreadSessionKeys - plans.keys + nowUnread,
+                unreadCounts = it.unreadCounts - (plans.keys - nowUnread),
+                archivedSessionKeys = it.archivedSessionKeys - restored + archived,
             )
         }
     }

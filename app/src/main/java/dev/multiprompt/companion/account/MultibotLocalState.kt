@@ -2,6 +2,7 @@ package dev.multiprompt.companion.account
 
 import dev.multiprompt.companion.data.RetiredHosts
 import dev.multiprompt.companion.data.SessionReadStore
+import dev.multiprompt.companion.data.StoredReadState
 import dev.multiprompt.companion.model.HostProfile
 import dev.multiprompt.companion.model.TmuxSession
 
@@ -13,6 +14,8 @@ object MultibotLocalState {
         mapping: Map<Int, HostProfile>,
         sessions: List<TmuxSession>,
         pinnedKeys: List<String>,
+        collapsedSections: Set<String>? = null,
+        reads: Map<String, StoredReadState> = emptyMap(),
     ): SyncLocalState {
         val androidToCanonical = MultibotSyncApply.canonicalKeys(mapping, sessions)
             .entries.associate { (canonical, android) -> android to canonical }
@@ -52,6 +55,18 @@ object MultibotLocalState {
                     frequentFirst = settings["frequent_first"] ?: true,
                 )
             },
+            sectionCollapse = collapsedSections?.let(SyncSectionCollapse::of),
+            reads = sessions.mapNotNull { session ->
+                val android = SessionReadStore.key(session.hostId, session.name)
+                val canonical = androidToCanonical[android] ?: return@mapNotNull null
+                val stored = reads[android] ?: return@mapNotNull null
+                SyncLocalRead(
+                    key = canonical,
+                    stored = stored,
+                    readAssistantId = session.multibotLastAssistantId
+                        ?.takeIf { session.replyActivityEpochSeconds <= stored.readAtSeconds },
+                )
+            }.distinctBy { it.key },
         )
     }
 

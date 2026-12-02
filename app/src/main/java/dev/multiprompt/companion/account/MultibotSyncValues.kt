@@ -1,5 +1,7 @@
 package dev.multiprompt.companion.account
 
+import dev.multiprompt.companion.data.StoredReadState
+import dev.multiprompt.companion.ui.SessionGroups
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -158,6 +160,32 @@ data class SyncInboxValue(
     }
 }
 
+data class SyncSectionCollapse(val pinned: Boolean, val recents: Boolean) {
+    fun applyTo(keys: Set<String>): Set<String> =
+        keys - setOf(SessionGroups.PINNED_KEY, SessionGroups.RECENTS_KEY) +
+            listOfNotNull(SessionGroups.PINNED_KEY.takeIf { pinned }, SessionGroups.RECENTS_KEY.takeIf { recents })
+
+    companion object {
+        const val ID = "section_collapse"
+
+        fun of(keys: Set<String>): SyncSectionCollapse =
+            SyncSectionCollapse(SessionGroups.PINNED_KEY in keys, SessionGroups.RECENTS_KEY in keys)
+
+        fun read(entity: SyncEntity?): SyncSectionCollapse? {
+            if (entity == null) return null
+            if (entity.deleted) return SyncSectionCollapse(pinned = false, recents = false)
+            val value = entity.liveObject() ?: return null
+            return SyncSectionCollapse(value.opt("pinned") == true, value.opt("recents") == true)
+        }
+    }
+}
+
+data class SyncLocalRead(
+    val key: String,
+    val stored: StoredReadState,
+    val readAssistantId: String?,
+)
+
 data class SyncLocalWorkspace(val name: String, val position: Long)
 
 data class SyncLocalGroup(val name: String, val workspaceName: String)
@@ -183,4 +211,6 @@ data class SyncLocalState(
     val unfavorited: Set<String> = emptySet(),
     val removedFavorites: Set<String> = emptySet(),
     val inbox: SyncInboxValue? = null,
+    val sectionCollapse: SyncSectionCollapse? = null,
+    val reads: List<SyncLocalRead> = emptyList(),
 )
