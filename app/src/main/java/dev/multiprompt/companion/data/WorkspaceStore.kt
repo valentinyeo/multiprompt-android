@@ -22,14 +22,23 @@ class WorkspaceStore(context: Context) {
         preferences.edit().putString(KEY_SELECTED_SPLIT, JSONArray().put(id).toString()).apply()
     }
 
-    fun archivedIds(): Set<String> = runCatching {
-        val saved = JSONArray(preferences.getString(KEY_ARCHIVED, null) ?: return emptySet())
+    fun archivedIds(): Set<String> = idSet(KEY_ARCHIVED)
+
+    private fun idSet(key: String): Set<String> = runCatching {
+        val saved = JSONArray(preferences.getString(key, null) ?: return emptySet())
         buildSet { for (index in 0 until saved.length()) add(saved.getString(index)) }
     }.getOrDefault(emptySet())
 
     fun archive(id: String): Set<String> = saveArchived(archivedIds() + id)
 
     fun restore(id: String): Set<String> = saveArchived(archivedIds() - id)
+
+    fun syncHidden(hidden: Set<String>): Set<String> {
+        val current = archivedIds()
+        val next = current - (idSet(KEY_SYNC_HIDDEN) - hidden) + hidden
+        preferences.edit().putString(KEY_SYNC_HIDDEN, encodeIds(hidden.filter { it.isNotEmpty() }.sorted())).apply()
+        return if (next == current) current else saveArchived(next)
+    }
 
     private fun saveArchived(ids: Set<String>): Set<String> {
         val kept = ids.filter { it.isNotEmpty() }.toSet()
@@ -251,6 +260,7 @@ class WorkspaceStore(context: Context) {
         private const val KEY_SELECTED_SPLIT = "selected_split_json"
         private const val KEY_WORKSPACES = "workspaces_json"
         private const val KEY_ARCHIVED = "archived_workspace_ids_json"
+        private const val KEY_SYNC_HIDDEN = "sync_hidden_workspace_ids_json"
         private const val KEY_SPLIT_ORDER = "split_order_json"
         private const val KEY_PATH_USAGE = "path_usage_json"
         private const val ASSIGNMENT_PREFIX = "assignment::"

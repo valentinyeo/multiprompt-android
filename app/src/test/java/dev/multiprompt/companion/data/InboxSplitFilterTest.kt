@@ -26,13 +26,27 @@ class InboxSplitFilterTest {
         splitId: String?,
         archivedKeys: Set<String> = emptySet(),
         muted: Set<TmuxSession> = emptySet(),
+        hibernatedKeys: Set<String> = emptySet(),
     ) = InboxSplitFilter.activeSessionCount(
         sessions = sessions,
         splitId = splitId,
         archivedKeys = archivedKeys,
         sessionWorkspaceIds = sessions.associate { key(it) to if (it.name.startsWith("mobile")) "Mobile" else "Other" },
         isMuted = { it in muted },
+        hibernatedKeys = hibernatedKeys,
     )
+
+    @Test
+    fun chatHibernatedOnDesktopCountsAsZeroUntilWoken() {
+        val desktopHibernated = session("mobile-desktop-hibernated")
+        val active = session("mobile-active")
+        val sessions = listOf(desktopHibernated, active)
+        val hibernatedKeys = setOf(key(desktopHibernated))
+        assertEquals(1, count(sessions, "Mobile", hibernatedKeys = hibernatedKeys))
+        assertEquals(1, count(sessions, null, hibernatedKeys = hibernatedKeys))
+        assertEquals(0, count(listOf(desktopHibernated), "Mobile", hibernatedKeys = hibernatedKeys))
+        assertEquals(2, count(sessions, "Mobile"))
+    }
 
     @Test
     fun activeUnmutedChatCountsTowardItsWorkspaceAndAll() {

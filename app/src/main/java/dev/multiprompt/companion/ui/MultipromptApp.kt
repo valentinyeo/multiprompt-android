@@ -1948,6 +1948,7 @@ internal fun SessionsScreen(
                         archivedKeys = state.archivedSessionKeys,
                         sessionWorkspaceIds = state.sessionWorkspaceIds,
                         isMuted = { isMutedSession(it, state.accountLayout, state.accountHosts) },
+                        hibernatedKeys = state.syncedHibernatedSessionKeys,
                     )
                     Row(
                         Modifier.fillMaxWidth(),
@@ -2045,6 +2046,7 @@ internal fun SessionsScreen(
         archivedKeys = state.archivedSessionKeys,
         unreadKeys = state.unreadSessionKeys,
         unreadOnly = state.unreadOnly,
+        hibernatedKeys = state.syncedHibernatedSessionKeys,
     )
         .filterNot { isHiddenAsMuted(it, state.accountLayout, state.accountHosts, state.selectedWorkspaceId) }
         .filter { session ->
@@ -2108,7 +2110,7 @@ internal fun SessionsScreen(
         onRefreshRooms()
     }
     val doneWorkingCount = state.inboxSessions.count {
-        it.multibotWorking && SessionBucketFilter.inBucket(it, SessionBucket.WAITING, state.archivedSessionKeys)
+        it.multibotWorking && SessionBucketFilter.inBucket(it, SessionBucket.WAITING, state.archivedSessionKeys, state.syncedHibernatedSessionKeys)
     }
     val doneTitle = if (doneWorkingCount > 0) "Done · $doneWorkingCount working" else "Done"
     LaunchedEffect(state.sessionBucket, state.selectedWorkspaceId, state.readerSession != null, state.terminalSession != null, inboxVisible) {
@@ -2192,6 +2194,7 @@ internal fun SessionsScreen(
     val listUnreadKeys = remember(state.unreadSessionKeys) { state.unreadSessionKeys }
     val listUnreadCounts = remember(state.unreadCounts) { state.unreadCounts }
     val listArchivedKeys = remember(state.archivedSessionKeys) { state.archivedSessionKeys }
+    val listHibernatedKeys = remember(state.syncedHibernatedSessionKeys) { state.syncedHibernatedSessionKeys }
     val listReminderDueKeys = remember(state.reminderDueSessionKeys) { state.reminderDueSessionKeys }
     val listPinnedKeys = remember(state.pinnedSessionKeys) { state.pinnedSessionKeys }
     val listWorkspaceNames = remember(state.workspaces) { state.workspaces.associate { it.id to it.name } }
@@ -2542,7 +2545,7 @@ internal fun SessionsScreen(
                         val pinned = key in listPinnedKeys
                         val archived = key in listArchivedKeys
                         val searchCue = if (listSearching) {
-                            when (val bucket = SessionBucketFilter.bucketOf(session, listArchivedKeys)) {
+                            when (val bucket = SessionBucketFilter.bucketOf(session, listArchivedKeys, listHibernatedKeys)) {
                                 SessionBucket.OPEN, SessionBucket.DISSOLVED -> null
                                 else -> listWorkspaceNames[listSessionWorkspaceIds[key]]
                                     ?.let { "$it · ${bucketTitle(bucket)}" } ?: bucketTitle(bucket)

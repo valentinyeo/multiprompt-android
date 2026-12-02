@@ -83,6 +83,47 @@ class MultibotSyncExportTest {
     }
 
     @Test
+    fun desktopHibernateAndSnoozeSurviveTheRoundTrip() {
+        val remote = SyncSnapshot(
+            sessionMeta = mapOf(
+                "vps:claude:work" to SyncEntity(
+                    "vps:claude:work",
+                    10,
+                    null,
+                    JSONObject().put("hibernated_indefinitely", true).put("remind_at_ms", 9_000L).put("workspace_id", "App"),
+                ),
+            ),
+            workspaces = mapOf(
+                "App" to SyncEntity(
+                    "App",
+                    10,
+                    null,
+                    JSONObject().put("id", "App").put("name", "App").put("snoozed", true).put("snoozed_until_ms", 8_000L),
+                ),
+                "Ops" to SyncEntity("Ops", 10, null, JSONObject().put("id", "Ops").put("name", "Ops").put("snoozed", true)),
+            ),
+        )
+        val exported = MultibotSyncExport.snapshot(remote, local, 2_000L)
+        val meta = exported.sessionMeta.getValue("vps:claude:work").liveObject()!!
+        assertEquals(true, meta.getBoolean("hibernated_indefinitely"))
+        assertEquals(9_000L, meta.getLong("remind_at_ms"))
+        val app = exported.workspaces.getValue("App").liveObject()!!
+        assertEquals(true, app.getBoolean("snoozed"))
+        assertEquals(8_000L, app.getLong("snoozed_until_ms"))
+        assertFalse(exported.workspaces.getValue("Ops").liveObject()!!.has("snoozed_until_ms"))
+
+        val session = SyncSessionValue.read(exported.sessionMeta.getValue("vps:claude:work"))!!
+        assertTrue(session.hibernatedIndefinitely)
+        assertEquals(9_000L, session.remindAtMs)
+        val workspace = SyncWorkspaceValue.read(exported.workspaces.getValue("App"))!!
+        assertTrue(workspace.snoozed)
+        assertEquals(8_000L, workspace.snoozedUntilMs)
+        assertTrue(workspace.isHiddenAt(7_999L))
+        assertFalse(workspace.isHiddenAt(8_000L))
+        assertTrue(SyncWorkspaceValue.read(exported.workspaces.getValue("Ops"))!!.isHiddenAt(Long.MAX_VALUE))
+    }
+
+    @Test
     fun favoriteRemovalProducesATombstone() {
         val remote = SyncSnapshot(
             favorites = mapOf("vps:claude:work" to SyncEntity("vps:claude:work", 10, null, true)),

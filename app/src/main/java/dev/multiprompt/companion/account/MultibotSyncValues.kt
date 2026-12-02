@@ -42,7 +42,10 @@ data class SyncWorkspaceValue(
     val snoozed: Boolean,
     val folders: List<SyncFolder>,
     val lastActiveSession: String?,
+    val snoozedUntilMs: Long? = null,
 ) {
+    fun isHiddenAt(nowMs: Long): Boolean = archived || (snoozed && (snoozedUntilMs == null || snoozedUntilMs > nowMs))
+
     companion object {
         fun read(entity: SyncEntity): SyncWorkspaceValue? {
             val value = entity.liveObject() ?: return null
@@ -65,6 +68,7 @@ data class SyncWorkspaceValue(
                 snoozed = value.opt("snoozed") == true,
                 folders = parsedFolders,
                 lastActiveSession = value.opt("last_active_session") as? String,
+                snoozedUntilMs = safeClock(value.opt("snoozed_until_ms")),
             )
         }
     }
@@ -110,7 +114,11 @@ data class SyncSessionValue(
     val lastUsedMs: Long,
     val lastInputMs: Long?,
     val visits: List<Long>,
+    val hibernatedIndefinitely: Boolean = false,
+    val remindAtMs: Long? = null,
 ) {
+    fun isHibernatedAt(nowMs: Long): Boolean = hibernatedIndefinitely || (remindAtMs != null && remindAtMs > nowMs)
+
     companion object {
         fun read(entity: SyncEntity): SyncSessionValue? {
             val value = entity.liveObject() ?: return null
@@ -131,6 +139,8 @@ data class SyncSessionValue(
                 lastUsedMs = safeClock(value.opt("last_used_ms")) ?: 0L,
                 lastInputMs = safeClock(value.opt("last_input_ms")),
                 visits = if (visits == null) emptyList() else (0 until visits.length()).mapNotNull { safeClock(visits.opt(it)) },
+                hibernatedIndefinitely = value.opt("hibernated_indefinitely") == true,
+                remindAtMs = safeClock(value.opt("remind_at_ms")),
             )
         }
     }
