@@ -37,15 +37,70 @@ class MultibotSyncModelTest {
         assertFalse(jsonEqual(9007199254740992L, 9007199254740993L))
     }
 
-    private val empty = """{"schema_version":1,"hosts":{},"workspaces":{},"groups":{},"session_meta":{},"favorites":{},"inbox_splits":null,"favicon_hashes":{}}"""
+    private val legacyEmpty = """{"schema_version":1,"hosts":{},"workspaces":{},"groups":{},"session_meta":{},"favorites":{},"inbox_splits":null,"favicon_hashes":{}}"""
 
-    private val full = """{"schema_version":1,"hosts":{"vps":{"id":"vps","updated_at_ms":1730000000000,"deleted_at_ms":null,"value":{"label":"vps","hostname":"host.example","user":"dev","port":22,"auto_deploy":true}}},"workspaces":{"ws1":{"id":"ws1","updated_at_ms":1730000000100,"deleted_at_ms":null,"value":{"folders":[{"host":null,"path":"/srv/app"}],"favicon":null,"id":"ws1","name":"App","color":null,"archived":false,"snoozed":false,"snoozed_until_ms":null,"position":0,"last_active_session":null}}},"groups":{"g1":{"id":"g1","updated_at_ms":1730000000200,"deleted_at_ms":1730000000300,"value":null}},"session_meta":{"vps:claude:work":{"id":"vps:claude:work","updated_at_ms":1730000000400,"deleted_at_ms":null,"value":{"workspace_id":"ws1","group_id":null,"pinned":true,"last_input_ms":1730000000400,"last_used_ms":1730000000400,"frequent_visits_ms":[1730000000400],"hibernate_reply_boundary":{"archived_at_ms":1730000000400},"future_field":{"nested":true}}}},"favorites":{"vps:claude:work":{"id":"vps:claude:work","updated_at_ms":1730000000500,"deleted_at_ms":null,"value":true}},"inbox_splits":{"id":"inbox_splits","updated_at_ms":1730000000600,"deleted_at_ms":null,"value":{"frequent":false,"favorites":true,"all":true,"frequent_first":false}},"favicon_hashes":{"icon.png":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}"""
+    private val empty = """{"schema_version":1,"hosts":{},"workspaces":{},"groups":{},"session_meta":{},"favorites":{},"inbox_splits":null,"section_collapse":null,"unread_boundaries":{},"waiting_sessions":{},"inbox_excluded":{},"favicon_hashes":{}}"""
+
+    private val sidebarState = """"section_collapse":{"id":"section_collapse","updated_at_ms":1730000000700,"deleted_at_ms":null,"value":{"pinned":true,"recents":false,"rooms":true}},"unread_boundaries":{"vps:claude:work":{"id":"vps:claude:work","updated_at_ms":1730000000800,"deleted_at_ms":null,"value":{"last_read_assistant_id":"msg-9","last_read_ms":1730000000800,"manual_unread":null}}},"waiting_sessions":{"vps:claude:work":{"id":"vps:claude:work","updated_at_ms":1730000000900,"deleted_at_ms":null,"value":{"archived_at_ms":1730000000900,"last_activity_ms":1730000000000,"last_assistant_id":"msg-9","was_unread":false,"quiet_at_archive":true,"approval_at_archive":false}}},"inbox_excluded":{"vps:claude:old":{"id":"vps:claude:old","updated_at_ms":1730000001000,"deleted_at_ms":null,"value":true},"vps:claude:back":{"id":"vps:claude:back","updated_at_ms":1730000001100,"deleted_at_ms":1730000001100,"value":null}},"""
+
+    private val full = """{"schema_version":1,"hosts":{"vps":{"id":"vps","updated_at_ms":1730000000000,"deleted_at_ms":null,"value":{"label":"vps","hostname":"host.example","user":"dev","port":22,"auto_deploy":true}}},"workspaces":{"ws1":{"id":"ws1","updated_at_ms":1730000000100,"deleted_at_ms":null,"value":{"folders":[{"host":null,"path":"/srv/app"}],"favicon":null,"id":"ws1","name":"App","color":null,"archived":false,"snoozed":false,"snoozed_until_ms":null,"position":0,"last_active_session":null}}},"groups":{"g1":{"id":"g1","updated_at_ms":1730000000200,"deleted_at_ms":1730000000300,"value":null}},"session_meta":{"vps:claude:work":{"id":"vps:claude:work","updated_at_ms":1730000000400,"deleted_at_ms":null,"value":{"workspace_id":"ws1","group_id":null,"pinned":true,"last_input_ms":1730000000400,"last_used_ms":1730000000400,"frequent_visits_ms":[1730000000400],"hibernate_reply_boundary":{"archived_at_ms":1730000000400},"future_field":{"nested":true}}}},"favorites":{"vps:claude:work":{"id":"vps:claude:work","updated_at_ms":1730000000500,"deleted_at_ms":null,"value":true}},"inbox_splits":{"id":"inbox_splits","updated_at_ms":1730000000600,"deleted_at_ms":null,"value":{"frequent":false,"favorites":true,"all":true,"frequent_first":false}},$sidebarState"favicon_hashes":{"icon.png":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}"""
 
     @Test
     fun emptySnapshotRoundTripsExactly() {
         val snapshot = SyncSnapshot.parse(empty.toByteArray())
         assertTrue(jsonEqual(JSONObject(empty), snapshot.json()))
         assertTrue(snapshot.sameContent(SyncSnapshot.EMPTY))
+    }
+
+    @Test
+    fun legacySnapshotWithoutSidebarStateDefaultsAndEmitsTheCanonicalShape() {
+        val snapshot = SyncSnapshot.parse(legacyEmpty.toByteArray())
+        assertNull(snapshot.sectionCollapse)
+        assertTrue(snapshot.unreadBoundaries.isEmpty())
+        assertTrue(snapshot.waitingSessions.isEmpty())
+        assertTrue(snapshot.inboxExcluded.isEmpty())
+        assertEquals(0, snapshot.extra.length())
+        assertTrue(jsonEqual(JSONObject(empty), snapshot.json()))
+        assertTrue(snapshot.sameContent(SyncSnapshot.EMPTY))
+    }
+
+    @Test
+    fun explicitNullSidebarMapsReadAsEmpty() {
+        val text = JSONObject(legacyEmpty).put("unread_boundaries", JSONObject.NULL)
+            .put("waiting_sessions", JSONObject.NULL).put("inbox_excluded", JSONObject.NULL).toString()
+        val snapshot = SyncSnapshot.parse(text.toByteArray())
+        assertTrue(snapshot.sameContent(SyncSnapshot.EMPTY))
+    }
+
+    @Test
+    fun sidebarStateParsesIntoFirstClassFields() {
+        val snapshot = SyncSnapshot.parse(full.toByteArray())
+        listOf("section_collapse", "unread_boundaries", "waiting_sessions", "inbox_excluded")
+            .forEach { field -> assertFalse(snapshot.extra.has(field)) }
+        val collapse = requireNotNull(snapshot.sectionCollapse)
+        assertEquals("section_collapse", collapse.id)
+        assertEquals(SyncSectionCollapse(pinned = true, recents = false), SyncSectionCollapse.read(collapse))
+        assertEquals(true, collapse.liveObject()!!.getBoolean("rooms"))
+        val boundary = snapshot.unreadBoundaries.getValue("vps:claude:work").liveObject()!!
+        assertEquals("msg-9", boundary.getString("last_read_assistant_id"))
+        assertTrue(boundary.isNull("manual_unread"))
+        val waiting = snapshot.waitingSessions.getValue("vps:claude:work").liveObject()!!
+        assertEquals(true, waiting.getBoolean("quiet_at_archive"))
+        assertEquals(true, snapshot.inboxExcluded.getValue("vps:claude:old").value)
+        assertTrue(snapshot.inboxExcluded.getValue("vps:claude:back").deleted)
+        assertEquals(1730000001100L, snapshot.moments())
+    }
+
+    @Test
+    fun momentsCountEverySingletonAndMap() {
+        assertEquals(0L, SyncSnapshot.EMPTY.moments())
+        val inboxOnly = SyncSnapshot(
+            hosts = mapOf("a" to SyncEntity("a", 5)),
+            inboxSplits = SyncEntity(SyncInboxValue.ID, 9),
+        )
+        assertEquals(9L, inboxOnly.moments())
+        assertEquals(12L, SyncSnapshot(sectionCollapse = SyncEntity(SyncSectionCollapse.ID, 12)).moments())
+        assertEquals(13L, SyncSnapshot(waitingSessions = mapOf("s" to SyncEntity("s", 4, 13))).moments())
     }
 
     @Test
@@ -113,6 +168,9 @@ class MultibotSyncModelTest {
             """{"schema_version":1,"hosts":{"x":{"id":"x","updated_at_ms":1,"deleted_at_ms":null,"value":"text"}},"workspaces":{},"groups":{},"session_meta":{},"favorites":{},"inbox_splits":null,"favicon_hashes":{}}""",
             """{"schema_version":1,"hosts":{},"workspaces":{},"groups":{},"session_meta":{},"favorites":{},"inbox_splits":null,"favicon_hashes":{"../x":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}""",
             """{"schema_version":1,"hosts":{},"workspaces":{},"groups":{},"session_meta":{},"favorites":{},"inbox_splits":null,"favicon_hashes":{"icon.png":"ABC"}}""",
+            """{"schema_version":1,"hosts":{},"workspaces":{},"groups":{},"session_meta":{},"favorites":{},"inbox_splits":null,"unread_boundaries":[],"favicon_hashes":{}}""",
+            """{"schema_version":1,"hosts":{},"workspaces":{},"groups":{},"session_meta":{},"favorites":{},"inbox_splits":null,"section_collapse":true,"favicon_hashes":{}}""",
+            """{"schema_version":1,"hosts":{},"workspaces":{},"groups":{},"session_meta":{},"favorites":{},"inbox_splits":null,"inbox_excluded":{"x":{"id":"x","updated_at_ms":1,"deleted_at_ms":null,"value":"yes"}},"favicon_hashes":{}}""",
         )
         broken.forEach { text ->
             runCatching { SyncSnapshot.parse(text.toByteArray()) }

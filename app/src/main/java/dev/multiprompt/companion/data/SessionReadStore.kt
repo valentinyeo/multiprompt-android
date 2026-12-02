@@ -58,6 +58,7 @@ class SessionReadStore(context: Context) {
     fun markRead(session: TmuxSession) {
         preferences.edit()
             .remove("$UNREAD_MESSAGE_PREFIX${key(session.hostId, session.name)}")
+            .remove("$MANUAL_UNREAD_PREFIX${key(session.hostId, session.name)}")
             .remove("$WAKE_UNREAD_PREFIX${key(session.hostId, session.name)}").apply()
         cancelReminder(session)
         val readAt = maxOf(session.replyActivityEpochSeconds, System.currentTimeMillis() / 1000)
@@ -72,6 +73,7 @@ class SessionReadStore(context: Context) {
         val editor = preferences.edit()
         if (preserveReadBoundary) editor.putBoolean("$WAKE_UNREAD_PREFIX${key(session.hostId, session.name)}", true)
         else editor.putLong(key(session.hostId, session.name), session.replyActivityEpochSeconds - 1)
+            .putBoolean("$MANUAL_UNREAD_PREFIX${key(session.hostId, session.name)}", true)
         editor.apply()
     }
 
@@ -152,7 +154,11 @@ class SessionReadStore(context: Context) {
     }
 
     fun restore(session: TmuxSession) {
-        preferences.edit()
+        val editor = preferences.edit()
+        if (preferences.contains(archiveKey(session.hostId, session.name))) {
+            editor.putLong("$WAITING_LEFT_PREFIX${key(session.hostId, session.name)}", System.currentTimeMillis())
+        }
+        editor
             .remove(archiveKey(session.hostId, session.name))
             .remove(archiveUntilKey(session.hostId, session.name))
             .remove("$ARCHIVE_MS_PREFIX${key(session.hostId, session.name)}")
@@ -160,6 +166,61 @@ class SessionReadStore(context: Context) {
             .remove("$ARCHIVE_ASSISTANT_ID_PREFIX${key(session.hostId, session.name)}")
             .remove("$ARCHIVE_ASSISTANT_MS_PREFIX${key(session.hostId, session.name)}")
             .apply()
+    }
+
+    fun storedReadState(session: TmuxSession): StoredReadState {
+        val sessionKey = key(session.hostId, session.name)
+        val archiveKey = archiveKey(session.hostId, session.name)
+        val waiting = if (preferences.contains(archiveKey)) {
+            val archivedAt = preferences.getLong(archiveKey, 0L)
+            StoredWaiting(
+                archivedAtMs = preferences.getLong("$ARCHIVE_MS_PREFIX$sessionKey", archivedAt * 1000),
+                lastActivitySeconds = preferences.getLong("$ARCHIVE_ACTIVITY_PREFIX$sessionKey", 0L),
+                lastAssistantId = preferences.getString("$ARCHIVE_ASSISTANT_ID_PREFIX$sessionKey", null),
+                snoozed = preferences.contains(archiveUntilKey(session.hostId, session.name)),
+            )
+        } else {
+            null
+        }
+        return StoredReadState(
+            readAtSeconds = preferences.getLong(sessionKey, 0L),
+            manualUnread = preferences.getBoolean("$MANUAL_UNREAD_PREFIX$sessionKey", false),
+            waiting = waiting,
+            waitingLeftAtMs = preferences.getLong("$WAITING_LEFT_PREFIX$sessionKey", -1L).takeIf { it >= 0 },
+        )
+    }
+
+    fun applyReadStatePlan(session: TmuxSession, plan: ReadStatePlan) {
+        if (plan.empty) return
+        val sessionKey = key(session.hostId, session.name)
+        val editor = preferences.edit()
+        plan.readAtSeconds?.let { editor.putLong(sessionKey, it) }
+        when (plan.manualUnread) {
+            true -> editor.putBoolean("$MANUAL_UNREAD_PREFIX$sessionKey", true)
+                .putBoolean("$WAKE_UNREAD_PREFIX$sessionKey", true)
+            false -> editor.remove("$MANUAL_UNREAD_PREFIX$sessionKey")
+                .remove("$WAKE_UNREAD_PREFIX$sessionKey")
+                .remove("$UNREAD_MESSAGE_PREFIX$sessionKey")
+            null -> Unit
+        }
+        plan.archive?.let { waiting ->
+            editor.putLong(archiveKey(session.hostId, session.name), waiting.archivedAtMs / 1000)
+                .putLong("$ARCHIVE_MS_PREFIX$sessionKey", waiting.archivedAtMs)
+                .putLong("$ARCHIVE_ACTIVITY_PREFIX$sessionKey", waiting.lastActivitySeconds)
+                .putString("$ARCHIVE_ASSISTANT_ID_PREFIX$sessionKey", waiting.lastAssistantId)
+                .remove("$ARCHIVE_ASSISTANT_MS_PREFIX$sessionKey")
+                .remove(archiveUntilKey(session.hostId, session.name))
+                .remove(reminderKey(session.hostId, session.name))
+        }
+        if (plan.restore) {
+            editor.remove(archiveKey(session.hostId, session.name))
+                .remove(archiveUntilKey(session.hostId, session.name))
+                .remove("$ARCHIVE_MS_PREFIX$sessionKey")
+                .remove("$ARCHIVE_ACTIVITY_PREFIX$sessionKey")
+                .remove("$ARCHIVE_ASSISTANT_ID_PREFIX$sessionKey")
+                .remove("$ARCHIVE_ASSISTANT_MS_PREFIX$sessionKey")
+        }
+        editor.apply()
     }
 
     fun fontScale(session: TmuxSession): Float = normalizeFontScale(
@@ -450,6 +511,8 @@ class SessionReadStore(context: Context) {
                     it.startsWith("$ARCHIVE_ASSISTANT_MS_PREFIX$prefix") ||
                     it.startsWith("$UNREAD_COUNT_PREFIX$prefix") ||
                     it.startsWith("$UNREAD_MESSAGE_PREFIX$prefix") ||
+                    it.startsWith("$MANUAL_UNREAD_PREFIX$prefix") ||
+                    it.startsWith("$WAITING_LEFT_PREFIX$prefix") ||
                     it.startsWith("$ARCHIVE_PREFIX$prefix") ||
                     it.startsWith("$ARCHIVE_UNTIL_PREFIX$prefix") ||
                     it.startsWith("$REMINDER_PREFIX$prefix") ||
@@ -465,6 +528,8 @@ class SessionReadStore(context: Context) {
 
     companion object {
         private const val UNREAD_MESSAGE_PREFIX = "unread_message::"
+        private const val MANUAL_UNREAD_PREFIX = "manual_unread::"
+        private const val WAITING_LEFT_PREFIX = "waiting_left::"
         private const val UNREAD_COUNT_PREFIX = "unread_count::"
         private const val WAKE_UNREAD_PREFIX = "wake_unread::"
         private const val ARCHIVE_MS_PREFIX = "archive_ms::"
@@ -513,7 +578,7 @@ class SessionReadStore(context: Context) {
             }.toSet()
 
         private val SESSION_KEYED_PREFIXES = listOf(
-            UNREAD_MESSAGE_PREFIX, UNREAD_COUNT_PREFIX, ARCHIVE_PREFIX, ARCHIVE_UNTIL_PREFIX, REMINDER_PREFIX,
+            UNREAD_MESSAGE_PREFIX, MANUAL_UNREAD_PREFIX, WAITING_LEFT_PREFIX, UNREAD_COUNT_PREFIX, ARCHIVE_PREFIX, ARCHIVE_UNTIL_PREFIX, REMINDER_PREFIX,
             WAKE_UNREAD_PREFIX, ARCHIVE_MS_PREFIX, ARCHIVE_ACTIVITY_PREFIX, ARCHIVE_ASSISTANT_ID_PREFIX, ARCHIVE_ASSISTANT_MS_PREFIX,
             MANUAL_FONT_SCALE_PREFIX, DRAFT_PREFIX, BOT_FACE_PREFIX, BOT_COLOR_PREFIX,
             BOT_PICTURE_PREFIX, BOT_SYNCED_PHOTO_PREFIX, FAVICON_PREFIX, PINNED_PAGE_PREFIX, DISPLAY_NAME_PREFIX,

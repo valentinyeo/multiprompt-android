@@ -46,6 +46,10 @@ data class SyncSnapshot(
     val sessionMeta: Map<String, SyncEntity> = emptyMap(),
     val favorites: Map<String, SyncEntity> = emptyMap(),
     val inboxSplits: SyncEntity? = null,
+    val sectionCollapse: SyncEntity? = null,
+    val unreadBoundaries: Map<String, SyncEntity> = emptyMap(),
+    val waitingSessions: Map<String, SyncEntity> = emptyMap(),
+    val inboxExcluded: Map<String, SyncEntity> = emptyMap(),
     val faviconHashes: Map<String, String> = emptyMap(),
     val extra: JSONObject = JSONObject(),
 ) {
@@ -57,6 +61,10 @@ data class SyncSnapshot(
         out.put("session_meta", entityMap(sessionMeta))
         out.put("favorites", entityMap(favorites))
         out.put("inbox_splits", inboxSplits?.json() ?: JSONObject.NULL)
+        out.put("section_collapse", sectionCollapse?.json() ?: JSONObject.NULL)
+        out.put("unread_boundaries", entityMap(unreadBoundaries))
+        out.put("waiting_sessions", entityMap(waitingSessions))
+        out.put("inbox_excluded", entityMap(inboxExcluded))
         val hashes = JSONObject()
         faviconHashes.toSortedMap().forEach { (name, hash) -> hashes.put(name, hash) }
         out.put("favicon_hashes", hashes)
@@ -68,14 +76,18 @@ data class SyncSnapshot(
 
     fun sameContent(other: SyncSnapshot): Boolean = json().toString() == other.json().toString()
 
-    fun moments(): Long = listOf(hosts, workspaces, groups, sessionMeta, favorites)
-        .flatMap { it.values }.map { it.effectiveClock }.maxOrNull()
-        ?: inboxSplits?.effectiveClock ?: 0L
+    fun moments(): Long =
+        (listOf(hosts, workspaces, groups, sessionMeta, favorites, unreadBoundaries, waitingSessions, inboxExcluded)
+            .flatMap { it.values } + listOfNotNull(inboxSplits, sectionCollapse))
+            .maxOfOrNull { it.effectiveClock } ?: 0L
 
     companion object {
         val EMPTY = SyncSnapshot()
 
-        private val FIELDS = listOf("hosts", "workspaces", "groups", "session_meta", "favorites", "inbox_splits", "favicon_hashes")
+        private val FIELDS = listOf(
+            "hosts", "workspaces", "groups", "session_meta", "favorites", "inbox_splits",
+            "section_collapse", "unread_boundaries", "waiting_sessions", "inbox_excluded", "favicon_hashes",
+        )
         private val KNOWN = setOf("schema_version") + FIELDS
 
         fun parse(bytes: ByteArray): SyncSnapshot {
@@ -101,6 +113,10 @@ data class SyncSnapshot(
                 sessionMeta = parseEntities(json, "session_meta"),
                 favorites = parseEntities(json, "favorites"),
                 inboxSplits = parseOptionalEntity(json, "inbox_splits"),
+                sectionCollapse = parseOptionalEntity(json, "section_collapse"),
+                unreadBoundaries = parseOptionalEntities(json, "unread_boundaries"),
+                waitingSessions = parseOptionalEntities(json, "waiting_sessions"),
+                inboxExcluded = parseOptionalEntities(json, "inbox_excluded"),
                 faviconHashes = parseHashes(json, "favicon_hashes"),
                 extra = extra,
             )
@@ -115,6 +131,12 @@ data class SyncSnapshot(
                 if (out.put(entity.id, entity) != null) throw SyncContractException("$field has duplicate id")
             }
             return out
+        }
+
+        private fun parseOptionalEntities(json: JSONObject, field: String): Map<String, SyncEntity> {
+            val raw = json.opt(field)
+            if (raw == null || raw == JSONObject.NULL) return emptyMap()
+            return parseEntities(json, field)
         }
 
         private fun parseOptionalEntity(json: JSONObject, field: String): SyncEntity? {

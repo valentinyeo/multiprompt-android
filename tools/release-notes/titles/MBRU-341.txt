@@ -1,0 +1,1 @@
+Android: Sync fixed-section collapse, read boundaries, and Done state

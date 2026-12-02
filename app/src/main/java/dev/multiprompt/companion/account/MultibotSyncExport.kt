@@ -84,6 +84,21 @@ object MultibotSyncExport {
             }
         } ?: previous.inboxSplits
 
+        val sectionCollapse = local.sectionCollapse
+            ?.takeIf { previous.sectionCollapse?.deleted == false || it.pinned || it.recents }
+            ?.let { value ->
+                entity(SyncSectionCollapse.ID, previous.sectionCollapse, sectionDefaults(), now) { target ->
+                    target.put("pinned", value.pinned).put("recents", value.recents)
+                }
+            } ?: previous.sectionCollapse
+
+        val unreadBoundaries = LinkedHashMap(previous.unreadBoundaries)
+        val waitingSessions = LinkedHashMap(previous.waitingSessions)
+        local.reads.forEach { read ->
+            boundary(read, previous.unreadBoundaries[read.key], now)?.let { unreadBoundaries[read.key] = it }
+            waiting(read, previous.waitingSessions[read.key], now)?.let { waitingSessions[read.key] = it }
+        }
+
         return SyncSnapshot(
             hosts = hosts,
             workspaces = workspaces,
@@ -91,10 +106,63 @@ object MultibotSyncExport {
             sessionMeta = sessionMeta,
             favorites = favorites,
             inboxSplits = inbox,
+            sectionCollapse = sectionCollapse,
+            unreadBoundaries = unreadBoundaries,
+            waitingSessions = waitingSessions,
+            inboxExcluded = previous.inboxExcluded,
             faviconHashes = previous.faviconHashes,
             extra = previous.extra,
         )
     }
+
+    private fun boundary(read: SyncLocalRead, previous: SyncEntity?, now: Long): SyncEntity? {
+        val seconds = read.stored.readAtSeconds.coerceAtLeast(0L)
+        val manual = read.stored.manualUnread
+        if (previous == null && seconds == 0L && !manual) return null
+        val defaults = JSONObject().put("last_read_assistant_id", JSONObject.NULL).put("last_read_ms", 0L)
+            .put("manual_unread", JSONObject.NULL)
+        val fresh = previous == null || previous.deleted
+        val clock = if (fresh && !manual) seconds * 1000 else now
+        return entity(read.key, previous, defaults, clock) { value ->
+            val forward = seconds > (safeClock(value.opt("last_read_ms")) ?: 0L) / 1000
+            val wasManual = value.opt("manual_unread") == true
+            if (forward) {
+                value.put("last_read_ms", seconds * 1000)
+                read.readAssistantId?.let { value.put("last_read_assistant_id", it) }
+            }
+            if (manual && !wasManual) value.put("manual_unread", true)
+            if (!manual && wasManual && forward) value.put("manual_unread", false)
+        }
+    }
+
+    private fun waiting(read: SyncLocalRead, previous: SyncEntity?, now: Long): SyncEntity? {
+        val local = read.stored.waiting
+        return when {
+            local == null -> previous?.takeIf { leftWaiting(read, it) }?.let { tombstone(read.key, it, now) }
+            local.snoozed -> null
+            else -> {
+                val fresh = JSONObject().put("archived_at_ms", local.archivedAtMs)
+                    .put("last_activity_ms", local.lastActivitySeconds.coerceAtLeast(0L) * 1000)
+                    .put("last_assistant_id", local.lastAssistantId ?: JSONObject.NULL)
+                    .put("was_unread", false).put("quiet_at_archive", false).put("approval_at_archive", false)
+                val clock = if (previous == null || previous.deleted) local.archivedAtMs else now
+                entity(read.key, previous, fresh, clock) { value ->
+                    if (safeClock(value.opt("archived_at_ms")) != local.archivedAtMs) {
+                        fresh.keys().forEach { key -> value.put(key, fresh.get(key)) }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun leftWaiting(read: SyncLocalRead, previous: SyncEntity): Boolean {
+        val archivedAtMs = safeClock(previous.liveObject()?.opt("archived_at_ms")) ?: return false
+        val leftAtMs = read.stored.waitingLeftAtMs ?: return false
+        return leftAtMs >= archivedAtMs
+    }
+
+    private fun sectionDefaults(): JSONObject =
+        JSONObject().put("pinned", false).put("recents", false).put("rooms", false)
 
     private fun entity(
         id: String,

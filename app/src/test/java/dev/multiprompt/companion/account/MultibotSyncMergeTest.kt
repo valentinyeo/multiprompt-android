@@ -90,4 +90,81 @@ class MultibotSyncMergeTest {
         )
         assertEquals(setOf("a", "b"), merged.workspaces.keys)
     }
+
+    private fun collapse(clock: Long, pinned: Boolean, deleted: Long? = null) = SyncEntity(
+        SyncSectionCollapse.ID, clock, deleted,
+        if (deleted == null) JSONObject().put("pinned", pinned).put("recents", false).put("rooms", true) else null,
+    )
+
+    @Test
+    fun sectionCollapseMergesAsSingletonEntity() {
+        val older = SyncSnapshot(sectionCollapse = collapse(1, pinned = true))
+        val newer = SyncSnapshot(sectionCollapse = collapse(2, pinned = false))
+        assertEquals(false, MultibotSyncMerge.merge(older, newer).sectionCollapse!!.liveObject()!!.getBoolean("pinned"))
+        assertEquals(false, MultibotSyncMerge.merge(newer, older).sectionCollapse!!.liveObject()!!.getBoolean("pinned"))
+        assertEquals(1L, MultibotSyncMerge.merge(older, SyncSnapshot.EMPTY).sectionCollapse!!.updatedAtMs)
+        assertEquals(1L, MultibotSyncMerge.merge(SyncSnapshot.EMPTY, older).sectionCollapse!!.updatedAtMs)
+        val dead = SyncSnapshot(sectionCollapse = collapse(1, pinned = false, deleted = 1))
+        assertTrue(MultibotSyncMerge.merge(older, dead).sectionCollapse!!.deleted)
+        assertTrue(MultibotSyncMerge.merge(dead, older).sectionCollapse!!.deleted)
+        val low = SyncSnapshot(sectionCollapse = collapse(5, pinned = false))
+        val high = SyncSnapshot(sectionCollapse = collapse(5, pinned = true))
+        assertEquals(true, MultibotSyncMerge.merge(low, high).sectionCollapse!!.liveObject()!!.getBoolean("pinned"))
+        assertEquals(true, MultibotSyncMerge.merge(high, low).sectionCollapse!!.liveObject()!!.getBoolean("pinned"))
+    }
+
+    private fun sidebar(field: String, entities: Map<String, SyncEntity>): SyncSnapshot = when (field) {
+        "unread_boundaries" -> SyncSnapshot(unreadBoundaries = entities)
+        "waiting_sessions" -> SyncSnapshot(waitingSessions = entities)
+        else -> SyncSnapshot(inboxExcluded = entities)
+    }
+
+    private fun pick(field: String, snapshot: SyncSnapshot): Map<String, SyncEntity> = when (field) {
+        "unread_boundaries" -> snapshot.unreadBoundaries
+        "waiting_sessions" -> snapshot.waitingSessions
+        else -> snapshot.inboxExcluded
+    }
+
+    private fun sidebarValue(field: String, seed: Int): Any = when (field) {
+        "unread_boundaries" -> JSONObject().put("last_read_assistant_id", "m$seed").put("last_read_ms", seed.toLong())
+            .put("manual_unread", JSONObject.NULL)
+        "waiting_sessions" -> JSONObject().put("archived_at_ms", seed.toLong()).put("last_activity_ms", 0L)
+            .put("last_assistant_id", JSONObject.NULL).put("was_unread", seed % 2 == 0)
+            .put("quiet_at_archive", false).put("approval_at_archive", false)
+        else -> seed % 2 == 0
+    }
+
+    @Test
+    fun perSessionSidebarMapsMergeByClockTombstoneAndBytes() {
+        listOf("unread_boundaries", "waiting_sessions", "inbox_excluded").forEach { field ->
+            val older = sidebar(field, mapOf("s" to SyncEntity("s", 10, null, sidebarValue(field, 1)), "only-left" to SyncEntity("only-left", 3, null, sidebarValue(field, 3))))
+            val newer = sidebar(field, mapOf("s" to SyncEntity("s", 20, null, sidebarValue(field, 2))))
+            listOf(MultibotSyncMerge.merge(older, newer), MultibotSyncMerge.merge(newer, older)).forEach { merged ->
+                assertEquals(field, 20L, pick(field, merged).getValue("s").updatedAtMs)
+                assertEquals(field, setOf("s", "only-left"), pick(field, merged).keys)
+            }
+
+            val live = sidebar(field, mapOf("s" to SyncEntity("s", 30, null, sidebarValue(field, 1))))
+            val dead = sidebar(field, mapOf("s" to SyncEntity("s", 30, 30, null)))
+            assertTrue(field, pick(field, MultibotSyncMerge.merge(live, dead)).getValue("s").deleted)
+            assertTrue(field, pick(field, MultibotSyncMerge.merge(dead, live)).getValue("s").deleted)
+
+            val a = sidebar(field, mapOf("s" to SyncEntity("s", 40, null, sidebarValue(field, 1))))
+            val b = sidebar(field, mapOf("s" to SyncEntity("s", 40, null, sidebarValue(field, 2))))
+            assertTrue(field, pick(field, MultibotSyncMerge.merge(a, b)).getValue("s").sameContent(pick(field, MultibotSyncMerge.merge(b, a)).getValue("s")))
+        }
+    }
+
+    @Test
+    fun legacyRemoteNeverClearsLocalSidebarState() {
+        val local = SyncSnapshot(
+            sectionCollapse = collapse(1, pinned = true),
+            unreadBoundaries = mapOf("s" to SyncEntity("s", 1, null, sidebarValue("unread_boundaries", 1))),
+            waitingSessions = mapOf("s" to SyncEntity("s", 1, null, sidebarValue("waiting_sessions", 1))),
+            inboxExcluded = mapOf("s" to SyncEntity("s", 1, null, true)),
+        )
+        val legacy = SyncSnapshot.parse("""{"schema_version":1,"hosts":{},"workspaces":{},"groups":{},"session_meta":{},"favorites":{},"inbox_splits":null,"favicon_hashes":{}}""".toByteArray())
+        assertTrue(MultibotSyncMerge.merge(local, legacy).sameContent(local))
+        assertTrue(MultibotSyncMerge.differs(local, legacy))
+    }
 }
