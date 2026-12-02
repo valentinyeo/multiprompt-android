@@ -566,7 +566,7 @@ class SessionReaderConnection(
         val session = multibotSession ?: return false
         val history = multibotHistory ?: (chatHistory(agent, session.workingDirectory) as MultibotHistoryReader)
         history.clearQueued(prompt.queueId)
-        _state.update { it.copy(sending = true, actionError = null) }
+        _state.update { it.copy(actionError = null) }
         scope.launch {
             var settled = false
             try {
@@ -587,8 +587,6 @@ class SessionReaderConnection(
             } catch (failure: Exception) {
                 if (!settled) history.recordQueued(prompt.queueId, prompt.text)
                 _state.update { it.copy(failedActions = it.failedActions + 1, actionError = failure.message ?: MultibotProtocol.UNKNOWN_DELIVERY) }
-            } finally {
-                _state.update { it.copy(sending = false) }
             }
         }
         return true

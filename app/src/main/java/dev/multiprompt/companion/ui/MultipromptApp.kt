@@ -4081,12 +4081,10 @@ internal fun ReaderScreen(
     }
     val sendAgainPrompt: (MultibotQueuedPrompt) -> Unit = { queued ->
         if (queued.text.isNotBlank() && !reader.sending) {
-            pendingPromptAction = reader.completedActions
             if (connection.forceSendQueued(queued)) {
                 onSessionInteraction()
                 onSessionInput()
             } else {
-                pendingPromptAction = null
                 android.widget.Toast.makeText(context, "Could not send now", android.widget.Toast.LENGTH_SHORT).show()
             }
         }

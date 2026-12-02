@@ -92,7 +92,7 @@ data class ChatHistory(
             else -> page.messages.associateBy { it.id }.values.toList()
         }
         val keepStart = reconnectTail && kept.isNotEmpty()
-        val live = if (older) multibotQueued else reconcileMultibotQueued(multibotQueued, messages)
+        val live = if (older) multibotQueued else reconcileMultibotQueued(multibotQueued.filterNot { it.text.isBlank() }, messages)
         return copy(sid = page.sessionId, multibotHostId = hostId, multibotMessages = messages,
             start = if (keepStart) start else page.oldestOffset ?: 0, offset = if (older) offset else page.latestOffset ?: 0,
             more = if (keepStart) true else page.hasMore, probe = page.probeSha256 ?: probe, multibotTodos = if (older) multibotTodos else page.todos,
@@ -108,15 +108,24 @@ data class ChatHistory(
         require(sid == append.sessionId)
         val patched = multibotMessages.associateByTo(LinkedHashMap()) { it.id }
         append.messages.forEach { patched[it.id] = it }
-        return copy(multibotMessages = patched.values.toList(), offset = append.latestOffset ?: offset,
-            probe = append.probeSha256 ?: probe, multibotTodos = append.todos)
+        val messages = patched.values.toList()
+        return copy(multibotMessages = messages, offset = append.latestOffset ?: offset,
+            probe = append.probeSha256 ?: probe, multibotTodos = append.todos,
+            multibotQueued = reconcileMultibotQueued(multibotQueued, messages))
     }
 
     private fun reconcileMultibotQueued(
         queued: List<MultibotQueuedPrompt>,
         messages: List<MultibotMessage>,
-    ): List<MultibotQueuedPrompt> = queued.filterNot { item ->
-        item.text.isBlank() || messages.any { it.role == "user" && MessageIdentity.same(MessageIdentity.text(it.text), MessageIdentity.text(item.text)) }
+    ): List<MultibotQueuedPrompt> {
+        if (queued.isEmpty()) return queued
+        val trailing = messages.indexOfLast { it.role == "user" }
+        val live = queued.filterNot { item ->
+            messages.withIndex().any { (index, message) ->
+                MessageIdentity.queuedPromptMatchesMessage(item.queueId, item.text, message, index == trailing)
+            }
+        }
+        return if (live.size == queued.size) queued else live
     }
 
     private fun transcript(source: List<Row>): List<ChatHistoryMessage> {
