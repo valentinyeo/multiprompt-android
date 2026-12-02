@@ -137,6 +137,34 @@ class MultibotQueuedTrayTest {
         }
     }
 
+    @Test fun sendNowNeverHoldsTheComposerWhileItRuns(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        val session = MultibotSessionSummary("s", "claude", "Demo", "/repo", "/p.jsonl", 1000, false).toTmuxSession("h")
+        val reader = reader(connection, session)
+        val lease = reader.observe(pane = false)
+        try {
+            reader.start()
+            val chat = reader.chatHistory(AgentKind.CLAUDE, "/repo")
+            transport.next("watch_session")
+            transport.emit("""{"event":"history","session_id":"s","messages":[]}""")
+            withTimeout(5_000) { chat.state.first { it.loaded } }
+            (chat as MultibotHistoryReader).recordQueued("q-7", "Jump the line")
+            assertTrue(reader.forceSendQueued(MultibotQueuedPrompt("q-7", "Jump the line")))
+            assertFalse(reader.state.value.sending)
+            assertTrue(chat.state.value.history.multibotQueued.isEmpty())
+            transport.next("cancel_queued_prompt")
+            assertFalse(reader.state.value.sending)
+            transport.emit("""{"event":"prompt_status","session_id":"s","message_id":"q-7","status":"canceled"}""")
+            transport.next("steer_session")
+            assertFalse(reader.state.value.sending)
+            transport.emit("""{"event":"prompt_status","session_id":"s","message_id":"q-7","status":"forcing","detail":"Stopped chat"}""")
+            withTimeout(5_000) { reader.state.first { it.completedActions == 1L } }
+            assertFalse(reader.state.value.sending)
+            assertEquals(null, reader.state.value.actionError)
+        } finally { lease.close(); reader.close(); connection.close() }
+    }
+
     @Test fun sendNowPutsTheItemBackWhenTheDaemonAlreadyRanIt(): Unit = runBlocking {
         val transport = Transport()
         val connection = MultibotConnection("h", { transport }, 5_000)
