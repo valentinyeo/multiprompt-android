@@ -33,6 +33,31 @@ class WorkspaceArchiveStoreTest {
         selectedWorkspaceId = selected,
     )
 
+    @Test fun workspaceHiddenOnDesktopIsArchivedAndReturnsWhenWoken() {
+        val store = WorkspaceStore(context)
+        assertEquals(setOf("Work"), store.syncHidden(setOf("Work")))
+        assertEquals(setOf("Work"), WorkspaceStore(context).syncHidden(setOf("Work")))
+        assertEquals(emptySet<String>(), WorkspaceStore(context).syncHidden(emptySet()))
+        assertEquals(emptySet<String>(), store.archivedIds())
+    }
+
+    @Test fun wakingOnDesktopKeepsWorkspacesArchivedOnThePhone() {
+        val store = WorkspaceStore(context)
+        store.archive("Home")
+        assertEquals(setOf("Home", "Work"), store.syncHidden(setOf("Work")))
+        assertEquals(setOf("Home"), store.syncHidden(emptySet()))
+        assertEquals(setOf("Home"), store.syncHidden(emptySet()))
+    }
+
+    @Test fun aDesktopHiddenWorkspaceLeavesTheStripAndReturnsWhenWoken() {
+        val store = WorkspaceStore(context)
+        val hidden = state(selected = "Work").withArchivedWorkspaceIds(store.syncHidden(setOf("Work")))
+        assertFalse("Work" in hidden.visibleWorkspaceSplitIds)
+        assertFalse(hidden.selectedWorkspaceId == "Work")
+        val woken = hidden.withArchivedWorkspaceIds(store.syncHidden(emptySet()))
+        assertTrue("Work" in woken.visibleWorkspaceSplitIds)
+    }
+
     @Test fun aFreshInstallHasNothingArchived() {
         assertEquals(emptySet<String>(), WorkspaceStore(context).archivedIds())
     }

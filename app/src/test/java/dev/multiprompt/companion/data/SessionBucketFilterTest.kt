@@ -40,6 +40,34 @@ class SessionBucketFilterTest {
     }
 
     @Test
+    fun chatHibernatedOnDesktopSitsOnlyInHibernated() {
+        val desktop = session("desktop", multibot = true)
+        val hibernatedKeys = setOf(key(desktop))
+        assertFalse(SessionBucketFilter.inBucket(desktop, SessionBucket.OPEN, emptySet(), hibernatedKeys))
+        assertFalse(SessionBucketFilter.inBucket(desktop, SessionBucket.WAITING, setOf(key(desktop)), hibernatedKeys))
+        assertTrue(SessionBucketFilter.inBucket(desktop, SessionBucket.ARCHIVE, emptySet(), hibernatedKeys))
+        assertEquals(SessionBucket.ARCHIVE, SessionBucketFilter.bucketOf(desktop, setOf(key(desktop)), hibernatedKeys))
+        assertEquals(SessionBucket.WAITING, SessionBucketFilter.bucketOf(desktop, setOf(key(desktop))))
+        assertTrue(SessionBucketFilter.inBucket(desktop, SessionBucket.OPEN, emptySet()))
+    }
+
+    @Test
+    fun hibernatedKeysMoveAChatFromTheInboxListToTheHibernatedList() {
+        val open = session("open")
+        val desktop = session("desktop", multibot = true)
+        val all = listOf(open, desktop)
+        val hibernatedKeys = setOf(key(desktop))
+        assertEquals(
+            listOf(open),
+            SessionBucketFilter.visible(all, SessionBucket.OPEN, emptySet(), emptySet(), false, hibernatedKeys = hibernatedKeys),
+        )
+        assertEquals(
+            listOf(desktop),
+            SessionBucketFilter.visible(all, SessionBucket.ARCHIVE, emptySet(), emptySet(), false, hibernatedKeys = hibernatedKeys),
+        )
+    }
+
+    @Test
     fun dissolvedBucketHoldsNoLiveSession() {
         val open = session("open")
         assertFalse(SessionBucketFilter.inBucket(open, SessionBucket.DISSOLVED, emptySet()))

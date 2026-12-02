@@ -260,4 +260,88 @@ class MultibotSyncApplyTest {
         assertEquals("icon.png", applied.favicons[SessionReadStore.key("host-1", "work")])
         assertEquals("host.example", applied.hosts.single().hostname)
     }
+
+    private val now = 1_000_000L
+
+    private fun hibernatedKeys(meta: JSONObject): Set<String> = MultibotSyncApply.apply(
+        SyncSnapshot(sessionMeta = mapOf("vps:claude:work" to entity("vps:claude:work", 10, meta))),
+        listOf(profile),
+        layout,
+        mapping,
+        listOf(session),
+        now,
+    ).hibernatedSessionKeys
+
+    @Test
+    fun chatHibernatedIndefinitelyOnDesktopIsHibernatedOnAndroid() {
+        assertEquals(
+            setOf(SessionReadStore.key("host-1", "work")),
+            hibernatedKeys(JSONObject().put("hibernated_indefinitely", true)),
+        )
+    }
+
+    @Test
+    fun chatHibernatedUntilALaterTimeStaysHibernatedUntilThen() {
+        assertEquals(
+            setOf(SessionReadStore.key("host-1", "work")),
+            hibernatedKeys(JSONObject().put("remind_at_ms", now + 60_000)),
+        )
+    }
+
+    @Test
+    fun chatWhoseTimedHibernateHasPassedIsAwake() {
+        assertEquals(emptySet<String>(), hibernatedKeys(JSONObject().put("remind_at_ms", now)))
+        assertEquals(emptySet<String>(), hibernatedKeys(JSONObject().put("remind_at_ms", now - 1)))
+    }
+
+    @Test
+    fun chatWokenOnDesktopIsAwake() {
+        assertEquals(emptySet<String>(), hibernatedKeys(JSONObject().put("hibernated_indefinitely", false)))
+        assertEquals(emptySet<String>(), hibernatedKeys(JSONObject()))
+    }
+
+    private fun workspace(id: String, name: String, extra: JSONObject.() -> Unit = {}) =
+        id to entity(id, 10, JSONObject().put("id", id).put("name", name).put("position", 0).apply(extra))
+
+    @Test
+    fun snoozedAndArchivedDesktopWorkspacesAreHiddenAndWokenOnesAreNot() {
+        val merged = SyncSnapshot(
+            workspaces = mapOf(
+                workspace("ws-forever", "Forever") { put("snoozed", true) },
+                workspace("ws-timed", "Timed") { put("snoozed", true).put("snoozed_until_ms", now + 60_000) },
+                workspace("ws-expired", "Expired") { put("snoozed", true).put("snoozed_until_ms", now) },
+                workspace("ws-woken", "Woken") { put("snoozed", false).put("snoozed_until_ms", now + 60_000) },
+                workspace("ws-archived", "Archived") { put("archived", true) },
+                workspace("ws-plain", "Plain"),
+            ),
+        )
+        val applied = MultibotSyncApply.apply(merged, listOf(profile), layout, mapping, listOf(session), now)
+        assertEquals(setOf("Forever", "Timed", "Archived"), applied.hiddenWorkspaces)
+        assertEquals(setOf("Forever", "Timed", "Expired", "Woken", "Archived", "Plain"), applied.syncedWorkspaceNames)
+    }
+
+    @Test
+    fun timedWorkspaceSnoozeEndsOnItsOwn() {
+        val merged = SyncSnapshot(
+            workspaces = mapOf(workspace("ws-timed", "Timed") { put("snoozed", true).put("snoozed_until_ms", now + 60_000) }),
+        )
+        val before = MultibotSyncApply.apply(merged, listOf(profile), layout, mapping, listOf(session), now)
+        val after = MultibotSyncApply.apply(merged, listOf(profile), layout, mapping, listOf(session), now + 60_000)
+        assertEquals(setOf("Timed"), before.hiddenWorkspaces)
+        assertEquals(emptySet<String>(), after.hiddenWorkspaces)
+        assertEquals(setOf("Timed"), after.syncedWorkspaceNames)
+    }
+
+    @Test
+    fun deletedOrInvalidWorkspacesAreNeitherSyncedNorHidden() {
+        val merged = SyncSnapshot(
+            workspaces = mapOf(
+                "ws-gone" to SyncEntity("ws-gone", 20, 20, null),
+                workspace("ws-long", "x".repeat(40)) { put("snoozed", true) },
+            ),
+        )
+        val applied = MultibotSyncApply.apply(merged, listOf(profile), layout, mapping, listOf(session), now)
+        assertEquals(emptySet<String>(), applied.hiddenWorkspaces)
+        assertEquals(emptySet<String>(), applied.syncedWorkspaceNames)
+    }
 }

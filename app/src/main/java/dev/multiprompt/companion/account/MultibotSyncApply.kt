@@ -15,6 +15,9 @@ data class SyncApplied(
     val sectionCollapse: SyncSectionCollapse? = null,
     val unreadBoundaries: Map<String, SyncEntity> = emptyMap(),
     val waitingSessions: Map<String, SyncEntity> = emptyMap(),
+    val hibernatedSessionKeys: Set<String> = emptySet(),
+    val hiddenWorkspaces: Set<String> = emptySet(),
+    val syncedWorkspaceNames: Set<String> = emptySet(),
 )
 
 object MultibotSyncApply {
@@ -25,6 +28,7 @@ object MultibotSyncApply {
         layout: AccountLayout?,
         mapping: Map<Int, HostProfile>,
         sessions: List<TmuxSession>,
+        nowMs: Long = System.currentTimeMillis(),
     ): SyncApplied {
         val workspaces = merged.workspaces.values.mapNotNull(SyncWorkspaceValue::read)
             .sortedWith(compareBy({ it.position }, { it.name.lowercase() }))
@@ -52,6 +56,9 @@ object MultibotSyncApply {
             sectionCollapse = SyncSectionCollapse.read(merged.sectionCollapse),
             unreadBoundaries = byAndroid(merged.unreadBoundaries, androidByCanonical),
             waitingSessions = byAndroid(merged.waitingSessions, androidByCanonical),
+            hibernatedSessionKeys = metaByAndroid.filterValues { it.isHibernatedAt(nowMs) }.keys,
+            hiddenWorkspaces = workspaces.filter { it.isHiddenAt(nowMs) }.mapNotNull { it.name.takeIf(::validWorkspaceName) }.toSet(),
+            syncedWorkspaceNames = workspaces.mapNotNull { it.name.takeIf(::validWorkspaceName) }.toSet(),
         )
     }
 

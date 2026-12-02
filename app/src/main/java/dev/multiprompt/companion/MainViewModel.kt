@@ -155,6 +155,7 @@ data class AppUiState(
     val unreadCounts: Map<String, Int> = emptyMap(),
     val repliedSessionKeys: Set<String> = emptySet(),
     val archivedSessionKeys: Set<String> = emptySet(),
+    val syncedHibernatedSessionKeys: Set<String> = emptySet(),
     val reminderDueSessionKeys: Set<String> = emptySet(),
     val pinnedSessionKeys: List<String> = emptyList(),
     val sessionBucket: SessionBucket = SessionBucket.OPEN,
@@ -943,6 +944,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 unreadSessionKeys = it.unreadSessionKeys.filterNot { key -> key.startsWith(sessionPrefix) }.toSet(),
                 unreadCounts = it.unreadCounts.filterKeys { key -> !key.startsWith(sessionPrefix) },
                 archivedSessionKeys = it.archivedSessionKeys.filterNot { key -> key.startsWith(sessionPrefix) }.toSet(),
+                syncedHibernatedSessionKeys = it.syncedHibernatedSessionKeys.filterNot { key -> key.startsWith(sessionPrefix) }.toSet(),
                 pinnedSessionKeys = remainingPins,
                 sessionWorkspaceIds = it.sessionWorkspaceIds.filterKeys { key -> !key.startsWith(sessionPrefix) },
                 sessionInteractionEpochSeconds = it.sessionInteractionEpochSeconds.filterKeys { key -> !key.startsWith(sessionPrefix) },
@@ -3076,6 +3078,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .mapTo(mutableSetOf()) { it.first }
         val archived = plans.filterValues { it.archive != null }.keys
         val restored = plans.filterValues { it.restore }.keys
+        val archivedWorkspaces = applied.syncedWorkspaceNames.takeIf { it.isNotEmpty() }
+            ?.let { workspaceStore.syncHidden(applied.hiddenWorkspaces) } ?: state.archivedWorkspaceIds
         _state.update {
             it.copy(
                 hosts = hosts.load(),
@@ -3085,8 +3089,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 unreadSessionKeys = it.unreadSessionKeys - plans.keys + nowUnread,
                 unreadCounts = it.unreadCounts - (plans.keys - nowUnread),
                 archivedSessionKeys = it.archivedSessionKeys - restored + archived,
-            )
+                syncedHibernatedSessionKeys = applied.hibernatedSessionKeys,
+            ).let { next ->
+                if (archivedWorkspaces == next.archivedWorkspaceIds) next else next.withArchivedWorkspaceIds(archivedWorkspaces)
+            }
         }
+        if (archivedWorkspaces != state.archivedWorkspaceIds) workspaceStore.saveSelectedSplitId(_state.value.selectedWorkspaceId)
     }
 
     override fun onCleared() {
@@ -3112,6 +3120,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         archivedKeys = state.archivedSessionKeys,
         unreadKeys = state.unreadSessionKeys,
         unreadOnly = state.unreadOnly,
+        hibernatedKeys = state.syncedHibernatedSessionKeys,
     )
         .filterNot { isHiddenAsMuted(it, state.accountLayout, state.accountHosts, state.selectedWorkspaceId) }
         .filter { session ->

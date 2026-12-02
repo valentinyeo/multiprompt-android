@@ -23,8 +23,9 @@ object InboxSplitFilter {
         archivedKeys: Set<String>,
         sessionWorkspaceIds: Map<String, String>,
         isMuted: (TmuxSession) -> Boolean,
+        hibernatedKeys: Set<String> = emptySet(),
     ): Int = sessions.count { session ->
-        SessionBucketFilter.inBucket(session, SessionBucket.OPEN, archivedKeys) &&
+        SessionBucketFilter.inBucket(session, SessionBucket.OPEN, archivedKeys, hibernatedKeys) &&
             !isMuted(session) &&
             accepts(
                 selectedWorkspaceId = splitId,
