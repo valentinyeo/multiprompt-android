@@ -346,6 +346,22 @@ class MultibotSyncApplyTest {
         assertEquals(emptySet<String>(), applied.syncedWorkspaceNames)
     }
 
+    @Test
+    fun deletedWorkspaceLeavesNoSyncedNameOrSessionAssignment() {
+        val merged = SyncSnapshot(
+            workspaces = mapOf(
+                "ws-gone" to SyncEntity("ws-gone", 20, 20, null),
+                workspace("ws-app", "App"),
+            ),
+            sessionMeta = mapOf(
+                "vps:claude:work" to entity("vps:claude:work", 20, JSONObject().put("workspace_id", "ws-gone")),
+            ),
+        )
+        val applied = MultibotSyncApply.apply(merged, listOf(profile), layout, mapping, listOf(session), now)
+        assertEquals(listOf("App"), applied.syncedWorkspaces)
+        assertTrue(applied.sessionWorkspaces.isEmpty())
+    }
+
     private val fourth = HostProfile(
         id = "host-4",
         label = "Fourth",

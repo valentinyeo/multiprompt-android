@@ -1,0 +1,1 @@
+Keep deleted Desktop workspaces removed after sync

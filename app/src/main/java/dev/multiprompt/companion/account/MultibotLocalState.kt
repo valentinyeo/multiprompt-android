@@ -22,7 +22,7 @@ object MultibotLocalState {
         val androidToCanonical = MultibotSyncApply.canonicalKeys(profiles, mapping, sessions)
             .entries.associate { (canonical, android) -> android to canonical }
         val layoutOrEmpty = layout?.workspaces.orEmpty()
-        val orderedWorkspaces = if (syncedWorkspaces.isEmpty()) layoutOrEmpty else (syncedWorkspaces + layoutOrEmpty).distinct()
+        val orderedWorkspaces = syncedWorkspaces.ifEmpty { layoutOrEmpty }.distinct()
         val assigned = syncedSessionWorkspaces.filterValues { it in orderedWorkspaces }
         val tabs = layout?.tabs.orEmpty().mapNotNull { tab ->
             val hostId = mapping[tab.host]?.id ?: return@mapNotNull null
@@ -57,7 +57,7 @@ object MultibotLocalState {
             sessions = (tabs.map { (tab, androidKey, canonical) ->
                 SyncLocalSession(
                     key = canonical,
-                    workspaceName = (assigned[androidKey] ?: tab.workspace).takeIf(String::isNotBlank),
+                    workspaceName = (assigned[androidKey] ?: tab.workspace).takeIf { it in orderedWorkspaces },
                     groupName = tab.group?.takeIf(String::isNotBlank),
                     pinned = canonical in pinned,
                     muted = tab.muted == true,
