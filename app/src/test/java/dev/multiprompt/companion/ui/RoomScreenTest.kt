@@ -136,6 +136,59 @@ class RoomScreenTest {
         assertLink(text, "https://example.com/docs", "https://example.com/docs")
     }
 
+    @Test fun aNewMentionHidesItsIdAndShowsAMentionChip() {
+        showLines(listOf(RoomLine(1, null, "Ask @HT Product Lead{m1} to review")))
+        val text = shownText("Ask @HT Product Lead to review")
+        assertNoRawSyntax("{m1}")
+        assertMentionChip(text, "@HT Product Lead")
+    }
+
+    @Test fun aLegacyAliasMentionShowsAMentionChip() {
+        showLines(listOf(RoomLine(1, room.members[0], "Over to @sf-design-lead for the mock")))
+        val text = shownText("Over to @sf-design-lead for the mock")
+        assertMentionChip(text, "@sf-design-lead")
+    }
+
+    @Test fun roomMentionChatsCoverNamesAndDistinctAliases() {
+        val members = room.members + RoomMember("m3", "Solo", "Solo", 2) + RoomMember("m4", "", "Blank Alias", 3)
+        assertEquals(
+            listOf("HT Product Lead" to "m1", "ht-product-lead" to "m1", "SF Design Lead" to "m2", "sf-design-lead" to "m2", "Solo" to "m3", "Blank Alias" to "m4"),
+            roomMentionChats(members).map { it.name to it.session },
+        )
+        assertEquals(4, roomMentionChats(members).single { it.name == "sf-design-lead" }.workspaceColor)
+    }
+
+    @Test fun aMemberPillInsertsItsMentionIntoTheDraft() {
+        assertEquals("@sf-design-lead ", roomDraftWithMention("", "sf-design-lead"))
+        assertEquals("hi @sf-design-lead ", roomDraftWithMention("hi", "sf-design-lead"))
+        assertEquals("hi @sf-design-lead ", roomDraftWithMention("hi ", "sf-design-lead"))
+        assertEquals("hi @sf-design-lead ", roomDraftWithMention("hi @sf", "sf-design-lead"))
+    }
+
+    @Test fun tappingAMemberPillMentionsItAndSendsTheDraft() {
+        var sent = ""
+        compose.setContent {
+            MultipromptTheme(sunlight = false, material3 = false) {
+                Surface {
+                    RoomScreen(room, emptyList(), loading = false, exhausted = false, error = null, onLoadOlder = {}, onSend = { sent = it }, onBack = {})
+                }
+            }
+        }
+        compose.onNodeWithText("Message Launch room").performTextInput("hello")
+        compose.onNodeWithText("@SF Design Lead").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("hello @sf-design-lead ").assertIsDisplayed().performTextInput("now")
+        compose.onNodeWithText("Send").performClick()
+        compose.waitForIdle()
+        assertEquals("hello @sf-design-lead now", sent)
+    }
+
+    private fun assertMentionChip(text: AnnotatedString, label: String) {
+        val chip = text.getStringAnnotations(0, text.length).single { it.tag == "androidx.compose.foundation.text.inlineContent" }
+        assertEquals(label, text.substring(chip.start, chip.end))
+        assertTrue(compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty())
+    }
+
     private fun showLines(lines: List<RoomLine>) {
         compose.setContent {
             MultipromptTheme(sunlight = false, material3 = false) {
