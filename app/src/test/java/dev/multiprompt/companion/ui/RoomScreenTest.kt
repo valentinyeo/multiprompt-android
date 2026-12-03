@@ -17,6 +17,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -232,6 +233,39 @@ class RoomScreenTest {
         compose.onNodeWithText("Send").performClick()
         compose.waitForIdle()
         assertTrue(sent == "hello @sf-design-lead")
+    }
+
+    @Test fun typingAtFloatsTheAgentListOverTheThreadWithoutMovingIt() {
+        var sent = ""
+        compose.setContent {
+            MultipromptTheme(sunlight = false, material3 = false) {
+                Surface {
+                    RoomScreen(
+                        room,
+                        listOf(RoomLine(1, room.members[0], "Morning plan is ready"), RoomLine(2, null, "Thanks, shipping now")),
+                        loading = false,
+                        exhausted = false,
+                        error = null,
+                        onLoadOlder = {},
+                        onSend = { sent = it },
+                        onBack = {},
+                    )
+                }
+            }
+        }
+        val thread = compose.onNodeWithTag("room-thread").fetchSemanticsNode().boundsInRoot
+        val bubble = compose.onNodeWithText("Thanks, shipping now").fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithText("Message Launch room").performTextInput("hello @")
+        compose.waitForIdle()
+        compose.onNodeWithText("@sf-design-lead").assertIsDisplayed()
+        val picker = compose.onNodeWithTag("room-mention-picker").fetchSemanticsNode().boundsInRoot
+        assertEquals("the agent list must not shrink the thread", thread, compose.onNodeWithTag("room-thread").fetchSemanticsNode().boundsInRoot)
+        assertEquals("the agent list must not move a message", bubble, compose.onNodeWithText("Thanks, shipping now").fetchSemanticsNode().boundsInRoot)
+        assertTrue("the agent list floats over the thread: picker=$picker thread=$thread", picker.top >= thread.top && picker.bottom <= thread.bottom)
+        compose.onNodeWithText("@sf-design-lead").performClick()
+        compose.onNodeWithText("Send").performClick()
+        compose.waitForIdle()
+        assertEquals("hello @sf-design-lead", sent)
     }
 
     @Test fun aFailedSendKeepsTheDraftAndASentOneClearsIt() {
