@@ -1,6 +1,7 @@
 package dev.multiprompt.companion.account
 
 import dev.multiprompt.companion.data.SessionReadStore
+import dev.multiprompt.companion.model.HostBackend
 import dev.multiprompt.companion.model.HostProfile
 import dev.multiprompt.companion.model.TmuxSession
 import org.json.JSONObject
@@ -343,5 +344,110 @@ class MultibotSyncApplyTest {
         val applied = MultibotSyncApply.apply(merged, listOf(profile), layout, mapping, listOf(session), now)
         assertEquals(emptySet<String>(), applied.hiddenWorkspaces)
         assertEquals(emptySet<String>(), applied.syncedWorkspaceNames)
+    }
+
+    private val fourth = HostProfile(
+        id = "host-4",
+        label = "Fourth",
+        hostname = "fourth.example",
+        username = "dev",
+        backend = HostBackend.MULTIBOT,
+        backendPinned = true,
+    )
+
+    private val later = TmuxSession(
+        hostId = "host-4",
+        name = "later",
+        windows = 1,
+        attachedClients = 0,
+        lastActivityEpochSeconds = 2,
+        multibotSessionId = "session-4",
+        multibotAgent = "claude",
+    )
+
+    @Test
+    fun mixedCaseHostLabelMatchesDesktopsCanonicalKey() {
+        val mixed = profile.copy(label = "Hetzner")
+        assertEquals("hetzner:claude:work", MultibotSyncKeys.canonical("Hetzner", session))
+        val merged = SyncSnapshot(
+            sessionMeta = mapOf(
+                "hetzner:claude:work" to entity(
+                    "hetzner:claude:work",
+                    10,
+                    JSONObject().put("favicon", "icon.png").put("pinned", true),
+                ),
+            ),
+        )
+        val applied = MultibotSyncApply.apply(merged, listOf(mixed), layout, mapOf(0 to mixed), listOf(session))
+        val key = SessionReadStore.key("host-1", "work")
+        assertEquals("icon.png", applied.favicons[key])
+        assertEquals(true, applied.pins[key])
+    }
+
+    @Test
+    fun multibotSessionOnAHostOutsideTheLegacySlotsTakesDesktopState() {
+        val merged = SyncSnapshot(
+            workspaces = mapOf(
+                "ws-app" to entity("ws-app", 10, JSONObject().put("id", "ws-app").put("name", "App").put("position", 0)),
+            ),
+            sessionMeta = mapOf(
+                "fourth:claude:later" to entity(
+                    "fourth:claude:later",
+                    10,
+                    JSONObject().put("workspace_id", "ws-app").put("favicon", "later.png").put("pinned", true)
+                        .put("hibernated_indefinitely", true),
+                ),
+            ),
+            unreadBoundaries = mapOf(
+                "fourth:claude:later" to entity(
+                    "fourth:claude:later",
+                    10,
+                    JSONObject().put("last_read_assistant_id", "m3").put("last_read_ms", 1_700_000_000_000L),
+                ),
+            ),
+        )
+        val applied = MultibotSyncApply.apply(merged, listOf(profile, fourth), layout, mapping, listOf(session, later))
+        val key = SessionReadStore.key("host-4", "later")
+        assertEquals("App", applied.sessionWorkspaces[key])
+        assertEquals("later.png", applied.favicons[key])
+        assertEquals(true, applied.pins[key])
+        assertTrue(key in applied.hibernatedSessionKeys)
+        assertTrue(key in applied.unreadBoundaries)
+    }
+
+    @Test
+    fun multibotSessionOutsideLegacyTabsStillGetsItsDesktopWorkspace() {
+        val merged = SyncSnapshot(
+            workspaces = mapOf(
+                "ws-design" to entity("ws-design", 10, JSONObject().put("id", "ws-design").put("name", "Design").put("position", 0)),
+            ),
+            sessionMeta = mapOf(
+                "vps:claude:work" to entity("vps:claude:work", 10, JSONObject().put("workspace_id", "ws-design")),
+                "fourth:claude:later" to entity("fourth:claude:later", 10, JSONObject().put("workspace_id", "ws-design")),
+            ),
+        )
+        val applied = MultibotSyncApply.apply(merged, listOf(profile, fourth), layout, mapping, listOf(session, later))
+        assertEquals(
+            mapOf(
+                SessionReadStore.key("host-1", "work") to "Design",
+                SessionReadStore.key("host-4", "later") to "Design",
+            ),
+            applied.sessionWorkspaces,
+        )
+        assertEquals("Design", applied.layout!!.tabs.single().workspace)
+    }
+
+    @Test
+    fun everySyncedWorkspaceSurvivesInDesktopPositionOrder() {
+        val merged = SyncSnapshot(
+            workspaces = (0 until 12).associate { index ->
+                val id = "ws-$index"
+                id to entity(id, 10, JSONObject().put("id", id).put("name", "Space ${11 - index}").put("position", index))
+            },
+        )
+        val applied = MultibotSyncApply.apply(merged, listOf(profile), layout, mapping, listOf(session))
+        assertEquals((0 until 12).map { "Space $it" }, applied.syncedWorkspaces)
+        assertEquals(applied.syncedWorkspaces.toSet(), applied.syncedWorkspaceNames)
+        assertEquals(9, applied.layout!!.workspaces.size)
     }
 }

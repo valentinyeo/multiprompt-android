@@ -55,13 +55,15 @@ object MultibotSyncExport {
                     groups.values.firstOrNull { !it.deleted && (it.liveObject()?.opt("name") as? String) == name }
                         ?.id?.let { value.put("group_id", it) }
                 }
-                if (session.pinned) value.put("pinned", true)
-                value.put("muted", session.muted)
-                    .put("last_used_ms", session.lastUsedMs)
-                session.face?.let { value.put("face", it) } ?: value.remove("face")
-                session.lastInputMs?.let { value.put("last_input_ms", it) } ?: value.remove("last_input_ms")
-                if (session.visits.isEmpty()) value.remove("frequent_visits_ms")
-                else value.put("frequent_visits_ms", JSONArray(session.visits))
+                if (session.layoutOwned) {
+                    if (session.pinned) value.put("pinned", true)
+                    value.put("muted", session.muted)
+                        .put("last_used_ms", session.lastUsedMs)
+                    session.face?.let { value.put("face", it) } ?: value.remove("face")
+                    session.lastInputMs?.let { value.put("last_input_ms", it) } ?: value.remove("last_input_ms")
+                    if (session.visits.isEmpty()) value.remove("frequent_visits_ms")
+                    else value.put("frequent_visits_ms", JSONArray(session.visits))
+                }
             }
             sessionMeta[entity.id] = entity
         }
