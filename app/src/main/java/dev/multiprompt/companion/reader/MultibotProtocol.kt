@@ -61,7 +61,9 @@ object MultibotProtocol {
         data class SessionUpdated(val session: MultibotSessionSummary) : Event
         data class SessionArchived(val sessionId: String, val archived: Boolean) : Event
         data class SendAccepted(val queueId: String?, val clientRequestId: String?, val sessionId: String, val detail: String) : Event
-        data class PromptStatus(val sessionId: String, val messageId: String, val status: String, val detail: String) : Event
+        data class PromptStatus(val sessionId: String, val messageId: String, val status: String, val detail: String,
+            val preview: String? = null) : Event
+        data class PromptQueueSnapshot(val sessionId: String, val items: List<MultibotQueuedPrompt>) : Event
         data class SessionInterrupted(val sessionId: String, val ok: Boolean, val detail: String) : Event
         data class SessionSpawned(val session: MultibotSessionSummary) : Event
         data class Commands(val agent: String, val cwd: String?, val items: List<MultibotSlashCommand>) : Event
@@ -87,7 +89,7 @@ object MultibotProtocol {
             json.put("session_id", id).put("source_path", path).put("agent", agent)
         }
         when (request) {
-            is Request.Hello -> { op("hello"); json.put("client_version", request.clientVersion) }
+            is Request.Hello -> { op("hello"); json.put("client_version", request.clientVersion).put("queue_snapshots", true) }
             is Request.Ping -> { op("ping"); json.put("nonce", request.nonce) }
             is Request.ListSessions -> { op("list_sessions"); json.put("limit", request.limit).put("include_archived", request.includeArchived) }
             is Request.ListLifecycleSessions -> { op("list_lifecycle_sessions"); json.put("limit", request.limit) }
@@ -160,7 +162,9 @@ object MultibotProtocol {
             "session_updated" -> Event.SessionUpdated(summary(json.getJSONObject("session")))
             "session_archived" -> Event.SessionArchived(json.getString("session_id"), json.getBoolean("archived"))
             "send_accepted" -> Event.SendAccepted(json.string("queue_id"), json.string("client_request_id"), json.getString("session_id"), json.optString("detail"))
-            "prompt_status" -> Event.PromptStatus(json.getString("session_id"), json.optString("message_id"), json.getString("status"), json.optString("detail"))
+            "prompt_status" -> Event.PromptStatus(json.getString("session_id"), json.optString("message_id"), json.getString("status"), json.optString("detail"), json.string("preview"))
+            "prompt_queue_snapshot" -> Event.PromptQueueSnapshot(json.getString("session_id"),
+                json.objects("items") { MultibotQueuedPrompt(it.getString("message_id"), it.optString("preview")) })
             "session_interrupted" -> Event.SessionInterrupted(json.getString("session_id"), json.optBoolean("ok"), json.optString("detail"))
             "session_spawned" -> Event.SessionSpawned(summary(json.getJSONObject("session")))
             "commands" -> Event.Commands(json.getString("agent"), json.string("cwd"), json.objects("items", ::slashCommand))
