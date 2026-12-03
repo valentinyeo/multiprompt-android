@@ -7,6 +7,11 @@ import android.os.Looper
 import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -111,6 +116,53 @@ class RoomScreenTest {
         compose.onNodeWithText("SF Design Lead").assertIsDisplayed()
         compose.onNodeWithText("HT Product Lead").assertDoesNotExist()
         capture("room-conversation.png")
+    }
+
+    @Test fun anAgentReplyShowsBoldTextAndAClickableLink() {
+        showLines(listOf(RoomLine(1, room.members[1], "**Bold** and [Open docs](https://example.com)")))
+        val text = shownText("Bold and Open docs")
+        assertNoRawSyntax("**", "](https://", "[Open docs]")
+        val bold = text.spanStyles.single { it.item.fontWeight == FontWeight.Bold }
+        assertEquals("Bold", text.substring(bold.start, bold.end))
+        assertLink(text, "Open docs", "https://example.com")
+    }
+
+    @Test fun myMessageShowsInlineCodeAndAClickableLink() {
+        showLines(listOf(RoomLine(1, null, "Run `make test` then see https://example.com/docs")))
+        val text = shownText("Run make test then see https://example.com/docs")
+        assertNoRawSyntax("`")
+        val code = text.spanStyles.single { it.item.fontFamily == FontFamily.Monospace }
+        assertEquals("make test", text.substring(code.start, code.end))
+        assertLink(text, "https://example.com/docs", "https://example.com/docs")
+    }
+
+    private fun showLines(lines: List<RoomLine>) {
+        compose.setContent {
+            MultipromptTheme(sunlight = false, material3 = false) {
+                Surface {
+                    RoomScreen(room, lines, loading = false, exhausted = false, error = null, onLoadOlder = {}, onBack = {})
+                }
+            }
+        }
+    }
+
+    private fun shownText(label: String): AnnotatedString {
+        val node = compose.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode()
+        return node.config[SemanticsProperties.Text].single { it.text == label }
+    }
+
+    private fun assertNoRawSyntax(vararg pieces: String) {
+        pieces.forEach { piece ->
+            assertTrue(piece, compose.onAllNodesWithText(piece, substring = true).fetchSemanticsNodes().isEmpty())
+        }
+    }
+
+    private fun assertLink(text: AnnotatedString, label: String, url: String) {
+        val link = text.getLinkAnnotations(0, text.length).single()
+        val target = link.item as LinkAnnotation.Url
+        assertEquals(label, text.substring(link.start, link.end))
+        assertEquals(url, target.url)
+        assertTrue(target.linkInteractionListener != null)
     }
 
     @Test fun typingAtOpensTheAgentListAndSendsTheDraft() {

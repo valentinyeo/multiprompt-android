@@ -101,6 +101,7 @@ fun MarkdownText(
     mentionChats: List<MentionChat> = emptyList(),
     onSessionLink: ((String) -> Unit)? = null,
     skills: List<NativeSkill> = emptyList(),
+    fillWidth: Boolean = true,
 ) {
     val blocks = remember(text) { MarkdownParser.parse(LiveMention.visible(text)) }
     val kitColors = kit()
@@ -163,7 +164,7 @@ fun MarkdownText(
         return if (hit != null && length > 0 && hit.start >= at && hit.start < at + length) this.bringIntoViewRequester(bringMatch) else this
     }
     androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(fontFamily = chatFontFamily())) {
-    Column(if (LocalReaderStyle.current) modifier else modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(if (LocalReaderStyle.current || !fillWidth) modifier else modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         var cursor = 0
         blocks.forEachIndexed { blockIndex, block ->
             val piece = MarkdownParser.blockText(block)
