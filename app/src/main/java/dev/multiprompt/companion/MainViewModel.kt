@@ -2875,9 +2875,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!_state.value.signedIn) return "Sign in before editing account workspaces"
         val pending = pendingLayout ?: return "Pull the account layout before editing"
         val trimmed = name.trim()
+        val synced = _state.value.syncedWorkspaces
+        if (old in synced && trimmed != old) {
+            if (trimmed.isEmpty()) return "Enter a workspace name"
+            if (trimmed in synced || trimmed.length > 32 || trimmed.toByteArray(Charsets.UTF_8).size > 31) {
+                return "Workspace names must be unique and at most 31 UTF-8 bytes"
+            }
+        }
         return try {
             saveAccountLayout(pending.renameWorkspace(old, trimmed))
-            if (old in _state.value.syncedWorkspaces) renameSyncedWorkspace(old, trimmed)
+            if (old in synced) renameSyncedWorkspace(old, trimmed)
             syncAccount()
             if (old !in pending.edited.workspaces) syncMultibot(accountGeneration)
             null
@@ -3190,7 +3197,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 mapped.copy(selectedWorkspaceId = if (mapped.selectedWorkspaceId in visible) mapped.selectedWorkspaceId else visible.first())
             }
         }
-        if (archivedWorkspaces != state.archivedWorkspaceIds) workspaceStore.saveSelectedSplitId(_state.value.selectedWorkspaceId)
+        if (archivedWorkspaces != state.archivedWorkspaceIds || _state.value.selectedWorkspaceId != state.selectedWorkspaceId) {
+            workspaceStore.saveSelectedSplitId(_state.value.selectedWorkspaceId)
+        }
     }
 
     override fun onCleared() {
