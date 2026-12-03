@@ -1749,12 +1749,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun moveWorkspaceSplit(workspaceId: String?, delta: Int) {
         if (workspaceId == null || workspaceId == FAVORITES_SPLIT_ID || workspaceId == FREQUENT_SPLIT_ID) return
-        editAccountLayout { layout ->
-            val index = layout.workspaces.indexOf(workspaceId)
-            if (index < 0) layout else layout.copy(workspaces = layout.workspaces.toMutableList().apply {
-                add((index + delta).coerceIn(indices), removeAt(index))
-            })
-        }?.let { error -> _state.update { it.copy(accountError = error) } }
+        val syncedIndex = _state.value.syncedWorkspaces.indexOf(workspaceId)
+        if (syncedIndex >= 0) moveSyncedWorkspaceSplit(syncedIndex, delta)
+        if (syncedIndex < 0 || pendingLayout?.edited?.workspaces.orEmpty().contains(workspaceId)) {
+            editAccountLayout { layout ->
+                val index = layout.workspaces.indexOf(workspaceId)
+                if (index < 0) layout else layout.copy(workspaces = layout.workspaces.toMutableList().apply {
+                    add((index + delta).coerceIn(indices), removeAt(index))
+                })
+            }?.let { error -> _state.update { it.copy(accountError = error) } }
+        } else {
+            syncMultibot(accountGeneration)
+        }
+    }
+
+    private fun moveSyncedWorkspaceSplit(index: Int, delta: Int) {
+        updateSyncedWorkspaces(_state.value.syncedWorkspaces.toMutableList().apply {
+            add((index + delta).coerceIn(indices), removeAt(index))
+        })
     }
 
     fun resetWorkspaceSplitOrder() { publishAccountLayout() }
@@ -1765,8 +1777,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         selectWorkspace(splits[Math.floorMod(index + delta, splits.size)])
     }
 
-    fun createWorkspace(name: String): String? =
-        editAccountLayout { it.copy(workspaces = it.workspaces + name.trim()) }
+    fun createWorkspace(name: String): String? {
+        val trimmed = name.trim()
+        val synced = _state.value.syncedWorkspaces
+        if (synced.isEmpty()) return editAccountLayout { it.copy(workspaces = it.workspaces + trimmed) }
+        val error = when {
+            trimmed.isEmpty() -> "Enter a workspace name"
+            trimmed in synced || trimmed.length > 32 || trimmed.toByteArray(Charsets.UTF_8).size > 31 ->
+                "Workspace names must be unique and at most 31 UTF-8 bytes"
+            else -> null
+        }
+        if (error != null) return error
+        updateSyncedWorkspaces(synced + trimmed)
+        val pending = pendingLayout
+        if (pending != null && pending.edited.workspaces.size < 9) {
+            return editAccountLayout { layout ->
+                if (trimmed in layout.workspaces) layout else layout.copy(workspaces = layout.workspaces + trimmed)
+            }
+        }
+        syncMultibot(accountGeneration)
+        return null
+    }
 
     fun moveSession(session: TmuxSession, workspace: Workspace) {
         if (session.isMultibot) {
@@ -2750,9 +2781,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         publishAccountLayout()
     }
 
-    private fun workspaceModels(current: AppUiState, names: List<String>): List<Workspace> {
-        val ordered = if (current.syncedWorkspaces.isEmpty()) names else (current.syncedWorkspaces + names).distinct()
-        return ordered.map { Workspace(id = it, name = it, hostId = "", remotePath = "") }
+    private fun workspaceModels(current: AppUiState, names: List<String>): List<Workspace> =
+        current.syncedWorkspaces.ifEmpty { names }.distinct()
+            .map { Workspace(id = it, name = it, hostId = "", remotePath = "") }
+
+    private fun updateSyncedWorkspaces(names: List<String>, remap: (AppUiState) -> AppUiState = { it }) {
+        _state.update { current ->
+            val next = remap(current).copy(syncedWorkspaces = names.distinct())
+            val workspaces = workspaceModels(next, emptyList())
+            next.copy(workspaces = workspaces, workspaceSplitIds = listOf(null) + workspaces.map { it.id })
+        }
     }
 
     private fun publishAccountLayout(photosChanged: Boolean = false) {
@@ -2760,8 +2798,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { current ->
             val mapping = AccountHostMap.resolve(current.hosts, accountStore.hostOverrides())
             val workspaces = workspaceModels(current, layout?.workspaces.orEmpty())
-            val assignments = AccountHostMap.workspaceAssignments(current.sessions, layout, mapping) +
-                current.syncedSessionWorkspaces
+            val activeWorkspaceNames = workspaces.mapTo(mutableSetOf()) { it.name }
+            val assignments = (AccountHostMap.workspaceAssignments(current.sessions, layout, mapping) +
+                current.syncedSessionWorkspaces).filterValues { it in activeWorkspaceNames }
             if (layout != null) {
                 sessionReads.applySharedBotLooks(layout.tabs.mapNotNull { tab ->
                     AccountHostMap.sessionKey(tab, current.sessions, mapping)?.let { it to (tab.face to tab.color) }
@@ -2835,11 +2874,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun renameAccountWorkspace(old: String, name: String): String? {
         if (!_state.value.signedIn) return "Sign in before editing account workspaces"
         val pending = pendingLayout ?: return "Pull the account layout before editing"
+        val trimmed = name.trim()
         return try {
-            saveAccountLayout(pending.renameWorkspace(old, name))
+            saveAccountLayout(pending.renameWorkspace(old, trimmed))
+            if (old in _state.value.syncedWorkspaces) renameSyncedWorkspace(old, trimmed)
             syncAccount()
+            if (old !in pending.edited.workspaces) syncMultibot(accountGeneration)
             null
         } catch (e: Exception) { e.message ?: "Could not save account edit" }
+    }
+
+    private fun renameSyncedWorkspace(old: String, name: String) {
+        updateSyncedWorkspaces(_state.value.syncedWorkspaces.map { if (it == old) name else it }) { current ->
+            current.copy(
+                syncedSessionWorkspaces = current.syncedSessionWorkspaces.mapValues { (_, workspace) ->
+                    if (workspace == old) name else workspace
+                },
+                sessionWorkspaceIds = current.sessionWorkspaceIds.mapValues { (_, workspace) ->
+                    if (workspace == old) name else workspace
+                },
+                selectedWorkspaceId = if (current.selectedWorkspaceId == old) name else current.selectedWorkspaceId,
+            )
+        }
     }
 
     fun renameAccountGroup(old: String, name: String): String? = editAccountLayout { it.renameGroup(old, name.trim()) }
@@ -3120,15 +3176,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 syncedWorkspaces = syncedWorkspaces,
                 syncedSessionWorkspaces = applied.sessionWorkspaces,
             )
-            val workspaces = workspaceModels(next, next.workspaces.map { it.name })
+            val workspaces = workspaceModels(next, next.accountLayout?.workspaces.orEmpty())
+            val activeWorkspaceNames = workspaces.mapTo(mutableSetOf()) { it.name }
             val mapped = next.copy(
                 workspaces = workspaces,
                 workspaceSplitIds = listOf(null) + workspaces.map { it.id },
-                sessionWorkspaceIds = AccountHostMap.workspaceAssignments(next.sessions, next.accountLayout, mapping) +
-                    applied.sessionWorkspaces,
+                sessionWorkspaceIds = (AccountHostMap.workspaceAssignments(next.sessions, next.accountLayout, mapping) +
+                    applied.sessionWorkspaces).filterValues { it in activeWorkspaceNames },
             )
-            if (archivedWorkspaces == mapped.archivedWorkspaceIds) mapped
-            else mapped.withArchivedWorkspaceIds(archivedWorkspaces)
+            if (archivedWorkspaces != mapped.archivedWorkspaceIds) mapped.withArchivedWorkspaceIds(archivedWorkspaces)
+            else {
+                val visible = mapped.visibleWorkspaceSplitIds
+                mapped.copy(selectedWorkspaceId = if (mapped.selectedWorkspaceId in visible) mapped.selectedWorkspaceId else visible.first())
+            }
         }
         if (archivedWorkspaces != state.archivedWorkspaceIds) workspaceStore.saveSelectedSplitId(_state.value.selectedWorkspaceId)
     }
