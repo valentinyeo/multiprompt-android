@@ -1,0 +1,1 @@
+Android: Apply synced Multibot workspaces and session assignments directly

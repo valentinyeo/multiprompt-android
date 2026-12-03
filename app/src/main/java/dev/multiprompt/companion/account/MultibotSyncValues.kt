@@ -210,6 +210,7 @@ data class SyncLocalSession(
     val lastUsedMs: Long,
     val lastInputMs: Long?,
     val visits: List<Long>,
+    val layoutOwned: Boolean = true,
 )
 
 data class SyncLocalState(

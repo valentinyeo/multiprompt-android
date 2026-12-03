@@ -18,6 +18,8 @@ data class SyncApplied(
     val hibernatedSessionKeys: Set<String> = emptySet(),
     val hiddenWorkspaces: Set<String> = emptySet(),
     val syncedWorkspaceNames: Set<String> = emptySet(),
+    val syncedWorkspaces: List<String> = emptyList(),
+    val sessionWorkspaces: Map<String, String> = emptyMap(),
 )
 
 object MultibotSyncApply {
@@ -35,10 +37,17 @@ object MultibotSyncApply {
         val groups = merged.groups.values.mapNotNull(SyncGroupValue::read)
             .sortedWith(compareBy({ it.position }, { it.name.lowercase() }))
         val metas = merged.sessionMeta.values.mapNotNull(SyncSessionValue::read)
-        val androidByCanonical = canonicalKeys(mapping, sessions)
+        val androidByCanonical = canonicalKeys(profiles, mapping, sessions)
         val canonicalByAndroid = androidByCanonical.entries.associate { (canonical, android) -> android to canonical }
 
         val metaByAndroid = metas.mapNotNull { meta -> androidByCanonical[meta.id]?.let { it to meta } }.toMap()
+        val workspaceNamesById = workspaces.associate { it.id to it.name }
+        val syncedWorkspaces = workspaces.mapNotNull { it.name.takeIf(::validWorkspaceName) }.distinct()
+        val sessionWorkspaces = metaByAndroid.mapNotNull { (android, meta) ->
+            val name = meta.workspaceId?.let { workspaceNamesById[it] }?.takeIf(::validWorkspaceName)
+                ?: return@mapNotNull null
+            android to name
+        }.toMap()
         val favicons = LinkedHashMap<String, String>()
         val pins = LinkedHashMap<String, Boolean>()
         metaByAndroid.forEach { (android, meta) ->
@@ -58,7 +67,9 @@ object MultibotSyncApply {
             waitingSessions = byAndroid(merged.waitingSessions, androidByCanonical),
             hibernatedSessionKeys = metaByAndroid.filterValues { it.isHibernatedAt(nowMs) }.keys,
             hiddenWorkspaces = workspaces.filter { it.isHiddenAt(nowMs) }.mapNotNull { it.name.takeIf(::validWorkspaceName) }.toSet(),
-            syncedWorkspaceNames = workspaces.mapNotNull { it.name.takeIf(::validWorkspaceName) }.toSet(),
+            syncedWorkspaceNames = syncedWorkspaces.toSet(),
+            syncedWorkspaces = syncedWorkspaces,
+            sessionWorkspaces = sessionWorkspaces,
         )
     }
 
@@ -103,8 +114,15 @@ object MultibotSyncApply {
         return next
     }
 
-    fun canonicalKeys(mapping: Map<Int, HostProfile>, sessions: List<TmuxSession>): Map<String, String> = buildMap {
-        mapping.values.distinctBy { it.id }.forEach { host ->
+    fun canonicalKeys(mapping: Map<Int, HostProfile>, sessions: List<TmuxSession>): Map<String, String> =
+        canonicalKeys(emptyList(), mapping, sessions)
+
+    fun canonicalKeys(
+        profiles: List<HostProfile>,
+        mapping: Map<Int, HostProfile>,
+        sessions: List<TmuxSession>,
+    ): Map<String, String> = buildMap {
+        (profiles + mapping.values).distinctBy { it.id }.forEach { host ->
             sessions.filter { it.hostId == host.id }.forEach { session ->
                 put(MultibotSyncKeys.canonical(host.label, session), SessionReadStore.key(session.hostId, session.name))
             }

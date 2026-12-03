@@ -26,6 +26,7 @@ internal fun AppUiState.migrateSession(previous: TmuxSession, updated: TmuxSessi
         syncedHibernatedSessionKeys = syncedHibernatedSessionKeys.map { if (it == from) to else it }.toSet(),
         pinnedSessionKeys = pinnedSessionKeys.map { if (it == from) to else it }.distinct(),
         sessionWorkspaceIds = renameSessionKeys(sessionWorkspaceIds, from, to),
+        syncedSessionWorkspaces = renameSessionKeys(syncedSessionWorkspaces, from, to),
         sessionInteractionEpochSeconds = renameSessionKeys(sessionInteractionEpochSeconds, from, to),
         waitingIdleObservations = renameSessionKeys(waitingIdleObservations, from, to),
         readerSwipeOrder = readerSwipeOrder.map { if (it == from) to else it }.distinct(),

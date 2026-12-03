@@ -189,6 +189,8 @@ data class AppUiState(
     val selectedWorkspaceId: String? = null,
     val workspaceSelectionInitialized: Boolean = false,
     val sessionWorkspaceIds: Map<String, String> = emptyMap(),
+    val syncedWorkspaces: List<String> = emptyList(),
+    val syncedSessionWorkspaces: Map<String, String> = emptyMap(),
     val sessionInteractionEpochSeconds: Map<String, Long> = emptyMap(),
     val creatingSession: Boolean = false,
     val sessionActionError: String? = null,
@@ -947,6 +949,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 syncedHibernatedSessionKeys = it.syncedHibernatedSessionKeys.filterNot { key -> key.startsWith(sessionPrefix) }.toSet(),
                 pinnedSessionKeys = remainingPins,
                 sessionWorkspaceIds = it.sessionWorkspaceIds.filterKeys { key -> !key.startsWith(sessionPrefix) },
+                syncedSessionWorkspaces = it.syncedSessionWorkspaces.filterKeys { key -> !key.startsWith(sessionPrefix) },
                 sessionInteractionEpochSeconds = it.sessionInteractionEpochSeconds.filterKeys { key -> !key.startsWith(sessionPrefix) },
                 waitingIdleObservations = it.waitingIdleObservations.filterKeys { key -> !key.startsWith(sessionPrefix) },
                 sessionEtas = it.sessionEtas.filterKeys { key -> !key.startsWith(sessionPrefix) },
@@ -1333,7 +1336,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             sessionReads.displayName(session)?.let { session.copy(title = it) } ?: session
         }
         val mapping = AccountHostMap.resolve(current.hosts, accountStore.hostOverrides())
-        val sessionWorkspaceIds = AccountHostMap.workspaceAssignments(sessions, current.accountLayout, mapping)
+        val sessionWorkspaceIds = AccountHostMap.workspaceAssignments(sessions, current.accountLayout, mapping) +
+            current.syncedSessionWorkspaces
         val interactionEpochSeconds = current.sessionInteractionEpochSeconds + sessions
             .mapNotNull { session ->
                 sessionReads.lastInteractedAt(session).takeIf { it > 0 }?.let {
@@ -1376,7 +1380,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             sessionReads.restore(session)
             if (woke && !sessionReads.isUnread(session)) sessionReads.markUnread(session, preserveReadBoundary = true)
         }
-        val orderedWorkspaces = current.workspaces
+        val orderedWorkspaces = workspaceModels(current, current.workspaces.map { it.name })
         val workspaceSplitIds = listOf(null) + orderedWorkspaces.map { it.id }
         val visibleSplitIds = current.copy(workspaceSplitIds = workspaceSplitIds).visibleWorkspaceSplitIds
         val selectedWorkspaceId = if (current.selectedWorkspaceId in visibleSplitIds) current.selectedWorkspaceId else visibleSplitIds.first()
@@ -1765,6 +1769,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         editAccountLayout { it.copy(workspaces = it.workspaces + name.trim()) }
 
     fun moveSession(session: TmuxSession, workspace: Workspace) {
+        if (session.isMultibot) {
+            val key = SessionReadStore.key(session.hostId, session.name)
+            _state.update {
+                it.copy(
+                    syncedSessionWorkspaces = it.syncedSessionWorkspaces + (key to workspace.name),
+                    sessionWorkspaceIds = it.sessionWorkspaceIds + (key to workspace.name),
+                )
+            }
+            if (_state.value.accountHosts.none { (_, host) -> host.id == session.hostId }) {
+                syncMultibot(accountGeneration)
+                return
+            }
+        }
         addAccountSession(session, workspace.name)?.let { error -> _state.update { it.copy(accountError = error) } }
     }
 
@@ -2723,6 +2740,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(signedIn = false, accountLayout = null, accountPending = false,
             accountError = null, pendingDevice = null, deviceApprovalBusy = false, deviceApprovalError = null,
             workspaces = emptyList(), workspaceSplitIds = listOf(null), sessionWorkspaceIds = emptyMap(),
+            syncedWorkspaces = emptyList(), syncedSessionWorkspaces = emptyMap(),
             sessionFavicons = emptyMap()) }
         viewModelScope.launch { syncAuth.signOut() }
     }
@@ -2732,12 +2750,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         publishAccountLayout()
     }
 
+    private fun workspaceModels(current: AppUiState, names: List<String>): List<Workspace> {
+        val ordered = if (current.syncedWorkspaces.isEmpty()) names else (current.syncedWorkspaces + names).distinct()
+        return ordered.map { Workspace(id = it, name = it, hostId = "", remotePath = "") }
+    }
+
     private fun publishAccountLayout(photosChanged: Boolean = false) {
         val layout = pendingLayout?.edited
         _state.update { current ->
             val mapping = AccountHostMap.resolve(current.hosts, accountStore.hostOverrides())
-            val workspaces = layout?.workspaces.orEmpty().map { Workspace(id = it, name = it, hostId = "", remotePath = "") }
-            val assignments = AccountHostMap.workspaceAssignments(current.sessions, layout, mapping)
+            val workspaces = workspaceModels(current, layout?.workspaces.orEmpty())
+            val assignments = AccountHostMap.workspaceAssignments(current.sessions, layout, mapping) +
+                current.syncedSessionWorkspaces
             if (layout != null) {
                 sessionReads.applySharedBotLooks(layout.tabs.mapNotNull { tab ->
                     AccountHostMap.sessionKey(tab, current.sessions, mapping)?.let { it to (tab.face to tab.color) }
@@ -3023,6 +3047,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             state.pinnedSessionKeys,
             collapsedSections = state.collapsedSectionKeys,
             reads = state.sessions.associate { SessionReadStore.key(it.hostId, it.name) to sessionReads.storedReadState(it) },
+            syncedWorkspaces = state.syncedWorkspaces,
+            syncedSessionWorkspaces = state.syncedSessionWorkspaces,
         )
         multibotSyncRunning = true
         viewModelScope.launch {
@@ -3080,19 +3106,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val restored = plans.filterValues { it.restore }.keys
         val archivedWorkspaces = applied.syncedWorkspaceNames.takeIf { it.isNotEmpty() }
             ?.let { workspaceStore.syncHidden(applied.hiddenWorkspaces) } ?: state.archivedWorkspaceIds
-        _state.update {
-            it.copy(
+        val syncedWorkspaces = applied.syncedWorkspaces.ifEmpty { state.syncedWorkspaces }
+        _state.update { current ->
+            val next = current.copy(
                 hosts = hosts.load(),
                 pinnedSessionKeys = pins,
-                sessionFavicons = it.sessionFavicons + iconPaths,
-                collapsedSectionKeys = collapsed ?: it.collapsedSectionKeys,
-                unreadSessionKeys = it.unreadSessionKeys - plans.keys + nowUnread,
-                unreadCounts = it.unreadCounts - (plans.keys - nowUnread),
-                archivedSessionKeys = it.archivedSessionKeys - restored + archived,
+                sessionFavicons = current.sessionFavicons + iconPaths,
+                collapsedSectionKeys = collapsed ?: current.collapsedSectionKeys,
+                unreadSessionKeys = current.unreadSessionKeys - plans.keys + nowUnread,
+                unreadCounts = current.unreadCounts - (plans.keys - nowUnread),
+                archivedSessionKeys = current.archivedSessionKeys - restored + archived,
                 syncedHibernatedSessionKeys = applied.hibernatedSessionKeys,
-            ).let { next ->
-                if (archivedWorkspaces == next.archivedWorkspaceIds) next else next.withArchivedWorkspaceIds(archivedWorkspaces)
-            }
+                syncedWorkspaces = syncedWorkspaces,
+                syncedSessionWorkspaces = applied.sessionWorkspaces,
+            )
+            val workspaces = workspaceModels(next, next.workspaces.map { it.name })
+            val mapped = next.copy(
+                workspaces = workspaces,
+                workspaceSplitIds = listOf(null) + workspaces.map { it.id },
+                sessionWorkspaceIds = AccountHostMap.workspaceAssignments(next.sessions, next.accountLayout, mapping) +
+                    applied.sessionWorkspaces,
+            )
+            if (archivedWorkspaces == mapped.archivedWorkspaceIds) mapped
+            else mapped.withArchivedWorkspaceIds(archivedWorkspaces)
         }
         if (archivedWorkspaces != state.archivedWorkspaceIds) workspaceStore.saveSelectedSplitId(_state.value.selectedWorkspaceId)
     }

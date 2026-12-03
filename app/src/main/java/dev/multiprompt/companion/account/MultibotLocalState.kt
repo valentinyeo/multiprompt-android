@@ -16,26 +16,48 @@ object MultibotLocalState {
         pinnedKeys: List<String>,
         collapsedSections: Set<String>? = null,
         reads: Map<String, StoredReadState> = emptyMap(),
+        syncedWorkspaces: List<String> = emptyList(),
+        syncedSessionWorkspaces: Map<String, String> = emptyMap(),
     ): SyncLocalState {
-        val androidToCanonical = MultibotSyncApply.canonicalKeys(mapping, sessions)
+        val androidToCanonical = MultibotSyncApply.canonicalKeys(profiles, mapping, sessions)
             .entries.associate { (canonical, android) -> android to canonical }
+        val layoutOrEmpty = layout?.workspaces.orEmpty()
+        val orderedWorkspaces = if (syncedWorkspaces.isEmpty()) layoutOrEmpty else (syncedWorkspaces + layoutOrEmpty).distinct()
+        val assigned = syncedSessionWorkspaces.filterValues { it in orderedWorkspaces }
         val tabs = layout?.tabs.orEmpty().mapNotNull { tab ->
             val hostId = mapping[tab.host]?.id ?: return@mapNotNull null
-            val canonical = androidToCanonical[SessionReadStore.key(hostId, tab.session)] ?: return@mapNotNull null
-            tab to canonical
+            val androidKey = SessionReadStore.key(hostId, tab.session)
+            val canonical = androidToCanonical[androidKey] ?: return@mapNotNull null
+            Triple(tab, androidKey, canonical)
         }
         val pinned = androidToCanonical.filterKeys { it in pinnedKeys }.values.toSet()
+        val moved = assigned.filterKeys { android -> tabs.none { it.second == android } }
+            .mapNotNull { (android, workspace) ->
+                val canonical = androidToCanonical[android] ?: return@mapNotNull null
+                SyncLocalSession(
+                    key = canonical,
+                    workspaceName = workspace.takeIf(String::isNotBlank),
+                    groupName = null,
+                    pinned = canonical in pinned,
+                    muted = false,
+                    face = null,
+                    lastUsedMs = 0L,
+                    lastInputMs = null,
+                    visits = emptyList(),
+                    layoutOwned = false,
+                )
+            }
         return SyncLocalState(
             hosts = profiles.filterNot { RetiredHosts.isRetired(it.hostname) }
                 .distinctBy { it.label }
                 .map { SyncHostValue(it.label, it.hostname, it.username, it.port, false) },
-            workspaces = layout?.workspaces.orEmpty().withIndex()
+            workspaces = orderedWorkspaces.withIndex()
                 .map { (index, name) -> SyncLocalWorkspace(name, index.toLong()) },
             groups = groups(layout),
-            sessions = tabs.map { (tab, canonical) ->
+            sessions = (tabs.map { (tab, androidKey, canonical) ->
                 SyncLocalSession(
                     key = canonical,
-                    workspaceName = tab.workspace.takeIf(String::isNotBlank),
+                    workspaceName = (assigned[androidKey] ?: tab.workspace).takeIf(String::isNotBlank),
                     groupName = tab.group?.takeIf(String::isNotBlank),
                     pinned = canonical in pinned,
                     muted = tab.muted == true,
@@ -44,9 +66,9 @@ object MultibotLocalState {
                     lastInputMs = tab.input,
                     visits = tab.visits.orEmpty(),
                 )
-            }.distinctBy { it.key },
-            favorites = tabs.filter { it.first.favorite == true }.mapTo(mutableSetOf()) { it.second },
-            unfavorited = tabs.filter { it.first.favorite == false }.mapTo(mutableSetOf()) { it.second },
+            } + moved).distinctBy { it.key },
+            favorites = tabs.filter { it.first.favorite == true }.mapTo(mutableSetOf()) { it.third },
+            unfavorited = tabs.filter { it.first.favorite == false }.mapTo(mutableSetOf()) { it.third },
             inbox = layout?.settings?.let { settings ->
                 SyncInboxValue(
                     frequent = settings["frequent"] ?: true,
