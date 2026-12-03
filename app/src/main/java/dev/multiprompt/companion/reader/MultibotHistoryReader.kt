@@ -63,8 +63,10 @@ class MultibotHistoryReader(
                                             _state.update { it.copy(history = it.history.appendMultibot(event), connected = true, retrying = false, connectionError = null) }
                                             event.working?.let(onWorking)
                                         }
+                                        is MultibotProtocol.Event.PromptQueueSnapshot ->
+                                            _state.update { it.copy(history = it.history.replaceQueuedMultibot(event.items)) }
                                         is MultibotProtocol.Event.PromptStatus -> when (event.status) {
-                                            "queued" -> _state.update { it.copy(history = it.history.queueMultibot(MultibotQueuedPrompt(event.messageId, ""))) }
+                                            "queued" -> _state.update { it.copy(history = it.history.queueMultibot(MultibotQueuedPrompt(event.messageId, event.preview.orEmpty()))) }
                                             "sent", "forcing", "canceled", "cancelled", "not_found" ->
                                                 _state.update { it.copy(history = it.history.dropQueuedMultibot(event.messageId)) }
                                             "failed" -> {

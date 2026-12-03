@@ -1,0 +1,1 @@
+Keep queued prompts synced with server snapshots and clear stale rows

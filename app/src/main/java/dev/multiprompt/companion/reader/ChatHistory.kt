@@ -77,6 +77,17 @@ data class ChatHistory(
         if (multibotQueued.none { it.queueId == queueId }) this
         else copy(multibotQueued = multibotQueued.filterNot { it.queueId == queueId })
 
+    fun replaceQueuedMultibot(items: List<MultibotQueuedPrompt>): ChatHistory {
+        val local = multibotQueued.associateBy { it.queueId }
+        val replaced = items.map { item ->
+            val existing = local[item.queueId]
+            if (existing != null && existing.text.isNotBlank() && item.text.isTruncatedPreview()) existing else item
+        }
+        return if (replaced == multibotQueued) this else copy(multibotQueued = replaced)
+    }
+
+    private fun String.isTruncatedPreview(): Boolean = isBlank() || endsWith("…") || endsWith("...")
+
     fun applyMultibot(hostId: String, page: MultibotProtocol.Event.History, older: Boolean = false, keepOlder: Boolean = false): ChatHistory {
         require(!older || sid == page.sessionId)
         val boundary = page.oldestOffset

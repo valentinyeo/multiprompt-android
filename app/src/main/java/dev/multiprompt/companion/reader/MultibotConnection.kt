@@ -141,6 +141,7 @@ class MultibotConnection internal constructor(
             is MultibotProtocol.Event.History -> deliver(event.sessionId, event)
             is MultibotProtocol.Event.HistoryAppend -> deliver(event.sessionId, event)
             is MultibotProtocol.Event.PromptStatus -> deliver(event.sessionId, event)
+            is MultibotProtocol.Event.PromptQueueSnapshot -> deliver(event.sessionId, event)
             is MultibotProtocol.Event.SessionUpdated, is MultibotProtocol.Event.SessionArchived, is MultibotProtocol.Event.Sessions,
             is MultibotProtocol.Event.SessionSpawned, is MultibotProtocol.Event.HarnessSwitched -> _directory.emit(event)
             else -> Unit

@@ -86,7 +86,7 @@ class MultibotQueuedTrayTest {
         } finally { lease.close(); reader.close(); connection.close() }
     }
 
-    @Test fun editingASettledPromptKeepsItAndSendsNothing(): Unit = runBlocking {
+    @Test fun editingAPromptTheDaemonAlreadySentDropsTheStaleRow(): Unit = runBlocking {
         val transport = Transport()
         val connection = MultibotConnection("h", { transport }, 5_000)
         val session = MultibotSessionSummary("s", "claude", "Demo", "/repo", "/p.jsonl", 1000, false).toTmuxSession("h")
@@ -103,7 +103,7 @@ class MultibotQueuedTrayTest {
             transport.next("cancel_queued_prompt")
             transport.emit("""{"event":"prompt_status","session_id":"s","message_id":"q-3","status":"sent"}""")
             assertEquals(QueuedEdit.Outcome.TooLate, editing.await())
-            assertEquals(listOf(MultibotQueuedPrompt("q-3", "Already running")), chat.state.value.history.multibotQueued)
+            assertTrue(chat.state.value.history.multibotQueued.isEmpty())
             assertEquals(1, transport.sent.count { it == "cancel_queued_prompt" })
             assertFalse(transport.sent.contains("send_prompt"))
         } finally { lease.close(); reader.close(); connection.close() }
@@ -165,7 +165,7 @@ class MultibotQueuedTrayTest {
         } finally { lease.close(); reader.close(); connection.close() }
     }
 
-    @Test fun sendNowPutsTheItemBackWhenTheDaemonAlreadyRanIt(): Unit = runBlocking {
+    @Test fun sendNowDropsTheItemWhenTheDaemonAlreadyRanIt(): Unit = runBlocking {
         val transport = Transport()
         val connection = MultibotConnection("h", { transport }, 5_000)
         val session = MultibotSessionSummary("s", "claude", "Demo", "/repo", "/p.jsonl", 1000, false).toTmuxSession("h")
@@ -182,13 +182,13 @@ class MultibotQueuedTrayTest {
             transport.next("cancel_queued_prompt")
             transport.emit("""{"event":"prompt_status","session_id":"s","message_id":"q-5","status":"sent"}""")
             withTimeout(5_000) { reader.state.first { it.failedActions == 1L } }
-            assertEquals(listOf(MultibotQueuedPrompt("q-5", "Already gone")), chat.state.value.history.multibotQueued)
+            assertTrue(chat.state.value.history.multibotQueued.isEmpty())
             assertEquals(QueuedEdit.TOO_LATE_NOTICE, reader.state.value.actionError)
             assertFalse(transport.sent.contains("steer_session"))
         } finally { lease.close(); reader.close(); connection.close() }
     }
 
-    @Test fun deleteKeepsTheItemWhenTheDaemonCannotCancelIt(): Unit = runBlocking {
+    @Test fun deleteClearsTheGhostRowWhenTheDaemonCannotFindIt(): Unit = runBlocking {
         val transport = Transport()
         val connection = MultibotConnection("h", { transport }, 5_000)
         val session = MultibotSessionSummary("s", "claude", "Demo", "/repo", "/p.jsonl", 1000, false).toTmuxSession("h")
@@ -204,8 +204,49 @@ class MultibotQueuedTrayTest {
             assertTrue(reader.cancelQueuedPrompt(MultibotQueuedPrompt("q-6", "Keep me")))
             transport.next("cancel_queued_prompt")
             transport.emit("""{"event":"prompt_status","session_id":"s","message_id":"q-6","status":"not_found"}""")
-            withTimeout(5_000) { chat.state.first { state -> state.history.multibotQueued.any { it.queueId == "q-6" } } }
-            assertEquals(listOf(MultibotQueuedPrompt("q-6", "Keep me")), chat.state.value.history.multibotQueued)
+            withTimeout(5_000) { reader.state.first { it.actionError == QueuedEdit.TOO_LATE_NOTICE } }
+            assertTrue(chat.state.value.history.multibotQueued.isEmpty())
+        } finally { lease.close(); reader.close(); connection.close() }
+    }
+
+    @Test fun queueSnapshotReplacesLocalRowsAndEmptySnapshotClearsThem(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        val session = MultibotSessionSummary("s", "claude", "Demo", "/repo", "/p.jsonl", 1000, false).toTmuxSession("h")
+        val reader = reader(connection, session)
+        val lease = reader.observe(pane = false)
+        try {
+            reader.start()
+            val chat = reader.chatHistory(AgentKind.CLAUDE, "/repo") as MultibotHistoryReader
+            transport.next("watch_session")
+            transport.emit("""{"event":"history","session_id":"s","messages":[]}""")
+            withTimeout(5_000) { chat.state.first { it.loaded } }
+            chat.recordQueued("q-1", "Stale row")
+            chat.recordQueued("q-2", "Kept row")
+            transport.emit("""{"event":"prompt_queue_snapshot","session_id":"s","items":[{"message_id":"q-2","preview":"Kept row"},{"message_id":"q-9","preview":"From the laptop"}]}""")
+            withTimeout(5_000) { chat.state.first { state -> state.history.multibotQueued.any { it.queueId == "q-9" } } }
+            assertEquals(listOf(MultibotQueuedPrompt("q-2", "Kept row"), MultibotQueuedPrompt("q-9", "From the laptop")), chat.state.value.history.multibotQueued)
+            transport.emit("""{"event":"prompt_queue_snapshot","session_id":"s","items":[]}""")
+            withTimeout(5_000) { chat.state.first { state -> state.history.multibotQueued.isEmpty() } }
+            assertTrue(chat.state.value.history.multibotQueued.isEmpty())
+        } finally { lease.close(); reader.close(); connection.close() }
+    }
+
+    @Test fun queuedStatusFromAnotherDeviceShowsItsPreview(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        val session = MultibotSessionSummary("s", "claude", "Demo", "/repo", "/p.jsonl", 1000, false).toTmuxSession("h")
+        val reader = reader(connection, session)
+        val lease = reader.observe(pane = false)
+        try {
+            reader.start()
+            val chat = reader.chatHistory(AgentKind.CLAUDE, "/repo")
+            transport.next("watch_session")
+            transport.emit("""{"event":"history","session_id":"s","messages":[]}""")
+            withTimeout(5_000) { chat.state.first { it.loaded } }
+            transport.emit("""{"event":"prompt_status","session_id":"s","message_id":"q-8","status":"queued","preview":"Queued from the laptop"}""")
+            withTimeout(5_000) { chat.state.first { state -> state.history.multibotQueued.any { it.queueId == "q-8" } } }
+            assertEquals(listOf(MultibotQueuedPrompt("q-8", "Queued from the laptop")), chat.state.value.history.multibotQueued)
         } finally { lease.close(); reader.close(); connection.close() }
     }
 

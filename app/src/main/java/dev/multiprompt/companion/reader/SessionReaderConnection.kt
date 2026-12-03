@@ -514,16 +514,27 @@ class SessionReaderConnection(
         } catch (failure: Exception) {
             return QueuedEdit.Outcome.TooLate
         }
-        if (!queuedCancelSettled(cancelled)) return QueuedEdit.Outcome.TooLate
-        history.clearQueued(messageId)
+        when (queuedCancelOutcome(cancelled)) {
+            QueuedCancel.Unknown -> return QueuedEdit.Outcome.TooLate
+            QueuedCancel.Gone -> {
+                history.clearQueued(messageId)
+                return QueuedEdit.Outcome.TooLate
+            }
+            QueuedCancel.Canceled -> history.clearQueued(messageId)
+        }
         return when (val admission = sendMultibotPrompt(text)) {
             is PromptAdmission.Rejected -> QueuedEdit.Outcome.Lost(admission.reason)
             else -> QueuedEdit.Outcome.Sent(admission)
         }
     }
 
-    private fun queuedCancelSettled(status: MultibotProtocol.Event.PromptStatus): Boolean =
-        status.status in setOf("canceled", "cancelled")
+    private enum class QueuedCancel { Canceled, Gone, Unknown }
+
+    private fun queuedCancelOutcome(status: MultibotProtocol.Event.PromptStatus): QueuedCancel = when (status.status) {
+        "canceled", "cancelled" -> QueuedCancel.Canceled
+        "sent", "forcing", "not_found" -> QueuedCancel.Gone
+        else -> QueuedCancel.Unknown
+    }
 
     fun sendRuntimeCommand(command: String): Boolean {
         if (rejectMutation()) return false
@@ -570,15 +581,19 @@ class SessionReaderConnection(
         scope.launch {
             var settled = false
             try {
-                settled = queuedCancelSettled(connection.cancelQueuedPrompt(session, prompt.queueId))
-                if (!settled) {
-                    history.recordQueued(prompt.queueId, prompt.text)
-                    _state.update { it.copy(failedActions = it.failedActions + 1, actionError = QueuedEdit.TOO_LATE_NOTICE) }
-                    return@launch
+                when (queuedCancelOutcome(connection.cancelQueuedPrompt(session, prompt.queueId))) {
+                    QueuedCancel.Canceled -> {
+                        settled = true
+                        val options = MultibotOptions.sendable(_state.value.multibotOptions, session)
+                        connection.steerSession(session, prompt.text, options)
+                        _state.update { it.copy(completedActions = it.completedActions + 1) }
+                    }
+                    QueuedCancel.Gone -> _state.update { it.copy(failedActions = it.failedActions + 1, actionError = QueuedEdit.TOO_LATE_NOTICE) }
+                    QueuedCancel.Unknown -> {
+                        history.recordQueued(prompt.queueId, prompt.text)
+                        _state.update { it.copy(failedActions = it.failedActions + 1, actionError = QueuedEdit.TOO_LATE_NOTICE) }
+                    }
                 }
-                val options = MultibotOptions.sendable(_state.value.multibotOptions, session)
-                connection.steerSession(session, prompt.text, options)
-                _state.update { it.copy(completedActions = it.completedActions + 1) }
             } catch (cancelledException: CancellationException) {
                 throw cancelledException
             } catch (rejected: MultibotProtocol.DaemonError) {
@@ -604,10 +619,13 @@ class SessionReaderConnection(
         if (history == null) return false
         scope.launch {
             try {
-                if (queuedCancelSettled(connection.cancelQueuedPrompt(session, queueId))) {
-                    history.clearQueued(queueId)
-                } else {
-                    _state.update { it.copy(actionError = QueuedEdit.TOO_LATE_NOTICE) }
+                when (queuedCancelOutcome(connection.cancelQueuedPrompt(session, queueId))) {
+                    QueuedCancel.Canceled -> history.clearQueued(queueId)
+                    QueuedCancel.Gone -> {
+                        history.clearQueued(queueId)
+                        _state.update { it.copy(actionError = QueuedEdit.TOO_LATE_NOTICE) }
+                    }
+                    QueuedCancel.Unknown -> _state.update { it.copy(actionError = QueuedEdit.TOO_LATE_NOTICE) }
                 }
             } catch (cancelledException: CancellationException) {
                 throw cancelledException
