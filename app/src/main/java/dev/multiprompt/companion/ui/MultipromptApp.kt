@@ -25,6 +25,7 @@ import dev.multiprompt.companion.reader.MultibotSessionOptions
 import dev.multiprompt.companion.reader.TranscriptMessage
 import dev.multiprompt.companion.reader.ChatMention
 import dev.multiprompt.companion.reader.MentionChat
+import dev.multiprompt.companion.reader.MentionQuery
 import androidx.compose.foundation.layout.ColumnScope
 import android.Manifest
 import android.content.ClipboardManager
@@ -158,6 +159,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -269,6 +272,7 @@ import dev.multiprompt.companion.reader.ReaderStatus
 import dev.multiprompt.companion.reader.SessionReaderConnection
 import dev.multiprompt.companion.skills.NativeSkill
 import dev.multiprompt.companion.skills.NativeSkills
+import dev.multiprompt.companion.skills.SlashToken
 import dev.multiprompt.companion.data.ReminderTimeParser
 import dev.multiprompt.companion.data.SessionBucketFilter
 import dev.multiprompt.companion.data.InboxOrder
@@ -4023,6 +4027,12 @@ internal fun ReaderScreen(
     val loadSkills = { connection.loadSkills(context.assets.open("native_skills.py").use { it.readBytes() }, session.workingDirectory) }
     val loadCommands = { connection.loadMultibotCommands() }
     val reloadSkills = if (session.isMultibot) loadCommands else loadSkills
+    val composerPicker = remember(promptField, session.agent, session.isMultibot, mentionChats) {
+        derivedStateOf {
+            val skillsEnabled = session.agent == AgentKind.CLAUDE || (session.isMultibot && session.agent != AgentKind.OTHER)
+            composerPickerQuery(promptField.value, skillsEnabled, mentionChats)
+        }
+    }
     LaunchedEffect(connection) {
         if (session.isMultibot) {
             if (session.agent != AgentKind.OTHER) loadCommands()
@@ -4382,7 +4392,7 @@ internal fun ReaderScreen(
     Scaffold(
         floatingActionButtonPosition = androidx.compose.material3.FabPosition.End,
         floatingActionButton = {
-            if (!pageOpen && !computerOpen && (if (historyChat) chatListState.canScrollBackward else scrollState.canScrollForward)) {
+            if (!pageOpen && !computerOpen && !(composerPicker.value.open && !dictationActive) && (if (historyChat) chatListState.canScrollBackward else scrollState.canScrollForward)) {
                 val count = if (historyChat) newBelow else 0
                 if (count > 0) {
                     KitSecondaryButton("↓ ${jumpCountLabel(count)}", onClick = scrollLive, modifier = Modifier.semantics { contentDescription = "Jump to newest, $count new" })
@@ -4856,20 +4866,6 @@ internal fun ReaderScreen(
         },
         bottomBar = {
             val prompt = promptField.value.text
-            val skillToken = if ((session.agent == AgentKind.CLAUDE || (session.isMultibot && session.agent != AgentKind.OTHER)) &&
-                promptField.value.selection.collapsed
-            ) {
-                NativeSkills.token(prompt, promptField.value.selection.start)
-            } else null
-            val skillQuery = skillToken?.text
-            val skillTrigger = skillToken?.trigger ?: '/'
-            val mentionQuery = if (mentionChats.isNotEmpty() && skillQuery == null && promptField.value.selection.collapsed) {
-                ChatMention.query(prompt, promptField.value.selection.start)
-            } else null
-            val mentionOptions = mentionQuery?.let { ChatMention.options(mentionChats, it.text) }.orEmpty()
-            LaunchedEffect(connection, skillQuery != null) {
-                if (skillQuery != null) reloadSkills()
-            }
             if (!pageOpen && !computerOpen) FloatingBottomBar(
                 Modifier.imePadding()
                     .background(MaterialTheme.colorScheme.background)
@@ -4880,30 +4876,6 @@ internal fun ReaderScreen(
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         key(savedToken) { KitSavedNote(onFinished = { savedToken = 0 }) }
                     }
-                }
-                if (skillQuery != null && !dictationActive) {
-                    NativeSkillPicker(
-                        skills = NativeSkills.menu(reader.nativeSkills, skillQuery, skillTrigger, includeBuiltin = !session.isMultibot),
-                        loading = reader.skillsLoading,
-                        error = reader.skillsError,
-                        onRetry = reloadSkills,
-                        onSelect = { skill ->
-                            val inserted = NativeSkills.insert(prompt, skill, promptField.value.selection.start)
-                            promptField.value = TextFieldValue(inserted.text, selection = TextRange(inserted.cursor.coerceIn(0, inserted.text.length)))
-                            promptFocusRequester.requestFocus()
-                        },
-                    )
-                }
-                if (mentionQuery != null && mentionOptions.isNotEmpty() && !dictationActive) {
-                    ChatMentionPicker(
-                        chats = mentionOptions,
-                        onSelect = { chat ->
-                            val (value, cursor) = ChatMention.pick(prompt, mentionQuery, promptField.value.selection.start, chat)
-                            promptField.value = TextFieldValue(value, selection = TextRange(cursor))
-                            mentionPicks = mentionPicks + chat
-                            promptFocusRequester.requestFocus()
-                        },
-                    )
                 }
                 if (aiStopped) {
                     Row(
@@ -5406,437 +5378,467 @@ internal fun ReaderScreen(
             }
         },
     ) { padding ->
-        if (pageOpen && pinnedPage != null) {
-            PagePane(
-                title = pinnedPageLabel(pinnedPage!!),
-                onBack = { pageOpen = false },
-                onOpenInBrowser = { openPage(context, pinnedPage!!) },
-                screen = { modifier -> PageScreen(pinnedPage!!, modifier) },
-            )
-        } else if (computerOpen) {
-            ComputerPane(
-                hostLabel = hostLabel,
-                state = computerState,
-                target = computerTarget,
-                picture = computerStore.lastPicture(session),
-                onBack = { setComputerOpen(false) },
-                onWake = { readerScope.launch { computerViewer.wake(computerTarget) } },
-                onSleep = { computerViewer.sleep() },
-                onEditTarget = { computerTargetOpen = true },
-                screen = { modifier ->
-                    computerState.localPort?.takeIf { computerState.status == ComputerStatus.Live }?.let { port ->
-                        ComputerScreen(
-                            url = ComputerViewerPage.url(port),
-                            onPicture = { computerStore.saveLastPicture(session, it) },
-                            modifier = modifier,
-                            onUnreachable = { computerViewer.fail("Cannot reach the VPS") },
-                        )
-                    }
-                },
-            )
-        } else if (historyChat) {
-            ChatHistoryView(
-                connection = connection,
-                remoteImageLoader = remoteImageLoader,
-                reader = reader,
-                agent = session.agent,
-                workingDirectory = session.workingDirectory,
-                fontScale = transcriptZoom,
-                sunlight = sunlightMode,
-                replyGate = replyGate,
-                onReply = chooseReply,
-                onEditPending = { message ->
-                    if (promptField.value.text.isNotBlank()) {
-                        android.widget.Toast.makeText(context, "Send or clear your draft first", android.widget.Toast.LENGTH_SHORT).show()
-                    } else {
-                        setPrompt(dev.multiprompt.companion.reader.ChatMention.visible(message.text))
-                        editingMessageId = message.requestId
-                        promptFocusRequester.requestFocus()
-                    }
-                },
-                onSpeakableReplies = { speakableReplies = it; if (it.isEmpty()) { reading = false; replyCursor = 0 } },
-                onChatReady = { chatReady = it },
-                focusKey = speakingKey,
-                onReaction = { message, emoji ->
-                    val line = dev.multiprompt.companion.reader.ChatReactions.format(emoji, message.requestId, message.text)
-                    if (line != null) readerScope.launch {
-                        when (connection.sendPrompt(line)) {
-                            is dev.multiprompt.companion.reader.PromptAdmission.Rejected -> android.widget.Toast.makeText(context, "Could not send the reaction", android.widget.Toast.LENGTH_SHORT).show()
-                            else -> { onSessionInteraction(); onSessionInput() }
+        Box(Modifier.fillMaxSize()) {
+            if (pageOpen && pinnedPage != null) {
+                PagePane(
+                    title = pinnedPageLabel(pinnedPage!!),
+                    onBack = { pageOpen = false },
+                    onOpenInBrowser = { openPage(context, pinnedPage!!) },
+                    screen = { modifier -> PageScreen(pinnedPage!!, modifier) },
+                )
+            } else if (computerOpen) {
+                ComputerPane(
+                    hostLabel = hostLabel,
+                    state = computerState,
+                    target = computerTarget,
+                    picture = computerStore.lastPicture(session),
+                    onBack = { setComputerOpen(false) },
+                    onWake = { readerScope.launch { computerViewer.wake(computerTarget) } },
+                    onSleep = { computerViewer.sleep() },
+                    onEditTarget = { computerTargetOpen = true },
+                    screen = { modifier ->
+                        computerState.localPort?.takeIf { computerState.status == ComputerStatus.Live }?.let { port ->
+                            ComputerScreen(
+                                url = ComputerViewerPage.url(port),
+                                onPicture = { computerStore.saveLastPicture(session, it) },
+                                modifier = modifier,
+                                onUnreachable = { computerViewer.fail("Cannot reach the VPS") },
+                            )
                         }
-                    }
-                },
-                onSelectPromptOption = answerPromptChoice@{ reply, onResult ->
-                    if (reply.isBlank() || reader.sending) {
-                        onResult(false)
-                        return@answerPromptChoice
-                    }
-                    readerScope.launch {
-                        val admission = connection.sendPrompt(reply)
-                        when (admission) {
-                            is dev.multiprompt.companion.reader.PromptAdmission.Rejected -> {
-                                onResult(false)
-                                android.widget.Toast.makeText(context, admission.reason, android.widget.Toast.LENGTH_SHORT).show()
-                            }
-                            is dev.multiprompt.companion.reader.PromptAdmission.WaitingForConnection -> onResult(false)
-                            else -> {
-                                onResult(true)
-                                onSessionInteraction()
-                                onSessionInput()
+                    },
+                )
+            } else if (historyChat) {
+                ChatHistoryView(
+                    connection = connection,
+                    remoteImageLoader = remoteImageLoader,
+                    reader = reader,
+                    agent = session.agent,
+                    workingDirectory = session.workingDirectory,
+                    fontScale = transcriptZoom,
+                    sunlight = sunlightMode,
+                    replyGate = replyGate,
+                    onReply = chooseReply,
+                    onEditPending = { message ->
+                        if (promptField.value.text.isNotBlank()) {
+                            android.widget.Toast.makeText(context, "Send or clear your draft first", android.widget.Toast.LENGTH_SHORT).show()
+                        } else {
+                            setPrompt(dev.multiprompt.companion.reader.ChatMention.visible(message.text))
+                            editingMessageId = message.requestId
+                            promptFocusRequester.requestFocus()
+                        }
+                    },
+                    onSpeakableReplies = { speakableReplies = it; if (it.isEmpty()) { reading = false; replyCursor = 0 } },
+                    onChatReady = { chatReady = it },
+                    focusKey = speakingKey,
+                    onReaction = { message, emoji ->
+                        val line = dev.multiprompt.companion.reader.ChatReactions.format(emoji, message.requestId, message.text)
+                        if (line != null) readerScope.launch {
+                            when (connection.sendPrompt(line)) {
+                                is dev.multiprompt.companion.reader.PromptAdmission.Rejected -> android.widget.Toast.makeText(context, "Could not send the reaction", android.widget.Toast.LENGTH_SHORT).show()
+                                else -> { onSessionInteraction(); onSessionInput() }
                             }
                         }
-                    }
-                },
-                sessionName = session.displayName,
-                unreadMessageKey = unreadMessageKey,
-                unreadSinceEpochSeconds = unreadSinceEpochSeconds,
-                onMarkUnread = onMarkUnreadFrom,
-                onSessionUsed = { onSessionInteraction(); onSessionInput() },
-                listState = chatListState,
-                followRequest = followRequest,
-                onNewBelow = { newBelow = it },
-                findQuery = if (searchOpen) searchQuery else "",
-                findIndex = searchIndex,
-                onFindCount = { historyFindCount = it },
-                mentionChats = mentionChats,
-                onSessionLink = onOpenMentionedSession,
-                showToolCalls = showToolCalls,
-                bottomPadding = padding.calculateBottomPadding(),
-                modifier = Modifier.padding(horizontal = ReaderScreenPadding)
-                    .transformable(state = transcriptTransform, canPan = { false })
+                    },
+                    onSelectPromptOption = answerPromptChoice@{ reply, onResult ->
+                        if (reply.isBlank() || reader.sending) {
+                            onResult(false)
+                            return@answerPromptChoice
+                        }
+                        readerScope.launch {
+                            val admission = connection.sendPrompt(reply)
+                            when (admission) {
+                                is dev.multiprompt.companion.reader.PromptAdmission.Rejected -> {
+                                    onResult(false)
+                                    android.widget.Toast.makeText(context, admission.reason, android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                                is dev.multiprompt.companion.reader.PromptAdmission.WaitingForConnection -> onResult(false)
+                                else -> {
+                                    onResult(true)
+                                    onSessionInteraction()
+                                    onSessionInput()
+                                }
+                            }
+                        }
+                    },
+                    sessionName = session.displayName,
+                    unreadMessageKey = unreadMessageKey,
+                    unreadSinceEpochSeconds = unreadSinceEpochSeconds,
+                    onMarkUnread = onMarkUnreadFrom,
+                    onSessionUsed = { onSessionInteraction(); onSessionInput() },
+                    listState = chatListState,
+                    followRequest = followRequest,
+                    onNewBelow = { newBelow = it },
+                    findQuery = if (searchOpen) searchQuery else "",
+                    findIndex = searchIndex,
+                    onFindCount = { historyFindCount = it },
+                    mentionChats = mentionChats,
+                    onSessionLink = onOpenMentionedSession,
+                    showToolCalls = showToolCalls,
+                    bottomPadding = padding.calculateBottomPadding(),
+                    modifier = Modifier.padding(horizontal = ReaderScreenPadding)
+                        .transformable(state = transcriptTransform, canPan = { false })
+                        .pointerInput(onOpenTerminal, session.liveChat, session.isMultibot, session.multibotAgent) {
+                            if (!session.liveChat && (!session.isMultibot || session.multibotAgent == "shell")) detectEarlyDoubleTap(onOpenTerminal)
+                        },
+                )
+            } else Column(
+                Modifier
+                    .fillMaxSize()
+                    .nestedScroll(overscrollLoader)
+                    .readerScroll(scrollState, followRequest, pinToBottom = !(searchOpen && searchQuery.isNotBlank()))
                     .pointerInput(onOpenTerminal, session.liveChat, session.isMultibot, session.multibotAgent) {
                         if (!session.liveChat && (!session.isMultibot || session.multibotAgent == "shell")) detectEarlyDoubleTap(onOpenTerminal)
-                    },
-            )
-        } else Column(
-            Modifier
-                .fillMaxSize()
-                .nestedScroll(overscrollLoader)
-                .readerScroll(scrollState, followRequest, pinToBottom = !(searchOpen && searchQuery.isNotBlank()))
-                .pointerInput(onOpenTerminal, session.liveChat, session.isMultibot, session.multibotAgent) {
-                    if (!session.liveChat && (!session.isMultibot || session.multibotAgent == "shell")) detectEarlyDoubleTap(onOpenTerminal)
-                }
-                .padding(horizontal = ReaderScreenPadding).padding(top = ReaderFloatingInset + WindowInsets.statusBars.asPaddingValues().calculateTopPadding(), bottom = ReaderMessageSpacing + padding.calculateBottomPadding()),
-            horizontalAlignment = Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(ReaderMessageSpacing),
-        ) {
-            if (!historyAgent && transcript == null && reader.alternateOn) {
-                KitSecondaryButton(
-                    text = when {
-                        loadingOlder -> "Loading older messages…"
-                        noOlderHistory -> "No older messages"
-                        else -> "Load older messages"
-                    },
-                    onClick = loadOlder,
-                    enabled = !loadingOlder && !noOlderHistory && !reader.sending,
-                )
-            }
-            if (reader.status == ReaderStatus.Connecting && reader.output.isBlank()) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    Column {
-                        Text("Connecting to live output…")
-                        reader.lastFailure?.let { reason ->
-                            Text(
-                                reason,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Kit.TextMuted,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
                     }
-                }
-            }
-            val failure = reader.status as? ReaderStatus.Failed
-            val displayedOutput = reader.output.ifBlank {
-                if (failure == null && reader.status != ReaderStatus.Connecting) {
-                    "No recent output"
-                } else {
-                    ""
-                }
-            }
-            val waitingForInput = reader.hookState?.isReady(System.currentTimeMillis())
-                ?: reader.waitingForInput
-            val connectionLabel = when {
-                failure != null || reader.status == ReaderStatus.Connecting -> "Connecting"
-                reader.sending -> "Live · Sending"
-                reader.output.isBlank() -> "Live"
-                waitingForInput -> "Live · Ready"
-                else -> "Live · Working"
-            }
-            val connectionColor = when {
-                failure != null || reader.status == ReaderStatus.Connecting -> MaterialTheme.colorScheme.surfaceVariant
-                waitingForInput -> MaterialTheme.colorScheme.secondaryContainer
-                else -> MaterialTheme.colorScheme.primaryContainer
-            }
-            val connectionTextColor = when {
-                failure != null || reader.status == ReaderStatus.Connecting -> MaterialTheme.colorScheme.onSurfaceVariant
-                waitingForInput -> MaterialTheme.colorScheme.onSecondaryContainer
-                else -> MaterialTheme.colorScheme.onPrimaryContainer
-            }
-            val visibleReaderBlocks = searchVisibleBlocks
-            var expandedReaderBlocks by remember(connection) { mutableStateOf(emptySet<String>()) }
-            val findFrame = FindFrame(
-                searchHits,
-                searchHits.getOrNull(if (searchHits.isEmpty()) -1 else searchIndex.coerceIn(0, searchHits.lastIndex)),
-            )
-            LaunchedEffect(searchOpen, searchIndex, searchQuery, searchHits) {
-                if (!searchOpen) return@LaunchedEffect
-                val hit = searchHits.getOrNull(if (searchHits.isEmpty()) -1 else searchIndex.coerceIn(0, searchHits.lastIndex)) ?: return@LaunchedEffect
-                val key = searchPieces.getOrNull(hit.message)?.expandKey ?: return@LaunchedEffect
-                if (key !in expandedReaderBlocks) expandedReaderBlocks = expandedReaderBlocks + key
-            }
-            val transcriptFontSize = chatFontSize((14f * transcriptZoom).sp, transcriptZoom)
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface, chromeShape(RoundedCornerShape(10.dp)))
-                    .padding(6.dp)
-                    .transformable(state = transcriptTransform, canPan = { false }),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(horizontal = ReaderScreenPadding).padding(top = ReaderFloatingInset + WindowInsets.statusBars.asPaddingValues().calculateTopPadding(), bottom = ReaderMessageSpacing + padding.calculateBottomPadding()),
+                horizontalAlignment = Alignment.Start,
+                verticalArrangement = Arrangement.spacedBy(ReaderMessageSpacing),
             ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    AgentBadge(session.agent)
-                    Text(
-                        when {
-                            technicalMode -> "Terminal detail"
-                            transcript != null -> "Transcript chat · recent messages"
-                            else -> "Clean chat"
+                if (!historyAgent && transcript == null && reader.alternateOn) {
+                    KitSecondaryButton(
+                        text = when {
+                            loadingOlder -> "Loading older messages…"
+                            noOlderHistory -> "No older messages"
+                            else -> "Load older messages"
                         },
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        onClick = loadOlder,
+                        enabled = !loadingOlder && !noOlderHistory && !reader.sending,
                     )
-                    Row(
-                        Modifier
-                            .background(connectionColor, chromeShape(RoundedCornerShape(percent = 50)))
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        if (reader.status == ReaderStatus.Connecting || failure != null || reader.sending) {
-                            CircularProgressIndicator(
-                                Modifier.size(11.dp),
-                                strokeWidth = 1.5.dp,
-                                color = connectionTextColor,
-                            )
-                        } else {
-                            Box(
-                                Modifier
-                                    .size(7.dp)
-                                    .background(connectionTextColor, CircleShape),
-                            )
-                        }
-                        Text(
-                            connectionLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = connectionTextColor,
-                            maxLines = 1,
-                        )
-                    }
                 }
-                if (working) WorkingDots()
-                if (reader.modelPickerOptions.isNotEmpty()) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        ),
-                    ) {
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                "Choose model or effort",
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            )
-                            Text(
-                                "Select an option from the active agent picker.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            )
-                            reader.modelPickerOptions.forEach { option ->
-                                KitSecondaryButton(
-                                    text = option.label + if (option.current) " · current" else "",
-                                    onClick = {
-                                        if (connection.selectModelPickerOption(option.index)) {
-                                            onSessionInteraction()
-                                            onSessionInput()
-                                        }
-                                    },
-                                    enabled = !reader.sending,
-                                    modifier = Modifier.fillMaxWidth(),
+                if (reader.status == ReaderStatus.Connecting && reader.output.isBlank()) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Column {
+                            Text("Connecting to live output…")
+                            reader.lastFailure?.let { reason ->
+                                Text(
+                                    reason,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Kit.TextMuted,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
                     }
                 }
-                val batchStart = transcript?.let { messages -> lastBatchStart(messages.map { it.role }) }
-                val batchLabel = batchStart?.let { start -> batchTimeLabel(transcript?.getOrNull(start)?.timestamp, System.currentTimeMillis()) }
-                transcript?.forEachIndexed { index, message ->
-                    val isUser = message.role == "user"
-                    val bodyColor = chatTextColor(sunlightMode, isUser)
-                    val (hits, active) = findFrame.next()
-                    key(connection, message.role, message.timestamp, message.text) {
-                        if (unreadMessageKey == MessageIdentity.unread(message.role, message.timestamp, message.text)) Text("New", color = MaterialTheme.colorScheme.primary)
-                        if (index == batchStart && batchLabel != null) BatchTimeLine(batchLabel, sunlightMode)
-                        ReplyableBubble(
-                            isUser = isUser,
-                            sunlight = sunlightMode,
-                            text = message.text,
-                            onReply = { chooseReply(it, isUser) },
-                            gate = replyGate,
-                            sessionName = session.displayName,
-                            onMarkUnread = { onMarkUnreadFrom(MessageIdentity.unread(message.role, message.timestamp, message.text)) },
-                            modifier = Modifier.findPin(active != null),
+                val failure = reader.status as? ReaderStatus.Failed
+                val displayedOutput = reader.output.ifBlank {
+                    if (failure == null && reader.status != ReaderStatus.Connecting) {
+                        "No recent output"
+                    } else {
+                        ""
+                    }
+                }
+                val waitingForInput = reader.hookState?.isReady(System.currentTimeMillis())
+                    ?: reader.waitingForInput
+                val connectionLabel = when {
+                    failure != null || reader.status == ReaderStatus.Connecting -> "Connecting"
+                    reader.sending -> "Live · Sending"
+                    reader.output.isBlank() -> "Live"
+                    waitingForInput -> "Live · Ready"
+                    else -> "Live · Working"
+                }
+                val connectionColor = when {
+                    failure != null || reader.status == ReaderStatus.Connecting -> MaterialTheme.colorScheme.surfaceVariant
+                    waitingForInput -> MaterialTheme.colorScheme.secondaryContainer
+                    else -> MaterialTheme.colorScheme.primaryContainer
+                }
+                val connectionTextColor = when {
+                    failure != null || reader.status == ReaderStatus.Connecting -> MaterialTheme.colorScheme.onSurfaceVariant
+                    waitingForInput -> MaterialTheme.colorScheme.onSecondaryContainer
+                    else -> MaterialTheme.colorScheme.onPrimaryContainer
+                }
+                val visibleReaderBlocks = searchVisibleBlocks
+                var expandedReaderBlocks by remember(connection) { mutableStateOf(emptySet<String>()) }
+                val findFrame = FindFrame(
+                    searchHits,
+                    searchHits.getOrNull(if (searchHits.isEmpty()) -1 else searchIndex.coerceIn(0, searchHits.lastIndex)),
+                )
+                LaunchedEffect(searchOpen, searchIndex, searchQuery, searchHits) {
+                    if (!searchOpen) return@LaunchedEffect
+                    val hit = searchHits.getOrNull(if (searchHits.isEmpty()) -1 else searchIndex.coerceIn(0, searchHits.lastIndex)) ?: return@LaunchedEffect
+                    val key = searchPieces.getOrNull(hit.message)?.expandKey ?: return@LaunchedEffect
+                    if (key !in expandedReaderBlocks) expandedReaderBlocks = expandedReaderBlocks + key
+                }
+                val transcriptFontSize = chatFontSize((14f * transcriptZoom).sp, transcriptZoom)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface, chromeShape(RoundedCornerShape(10.dp)))
+                        .padding(6.dp)
+                        .transformable(state = transcriptTransform, canPan = { false }),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        AgentBadge(session.agent)
+                        Text(
+                            when {
+                                technicalMode -> "Terminal detail"
+                                transcript != null -> "Transcript chat · recent messages"
+                                else -> "Clean chat"
+                            },
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(
+                            Modifier
+                                .background(connectionColor, chromeShape(RoundedCornerShape(percent = 50)))
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            if (isUser) {
-                                ChatLinkText(message.text) { line, start ->
-                                    SkillMessageText(
-                                        text = line,
-                                        skills = pillSkills,
-                                        color = bodyColor,
+                            if (reader.status == ReaderStatus.Connecting || failure != null || reader.sending) {
+                                CircularProgressIndicator(
+                                    Modifier.size(11.dp),
+                                    strokeWidth = 1.5.dp,
+                                    color = connectionTextColor,
+                                )
+                            } else {
+                                Box(
+                                    Modifier
+                                        .size(7.dp)
+                                        .background(connectionTextColor, CircleShape),
+                                )
+                            }
+                            Text(
+                                connectionLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = connectionTextColor,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    if (working) WorkingDots()
+                    if (reader.modelPickerOptions.isNotEmpty()) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            ),
+                        ) {
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    "Choose model or effort",
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                                Text(
+                                    "Select an option from the active agent picker.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                                reader.modelPickerOptions.forEach { option ->
+                                    KitSecondaryButton(
+                                        text = option.label + if (option.current) " · current" else "",
+                                        onClick = {
+                                            if (connection.selectModelPickerOption(option.index)) {
+                                                onSessionInteraction()
+                                                onSessionInput()
+                                            }
+                                        },
+                                        enabled = !reader.sending,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    val batchStart = transcript?.let { messages -> lastBatchStart(messages.map { it.role }) }
+                    val batchLabel = batchStart?.let { start -> batchTimeLabel(transcript?.getOrNull(start)?.timestamp, System.currentTimeMillis()) }
+                    transcript?.forEachIndexed { index, message ->
+                        val isUser = message.role == "user"
+                        val bodyColor = chatTextColor(sunlightMode, isUser)
+                        val (hits, active) = findFrame.next()
+                        key(connection, message.role, message.timestamp, message.text) {
+                            if (unreadMessageKey == MessageIdentity.unread(message.role, message.timestamp, message.text)) Text("New", color = MaterialTheme.colorScheme.primary)
+                            if (index == batchStart && batchLabel != null) BatchTimeLine(batchLabel, sunlightMode)
+                            ReplyableBubble(
+                                isUser = isUser,
+                                sunlight = sunlightMode,
+                                text = message.text,
+                                onReply = { chooseReply(it, isUser) },
+                                gate = replyGate,
+                                sessionName = session.displayName,
+                                onMarkUnread = { onMarkUnreadFrom(MessageIdentity.unread(message.role, message.timestamp, message.text)) },
+                                modifier = Modifier.findPin(active != null),
+                            ) {
+                                if (isUser) {
+                                    ChatLinkText(message.text) { line, start ->
+                                        SkillMessageText(
+                                            text = line,
+                                            skills = pillSkills,
+                                            color = bodyColor,
+                                            fontSize = transcriptFontSize,
+                                            lineHeight = chatLineHeight((transcriptFontSize.value * 1.5f).sp, transcriptZoom),
+                                            sunlight = sunlightMode,
+                                            linkColor = chatLinkColor(sunlightMode),
+                                            matchBase = start,
+                                            matchHits = hits,
+                                            activeHit = active,
+                                            mentionChats = mentionChats,
+                                            onSessionLink = onOpenMentionedSession,
+                                        )
+                                    }
+                                } else {
+                                    MarkdownText(
+                                        text = message.text,
                                         fontSize = transcriptFontSize,
-                                        lineHeight = chatLineHeight((transcriptFontSize.value * 1.5f).sp, transcriptZoom),
-                                        sunlight = sunlightMode,
+                                        color = bodyColor,
                                         linkColor = chatLinkColor(sunlightMode),
-                                        matchBase = start,
+                                        imagePreviews = true,
                                         matchHits = hits,
                                         activeHit = active,
                                         mentionChats = mentionChats,
                                         onSessionLink = onOpenMentionedSession,
+                                        skills = pillSkills,
                                     )
                                 }
-                            } else {
-                                MarkdownText(
-                                    text = message.text,
-                                    fontSize = transcriptFontSize,
-                                    color = bodyColor,
-                                    linkColor = chatLinkColor(sunlightMode),
-                                    imagePreviews = true,
-                                    matchHits = hits,
-                                    activeHit = active,
-                                    mentionChats = mentionChats,
-                                    onSessionLink = onOpenMentionedSession,
-                                    skills = pillSkills,
-                                )
                             }
                         }
                     }
-                }
-                if (transcript?.isEmpty() ?: visibleReaderBlocks.isEmpty()) {
-                    Text(
-                        "No recent output",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = transcriptFontSize,
-                    )
-                }
-                visibleReaderBlocks.forEachIndexed { index, block ->
-                    val blockKey = readerBlockKey(block)
-                    when (block.kind) {
-                        TmuxText.ReaderBlockKind.PROSE -> {
-                            if (index > 0 && visibleReaderBlocks[index - 1].kind == TmuxText.ReaderBlockKind.PROSE) {
-                                return@forEachIndexed
-                            }
-                            val run = visibleReaderBlocks.drop(index)
-                                .takeWhile { it.kind == TmuxText.ReaderBlockKind.PROSE }
-                            val text = run.joinToString("\n\n") { it.text }
-                            val marked = run.map { part ->
-                                val (hits, active) = findFrame.next()
-                                Triple(part, hits, active)
-                            }
-                            key(connection, blockKey) {
-                                if (unreadMessageKey == MessageIdentity.unread(blockKey)) Text("New", color = MaterialTheme.colorScheme.primary)
-                                ReplyableBubble(
-                                    isUser = false,
-                                    sunlight = sunlightMode,
-                                    text = text,
-                                    onReply = { chooseReply(it, false) },
-                                    gate = replyGate,
-                                    sessionName = session.displayName,
-                                    onMarkUnread = { onMarkUnreadFrom(MessageIdentity.unread(blockKey)) },
-                                ) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        marked.forEach { (part, hits, active) ->
-                                            ChatLinkText(part.text) { line, start ->
-                                                Text(
-                                                    terminalLinks(line, sunlightMode, linkColor = chatLinkColor(sunlightMode)).marking(start, hits, active, kit()),
-                                                    fontFamily = chatFontFamily(),
-                                                    fontSize = transcriptFontSize,
-                                                    lineHeight = chatLineHeight((transcriptFontSize.value * 1.5f).sp, transcriptZoom),
-                                                    color = chatTextColor(sunlightMode),
-                                                    modifier = Modifier.findPin(active != null),
-                                                )
+                    if (transcript?.isEmpty() ?: visibleReaderBlocks.isEmpty()) {
+                        Text(
+                            "No recent output",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = transcriptFontSize,
+                        )
+                    }
+                    visibleReaderBlocks.forEachIndexed { index, block ->
+                        val blockKey = readerBlockKey(block)
+                        when (block.kind) {
+                            TmuxText.ReaderBlockKind.PROSE -> {
+                                if (index > 0 && visibleReaderBlocks[index - 1].kind == TmuxText.ReaderBlockKind.PROSE) {
+                                    return@forEachIndexed
+                                }
+                                val run = visibleReaderBlocks.drop(index)
+                                    .takeWhile { it.kind == TmuxText.ReaderBlockKind.PROSE }
+                                val text = run.joinToString("\n\n") { it.text }
+                                val marked = run.map { part ->
+                                    val (hits, active) = findFrame.next()
+                                    Triple(part, hits, active)
+                                }
+                                key(connection, blockKey) {
+                                    if (unreadMessageKey == MessageIdentity.unread(blockKey)) Text("New", color = MaterialTheme.colorScheme.primary)
+                                    ReplyableBubble(
+                                        isUser = false,
+                                        sunlight = sunlightMode,
+                                        text = text,
+                                        onReply = { chooseReply(it, false) },
+                                        gate = replyGate,
+                                        sessionName = session.displayName,
+                                        onMarkUnread = { onMarkUnreadFrom(MessageIdentity.unread(blockKey)) },
+                                    ) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            marked.forEach { (part, hits, active) ->
+                                                ChatLinkText(part.text) { line, start ->
+                                                    Text(
+                                                        terminalLinks(line, sunlightMode, linkColor = chatLinkColor(sunlightMode)).marking(start, hits, active, kit()),
+                                                        fontFamily = chatFontFamily(),
+                                                        fontSize = transcriptFontSize,
+                                                        lineHeight = chatLineHeight((transcriptFontSize.value * 1.5f).sp, transcriptZoom),
+                                                        color = chatTextColor(sunlightMode),
+                                                        modifier = Modifier.findPin(active != null),
+                                                    )
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
-                        }
-                        TmuxText.ReaderBlockKind.USER_PROMPT -> {
-                            val (hits, active) = findFrame.next()
-                            key(connection, blockKey) {
-                            if (unreadMessageKey == MessageIdentity.unread(blockKey)) Text("New", color = MaterialTheme.colorScheme.primary)
-                            ReplyableBubble(
-                                isUser = true,
-                                sunlight = sunlightMode,
-                                text = block.text,
-                                onReply = { chooseReply(it, true) },
-                                gate = replyGate,
-                                sessionName = session.displayName,
-                                onMarkUnread = { onMarkUnreadFrom(MessageIdentity.unread(blockKey)) },
-                                modifier = Modifier.findPin(active != null),
-                            ) {
-                                ChatLinkText(block.text) { line, start ->
-                                    SkillMessageText(
-                                        text = line,
-                                        skills = pillSkills,
-                                        color = chatTextColor(sunlightMode),
-                                        fontSize = transcriptFontSize,
-                                        lineHeight = chatLineHeight((transcriptFontSize.value * 1.5f).sp, transcriptZoom),
-                                        sunlight = sunlightMode,
-                                        linkColor = chatLinkColor(sunlightMode),
-                                        matchBase = start,
-                                        matchHits = hits,
-                                        activeHit = active,
-                                        mentionChats = mentionChats,
-                                        onSessionLink = onOpenMentionedSession,
-                                    )
+                            TmuxText.ReaderBlockKind.USER_PROMPT -> {
+                                val (hits, active) = findFrame.next()
+                                key(connection, blockKey) {
+                                if (unreadMessageKey == MessageIdentity.unread(blockKey)) Text("New", color = MaterialTheme.colorScheme.primary)
+                                ReplyableBubble(
+                                    isUser = true,
+                                    sunlight = sunlightMode,
+                                    text = block.text,
+                                    onReply = { chooseReply(it, true) },
+                                    gate = replyGate,
+                                    sessionName = session.displayName,
+                                    onMarkUnread = { onMarkUnreadFrom(MessageIdentity.unread(blockKey)) },
+                                    modifier = Modifier.findPin(active != null),
+                                ) {
+                                    ChatLinkText(block.text) { line, start ->
+                                        SkillMessageText(
+                                            text = line,
+                                            skills = pillSkills,
+                                            color = chatTextColor(sunlightMode),
+                                            fontSize = transcriptFontSize,
+                                            lineHeight = chatLineHeight((transcriptFontSize.value * 1.5f).sp, transcriptZoom),
+                                            sunlight = sunlightMode,
+                                            linkColor = chatLinkColor(sunlightMode),
+                                            matchBase = start,
+                                            matchHits = hits,
+                                            activeHit = active,
+                                            mentionChats = mentionChats,
+                                            onSessionLink = onOpenMentionedSession,
+                                        )
+                                    }
+                                }
                                 }
                             }
+                            TmuxText.ReaderBlockKind.CODE,
+                            TmuxText.ReaderBlockKind.PROGRESS -> {
+                                val (hits, active) = findFrame.next()
+                                ReaderCollapsibleBlock(
+                                    block = block,
+                                    expanded = blockKey in expandedReaderBlocks || active != null,
+                                    fontScale = transcriptZoom,
+                                    sunlightMode = sunlightMode,
+                                    findHits = hits,
+                                    activeHit = active,
+                                    onToggle = {
+                                        expandedReaderBlocks = if (blockKey in expandedReaderBlocks) {
+                                            expandedReaderBlocks - blockKey
+                                        } else {
+                                            expandedReaderBlocks + blockKey
+                                        }
+                                    },
+                                )
                             }
-                        }
-                        TmuxText.ReaderBlockKind.CODE,
-                        TmuxText.ReaderBlockKind.PROGRESS -> {
-                            val (hits, active) = findFrame.next()
-                            ReaderCollapsibleBlock(
-                                block = block,
-                                expanded = blockKey in expandedReaderBlocks || active != null,
-                                fontScale = transcriptZoom,
-                                sunlightMode = sunlightMode,
-                                findHits = hits,
-                                activeHit = active,
-                                onToggle = {
-                                    expandedReaderBlocks = if (blockKey in expandedReaderBlocks) {
-                                        expandedReaderBlocks - blockKey
-                                    } else {
-                                        expandedReaderBlocks + blockKey
-                                    }
-                                },
-                            )
                         }
                     }
                 }
             }
+            if (!pageOpen && !computerOpen) ComposerPickerOverlay(
+                picker = composerPicker,
+                skills = reader.nativeSkills,
+                skillsLoading = reader.skillsLoading,
+                skillsError = reader.skillsError,
+                includeBuiltinSkills = !session.isMultibot,
+                shown = !dictationActive,
+                reloadKey = connection,
+                onReloadSkills = reloadSkills,
+                onSkill = { skill ->
+                    val field = promptField.value
+                    val inserted = NativeSkills.insert(field.text, skill, field.selection.start)
+                    promptField.value = TextFieldValue(inserted.text, selection = TextRange(inserted.cursor.coerceIn(0, inserted.text.length)))
+                    promptFocusRequester.requestFocus()
+                },
+                onMention = { query, chat ->
+                    val field = promptField.value
+                    val (value, cursor) = ChatMention.pick(field.text, query, field.selection.start, chat)
+                    promptField.value = TextFieldValue(value, selection = TextRange(cursor))
+                    mentionPicks = mentionPicks + chat
+                    promptFocusRequester.requestFocus()
+                },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(
+                    start = ReaderScreenPadding,
+                    end = ReaderScreenPadding,
+                    bottom = padding.calculateBottomPadding() + ReaderControlSpacing,
+                ),
+            )
         }
     }
 }
@@ -6640,6 +6642,59 @@ private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.awa
         if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) return false
         if (change.uptimeMillis - down.uptimeMillis > viewConfiguration.longPressTimeoutMillis) return false
         if (!change.pressed) return true
+    }
+}
+
+internal data class ComposerPickerQuery(
+    val skill: SlashToken? = null,
+    val mention: MentionQuery? = null,
+    val mentionOptions: List<MentionChat> = emptyList(),
+) {
+    val open: Boolean get() = skill != null || (mention != null && mentionOptions.isNotEmpty())
+}
+
+internal fun composerPickerQuery(field: TextFieldValue, skillsEnabled: Boolean, mentionChats: List<MentionChat>): ComposerPickerQuery {
+    if (!field.selection.collapsed) return ComposerPickerQuery()
+    val cursor = field.selection.start
+    val skill = if (skillsEnabled) NativeSkills.token(field.text, cursor) else null
+    if (skill != null) return ComposerPickerQuery(skill = skill)
+    val mention = if (mentionChats.isNotEmpty()) ChatMention.query(field.text, cursor) else null
+    return ComposerPickerQuery(mention = mention, mentionOptions = mention?.let { ChatMention.options(mentionChats, it.text) }.orEmpty())
+}
+
+@Composable
+private fun ComposerPickerOverlay(
+    picker: State<ComposerPickerQuery>,
+    skills: List<NativeSkill>,
+    skillsLoading: Boolean,
+    skillsError: String?,
+    includeBuiltinSkills: Boolean,
+    shown: Boolean,
+    reloadKey: Any,
+    onReloadSkills: () -> Unit,
+    onSkill: (NativeSkill) -> Unit,
+    onMention: (MentionQuery, MentionChat) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val query = picker.value
+    val skill = query.skill
+    val mention = query.mention
+    LaunchedEffect(reloadKey, skill != null) {
+        if (skill != null) onReloadSkills()
+    }
+    if (!shown || !query.open) return
+    Box(modifier.fillMaxWidth().testTag("composer-picker")) {
+        if (skill != null) {
+            NativeSkillPicker(
+                skills = NativeSkills.menu(skills, skill.text, skill.trigger, includeBuiltin = includeBuiltinSkills),
+                loading = skillsLoading,
+                error = skillsError,
+                onRetry = onReloadSkills,
+                onSelect = onSkill,
+            )
+        } else if (mention != null) {
+            ChatMentionPicker(chats = query.mentionOptions, onSelect = { chat -> onMention(mention, chat) })
+        }
     }
 }
 
