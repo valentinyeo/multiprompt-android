@@ -59,8 +59,9 @@ the desktop: the server order wins unless this device changed it, and then names
 are appended.
 
 Frequent sits right after Favorites by default, or after All when Favorites is hidden. The synced `frequent_first` setting puts it first instead; an absent value means after Favorites. It includes sessions with input in the last 24 hours
-(inclusive), or at least three watch-only looks in the last six hours. Future
-values count. The order key is input when recent, otherwise the newest look.
+(inclusive), or at least one look in the last six hours (inclusive). Future
+values count. The order key is the latest interaction, the later of input and
+the newest look, so a newer look outranks an older input.
 Like other splits it follows newest-at-bottom; with that setting on, the newest
 key is the bottom on-screen row. Selection uses stable IDs, not stored indices.
 Old `used` stamps never qualify a session.

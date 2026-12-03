@@ -65,14 +65,16 @@ class FrequentInboxTest {
         compose.onNodeWithText("gamma").assertIsDisplayed()
         compose.onNodeWithText("beta").assertIsDisplayed()
         compose.onNodeWithText("delta").assertDoesNotExist()
-        compose.onNodeWithText("epsilon").assertDoesNotExist()
+        compose.onNodeWithText("epsilon").assertIsDisplayed()
         compose.onNodeWithText("runner").assertDoesNotExist()
         val beta = compose.onNodeWithText("beta").fetchSemanticsNode().boundsInRoot
         val alpha = compose.onNodeWithText("alpha").fetchSemanticsNode().boundsInRoot
+        val epsilon = compose.onNodeWithText("epsilon").fetchSemanticsNode().boundsInRoot
         val gamma = compose.onNodeWithText("gamma").fetchSemanticsNode().boundsInRoot
         val split = compose.onNodeWithText("Frequent").fetchSemanticsNode().boundsInRoot
         assertTrue("alpha must be below beta on screen", alpha.top >= beta.bottom)
-        assertTrue("gamma must be below alpha on screen", gamma.top >= alpha.bottom)
+        assertTrue("epsilon opened after alpha's input must be below alpha on screen", epsilon.top >= alpha.bottom)
+        assertTrue("gamma must be below epsilon on screen", gamma.top >= epsilon.bottom)
         assertTrue("gamma must be the session row nearest the split bar", split.top - gamma.bottom < split.top - alpha.bottom)
         assertTrue("split bar must be below gamma", split.top >= gamma.bottom)
         assertTrue("gamma must be anchored next to the split bar, not at the top of an empty list",
@@ -93,8 +95,9 @@ class FrequentInboxTest {
         render()
         val gamma = compose.onNodeWithText("gamma").fetchSemanticsNode().boundsInRoot
         val alpha = compose.onNodeWithText("alpha").fetchSemanticsNode().boundsInRoot
+        val epsilon = compose.onNodeWithText("epsilon").fetchSemanticsNode().boundsInRoot
         val beta = compose.onNodeWithText("beta").fetchSemanticsNode().boundsInRoot
-        assertTrue(gamma.bottom <= alpha.top && alpha.bottom <= beta.top)
+        assertTrue(gamma.bottom <= epsilon.top && epsilon.bottom <= alpha.top && alpha.bottom <= beta.top)
     }
 
     @Test fun longFrequentListInitiallyShowsNewestAtBottomWithSettingOn() {

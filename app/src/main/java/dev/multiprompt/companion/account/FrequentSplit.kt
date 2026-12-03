@@ -7,7 +7,6 @@ const val FREQUENT_SPLIT_ID = "\u0000frequent"
 
 const val INPUT_WINDOW = 24 * 60 * 60 * 1000L
 const val LOOK_WINDOW = 6 * 60 * 60 * 1000L
-const val MIN_LOOKS = 3
 const val DWELL = 10_000L
 const val MAX_VISITS = 8
 
@@ -21,10 +20,9 @@ fun frequentSessions(
     now: Long,
 ): List<TmuxSession> = sessions.mapNotNull { session ->
     val tab = layout?.let { AccountHostMap.tabFor(session, it, mapping) } ?: return@mapNotNull null
-    val key = if (tab.input != null && tab.input >= now - INPUT_WINDOW) tab.input
-        else if (tab.visits.orEmpty().count { it >= now - LOOK_WINDOW } >= MIN_LOOKS) tab.visits?.lastOrNull()
-        else null
-    key?.let { session to it }
+    val typed = tab.input != null && tab.input >= now - INPUT_WINDOW
+    val opened = tab.visits.orEmpty().any { it >= now - LOOK_WINDOW }
+    if (typed || opened) session to maxOf(tab.input ?: 0L, tab.visits.orEmpty().maxOrNull() ?: 0L) else null
 }.sortedByDescending { it.second }.map { it.first }
 
 class UsedStampThrottle(initial: AccountLayout? = null) {

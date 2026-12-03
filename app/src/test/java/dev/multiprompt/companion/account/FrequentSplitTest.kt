@@ -70,14 +70,15 @@ class FrequentSplitTest {
         assertFalse(ack.acknowledge(ack.edited, ack.edited.copy(revision = 3)).dirty)
     }
 
-    @Test fun threeLooksInSixHoursInclusiveBoundaryAndFuture() {
+    @Test fun oneLookInSixHoursQualifiesWithInclusiveBoundaryAndFuture() {
         val newest = tab.copy(session = "elsewhere", visits = listOf(now + 2 * hour))
         for ((visits, included) in listOf(
-            listOf(now - 5 * hour, now - 3 * hour, now - hour) to true,
-            listOf(now - 2 * hour, now - hour) to false,
-            listOf(now - 6 * hour, now - 2 * hour, now - hour) to true,
-            listOf(now - 6 * hour - 1, now - 2 * hour, now - hour) to false,
-            listOf(now + 1, now + 2, now + 3) to true,
+            listOf(now - hour) to true,
+            listOf(now - LOOK_WINDOW) to true,
+            listOf(now - LOOK_WINDOW - 1) to false,
+            listOf(now - 7 * hour, now - LOOK_WINDOW - 1) to false,
+            listOf(now - 7 * hour, now - 2 * hour) to true,
+            listOf(now + 1) to true,
             emptyList<Long>() to false,
             null to false,
         )) {
@@ -88,8 +89,8 @@ class FrequentSplitTest {
         assertTrue(frequentSessions(listOf(session), null, mapping, now).isEmpty())
     }
 
-    @Test fun lookingWithoutInputOrThreeLooksNeverQualifiesEvenIfNewestAnywhere() {
-        for (visits in listOf(null, emptyList(), listOf(now), listOf(now - 1, now), listOf(now + hour))) {
+    @Test fun usedWithoutRecentLookOrInputNeverQualifiesEvenIfNewestAnywhere() {
+        for (visits in listOf(null, emptyList(), listOf(now - LOOK_WINDOW - 1))) {
             val stamped = layout.copy(tabs = listOf(tab.copy(used = now, visits = visits)))
             assertTrue(frequentSessions(listOf(session), stamped, mapping, now).isEmpty())
         }
@@ -103,16 +104,24 @@ class FrequentSplitTest {
         }
     }
 
-    @Test fun inputTakesPrecedenceOverNewerLooksAndMatchingUsesAccountHostAndCase() {
-        val second = session.copy(name = "two", lastActivityEpochSeconds = Long.MAX_VALUE)
-        val stamped = layout.copy(tabs = listOf(tab.copy(input = now - 10, visits = listOf(now - 2, now - 1, now)),
-            tab.copy(session = "two", visits = listOf(now - 9, now - 8, now - 7))))
-        val sessions = listOf(session.copy(name = "ONE"), second, session.copy(hostId = "c"), session.copy(name = "missing"))
-        assertEquals(listOf(second, sessions.first()), frequentSessions(sessions, stamped, mapping, now))
+    @Test fun latestInputOrLookRanksAndMatchingUsesAccountHostAndCase() {
+        val typedThenOpened = session.copy(name = "two", lastActivityEpochSeconds = Long.MAX_VALUE)
+        val openedThenTyped = session.copy(name = "three")
+        val openedLongAgo = session.copy(name = "four")
+        val stamped = layout.copy(tabs = listOf(
+            tab.copy(input = now - 10, visits = listOf(now - 3 * hour)),
+            tab.copy(session = "two", input = now - 2 * hour, visits = listOf(now - 7 * hour, now - 5)),
+            tab.copy(session = "three", input = now - 1, visits = listOf(now - hour)),
+            tab.copy(session = "four", input = now - INPUT_WINDOW - 1, visits = listOf(now - 2 * hour)),
+        ))
+        val sessions = listOf(session.copy(name = "ONE"), typedThenOpened, openedThenTyped, openedLongAgo,
+            session.copy(hostId = "c"), session.copy(name = "missing"))
+        assertEquals(listOf(openedThenTyped, typedThenOpened, sessions.first(), openedLongAgo),
+            frequentSessions(sessions, stamped, mapping, now))
         assertTrue(frequentSessions(sessions, stamped, emptyMap(), now).isEmpty())
     }
 
-    @Test fun sharedV2FixtureOrdersBetaAlphaGamma() {
+    @Test fun sharedV2FixtureOrdersBetaAlphaEpsilonGamma() {
         val fixture = JSONObject(javaClass.getResource("/igsh-415-frequent.json")!!.readText())
         val layout = AccountLayout.parse(fixture.getJSONObject("layout"))
         val sessions = layout.tabs.map { session.copy(name = it.session) }
