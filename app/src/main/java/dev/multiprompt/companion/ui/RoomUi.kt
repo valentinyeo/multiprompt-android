@@ -1,5 +1,6 @@
 package dev.multiprompt.companion.ui
 
+import dev.multiprompt.companion.reader.MentionChat
 import dev.multiprompt.companion.room.roomShowsMentions
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,7 +26,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -46,6 +49,22 @@ internal fun roomLines(events: List<dev.multiprompt.companion.room.RoomEvent>, m
     }
     return shown.filterNot { it.type == "agent_reply" && it.parentEventId in ids }.flatMap { event ->
         listOf(line(event)) + replies[event.id].orEmpty().map(::line)
+    }
+}
+
+internal fun roomMentionChats(members: List<RoomMember>): List<MentionChat> = members.flatMap { member ->
+    listOfNotNull(
+        MentionChat(name = member.name, session = member.id, workspaceColor = member.color),
+        member.alias.takeIf { it.isNotBlank() && it != member.name }?.let { MentionChat(name = it, session = member.id, workspaceColor = member.color) },
+    )
+}.distinctBy { it.name }
+
+internal fun roomDraftWithMention(draft: String, alias: String): String {
+    val mention = "@$alias "
+    return when {
+        roomShowsMentions(draft) -> draft.replace(Regex("@[A-Za-z0-9_-]*$"), mention)
+        draft.isEmpty() || draft.last().isWhitespace() -> draft + mention
+        else -> "$draft $mention"
     }
 }
 
@@ -116,9 +135,14 @@ internal fun RoomScreen(
     sent: Int = 0,
     onBack: () -> Unit,
 ) {
-    var draft by remember { mutableStateOf("") }
-    androidx.compose.runtime.LaunchedEffect(sent) { if (sent > 0) draft = "" }
-    val mentionsOpen = roomShowsMentions(draft)
+    var draft by remember { mutableStateOf(TextFieldValue("")) }
+    androidx.compose.runtime.LaunchedEffect(sent) { if (sent > 0) draft = TextFieldValue("") }
+    val mentionsOpen = roomShowsMentions(draft.text)
+    fun mention(alias: String) {
+        val text = roomDraftWithMention(draft.text, alias)
+        draft = TextFieldValue(text, TextRange(text.length))
+    }
+    val mentionChats = remember(room.members) { roomMentionChats(room.members) }
     androidx.activity.compose.BackHandler(onBack = onBack)
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -147,6 +171,7 @@ internal fun RoomScreen(
                     "@${member.name}",
                     Modifier
                         .background(botColor(member.color).copy(alpha = 0.16f), androidx.compose.foundation.shape.CircleShape)
+                        .clickable(onClickLabel = "Mention ${member.name}") { mention(member.alias) }
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                     style = MaterialTheme.typography.labelMedium,
                     color = botColor(member.color),
@@ -176,7 +201,7 @@ internal fun RoomScreen(
                     )
                 }
                 items(lines, key = { it.seq }) { line ->
-                    RoomLineRow(line)
+                    RoomLineRow(line, mentionChats)
                 }
             }
         }
@@ -190,9 +215,7 @@ internal fun RoomScreen(
                         "@${member.alias}",
                         Modifier
                             .background(botColor(member.color).copy(alpha = 0.16f), androidx.compose.foundation.shape.CircleShape)
-                            .clickable {
-                                draft = draft.replace(Regex("@[A-Za-z0-9_-]*$"), "@${member.alias} ")
-                            }
+                            .clickable { mention(member.alias) }
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.labelMedium,
                         color = botColor(member.color),
@@ -223,17 +246,17 @@ internal fun RoomScreen(
             KitSecondaryButton(
                 if (sending) "Sending…" else "Send",
                 onClick = {
-                    val text = draft.trim()
+                    val text = draft.text.trim()
                     if (text.isNotEmpty() && !sending) onSend(text)
                 },
-                enabled = draft.isNotBlank() && !sending,
+                enabled = draft.text.isNotBlank() && !sending,
             )
         }
     }
 }
 
 @Composable
-private fun RoomLineRow(line: RoomLine) {
+private fun RoomLineRow(line: RoomLine, mentionChats: List<MentionChat>) {
     val mine = line.author == null
     Column(
         Modifier.fillMaxWidth(),
@@ -262,6 +285,7 @@ private fun RoomLineRow(line: RoomLine) {
                 fontSize = MaterialTheme.typography.bodyMedium.fontSize,
                 color = if (mine) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
                 linkColor = chatLinkColor(LocalSunlight.current),
+                mentionChats = mentionChats,
                 fillWidth = false,
             )
         }
