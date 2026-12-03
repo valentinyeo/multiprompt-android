@@ -238,8 +238,8 @@ test('the pick step records the product files no scheduled journey exercises', (
 
 test('the judge reads the pick coverage record, so a pass cannot stand without it', () => {
   const workflow = read('.github/workflows/pstack-verifier.yml');
-  assert.match(workflow, /unmapped: \$\{\{ steps\.pick-retry\.outputs\.unmapped \|\| steps\.pick\.outputs\.unmapped \|\| steps\.pick-request\.outputs\.unmapped \}\}/);
-  assert.match(workflow, /coverage_recorded: \$\{\{ steps\.pick-retry\.outputs\.coverage_recorded \|\| steps\.pick\.outputs\.coverage_recorded \|\| steps\.pick-request\.outputs\.coverage_recorded \}\}/);
+  assert.match(workflow, /unmapped: \$\{\{ steps\.pick\.outputs\.unmapped \}\}/);
+  assert.match(workflow, /coverage_recorded: \$\{\{ steps\.pick\.outputs\.coverage_recorded \}\}/);
   assert.match(workflow, /UNMAPPED: \$\{\{ needs\.pick\.outputs\.unmapped \}\}/);
   assert.match(workflow, /COVERAGE_RECORDED: \$\{\{ needs\.pick\.outputs\.coverage_recorded \}\}/);
   assert.deepEqual(verifier.coverageSelection({ COVERAGE_RECORDED: 'yes', UNMAPPED: '["app/src/main/java/dev/multiprompt/companion/ui/ChatFind.kt"]' }), { unmapped: ['app/src/main/java/dev/multiprompt/companion/ui/ChatFind.kt'] });
@@ -248,103 +248,18 @@ test('the judge reads the pick coverage record, so a pass cannot stand without i
   assert.equal(verifier.coverageSelection({ COVERAGE_RECORDED: 'yes', UNMAPPED: '{}' }), null);
 });
 
-test('picker and ladder response parsing reject bad JSON', () => {
-  assert.throws(() => verifier.parsePick('not json'));
-  assert.throws(() => verifier.parsePick('{"reason":"x"}'));
-  assert.throws(() => verifier.parseLadderResponse(JSON.stringify({ choices: [{ message: {} }] })), /no content/);
-  assert.throws(() => verifier.parseLadderResponse(JSON.stringify({ choices: [{ message: { content: '' }, finish_reason: 'stop' }] })), /no content/);
-  assert.throws(() => verifier.parseLadderResponse(JSON.stringify({ choices: [{ message: { content: '{' }, finish_reason: 'length' }] })), /cut the answer off/);
-});
-
-test('the picker request is a JSON chat body without a model field', () => {
-  const request = verifier.buildPickRequest({ system: 'pick', user: 'context' });
-  assert.deepEqual(request.messages, [{ role: 'system', content: 'pick' }, { role: 'user', content: 'context' }]);
-  assert.deepEqual(request.response_format, { type: 'json_object' });
-  assert.equal(request.max_tokens, 32000);
-  assert.equal(request.model, undefined);
-  const content = verifier.parseLadderResponse(JSON.stringify({ choices: [{ message: { content: '{"ok":true}' }, finish_reason: 'stop' }] }));
-  assert.equal(content, '{"ok":true}');
-});
-
-test('picker outcome typos get one correction and genuine unmapped behavior still blocks', async () => {
-  const pick = changed_outcomes => JSON.stringify({ features: ['host-restart.md'], changed_outcomes, change_kind: 'bug', reason: 'Follow the live native Claude transcript after restart.' });
-  const answers = [pick(['host-restart.md']), pick(['reader.host-restart'])];
-  const failures = [];
-  let asked = 0;
-  const parsed = await verifier.askParsed({
-    ask: async error => { if (error) failures.push(error.message); return answers[asked++]; },
-    parse: verifier.parsePick,
-  });
-  assert.equal(asked, 2);
-  assert.deepEqual(parsed.changedOutcomes, ['reader.host-restart']);
-  assert.match(failures[0], /host-restart\.md/);
-  assert.match(failures[0], /Follow the live native Claude transcript/);
-  asked = 0;
-  await assert.rejects(verifier.askParsed({
-    ask: async () => { asked += 1; return pick(['unmapped']); }, parse: verifier.parsePick,
-  }), /FEATURE_UNMAPPED.*unmapped.*Follow the live native Claude transcript/);
-  assert.equal(asked, 1);
-  asked = 0;
-  await assert.rejects(verifier.askParsed({
-    ask: async () => { asked += 1; return pick(['invented.outcome']); }, parse: verifier.parsePick,
-  }), /FEATURE_UNMAPPED.*invented\.outcome/);
-  assert.equal(asked, 2);
-});
-
-test('code-mapped outcomes decide, so an unmapped answer only blocks a genuinely unmapped product change', () => {
-  const pick = outcomes => JSON.stringify({ features: [], changed_outcomes: outcomes, change_kind: 'bug', reason: 'Shared chat reader change.' });
-  const mapped = ['codex.transcript', 'reader.host-restart'];
-  const mixed = verifier.parsePick(pick(['reader.host-restart', 'unmapped']), { mapped, productSource: true });
-  assert.deepEqual(mixed.changedOutcomes, ['reader.host-restart', 'codex.transcript']);
-  assert.equal(mixed.unmapped, true);
-  assert.deepEqual(verifier.parsePick(pick(['unmapped']), { mapped, productSource: true }).changedOutcomes, mapped);
-  assert.deepEqual(verifier.parsePick(pick(['unmapped']), { mapped: ['reader.host-restart'], productSource: true }).changedOutcomes, ['reader.host-restart']);
-  assert.deepEqual(verifier.parsePick(pick(['unmapped']), { mapped: [], productSource: false }).changedOutcomes, []);
-  assert.throws(() => verifier.parsePick(pick(['unmapped']), { mapped: [], productSource: true }), /FEATURE_UNMAPPED/);
-  assert.throws(() => verifier.parsePick(pick(['unmapped'])), /FEATURE_UNMAPPED/);
-  assert.throws(() => verifier.parsePick(JSON.stringify({ features: [], changed_outcomes: ['unmapped', 'invented.outcome'], change_kind: 'product' }), { mapped: [], productSource: true }), /invented\.outcome/);
-});
-
-test('an exhausted AI picker falls back to the feature map instead of failing the check', async () => {
-  const codePlan = { outcomes: ['codex.transcript', 'reader.host-restart'], product: true };
-  const failures = [
-    () => { throw new Error('ladder-call failed'); },
-    async () => { throw new Error('ladder-call failed'); },
-    async () => { throw new Error('ladder-call returned no content'); },
-    async () => 'not json',
-  ];
-  for (const ask of failures) {
-    const logged = [];
-    const picked = await verifier.pickWithFallback({ ask, codePlan, log: message => logged.push(message) });
-    assert.equal(logged.length, 1);
-    assert.match(logged[0], /^pstack-verifier pick: AI picker unavailable \(.+\); using the feature map\.$/);
-    assert.deepEqual(picked.features, []);
-    assert.deepEqual(picked.dropped, []);
-    assert.deepEqual(picked.changedOutcomes, codePlan.outcomes);
-    assert.equal(picked.changeKind, 'product');
-    assert.equal(picked.smoke, false);
-    assert.match(picked.reason, /AI picker unavailable; journeys chosen from the feature map\./);
+test('the feature map picks journeys and the picker never asks a model', () => {
+  const source = read('.github/scripts/pstack-verifier/verifier.cjs');
+  for (const gone of ['PICK_KEY_ENV', 'ladder-call', 'parseLadderResponse', 'buildPickRequest', 'parsePick', 'pickWithFallback', 'inlinePickAnswer', 'need_ladder', 'need_retry']) {
+    assert.doesNotMatch(source, new RegExp(gone), gone);
   }
-  const tooling = await verifier.pickWithFallback({ ask: failures[0], codePlan: { outcomes: [], product: false }, log: () => {} });
-  assert.equal(tooling.changeKind, 'tooling');
+  assert.doesNotMatch(source, /\bfetch\(/);
+  assert.doesNotMatch(source, /AI_GATEWAY|OPENCODE|DEEPSEEK/);
+  const workflow = read('.github/workflows/pstack-verifier.yml');
+  assert.doesNotMatch(workflow, /token-ladder|ladder-call|API_KEY|pick-request|pick-retry|need_ladder|need_retry/);
 });
 
-test('a working AI picker still decides, and a genuine unmapped product change still blocks', async () => {
-  const codePlan = { outcomes: ['reader.host-restart'], product: true };
-  const answer = JSON.stringify({ features: ['host-restart.md'], changed_outcomes: ['reader.host-restart'], change_kind: 'bug', reason: 'Shared chat reader change.' });
-  const picked = await verifier.pickWithFallback({ ask: async () => answer, codePlan, log: () => {} });
-  assert.deepEqual(picked.features, ['host-restart.md']);
-  assert.equal(picked.changeKind, 'bug');
-  assert.deepEqual(picked.changedOutcomes, ['reader.host-restart']);
-  assert.equal(picked.reason, 'Shared chat reader change.');
-  const unmapped = JSON.stringify({ features: [], changed_outcomes: ['unmapped'], change_kind: 'product', reason: 'No registered outcome covers BrandNewThing.' });
-  await assert.rejects(verifier.pickWithFallback({ ask: async () => unmapped, codePlan: { outcomes: [], product: true }, log: () => {} }), /FEATURE_UNMAPPED/);
-});
-
-test('the picker can classify a bug fix, and only fix or bug words count', () => {
-  const picked = verifier.parsePick(JSON.stringify({ features: ['hosts.md'], changed_outcomes: [], change_kind: 'bug', reason: 'Send drops the draft.' }));
-  assert.equal(picked.changeKind, 'bug');
-  assert.throws(() => verifier.parsePick(JSON.stringify({ features: ['hosts.md'], changed_outcomes: [], change_kind: 'feature', reason: 'x' })));
+test('a bug fix is recognised from fix or bug words in the title or a ticket', () => {
   const tickets = { 'IGSH-9': 'Checks and fixes, no visible change', 'IGSH-2': 'Add inbox folders' };
   assert.equal(verifier.isBugFix({ title: 'Fix the crash' }), true);
   assert.equal(verifier.isBugFix({ title: 'IGSH-9: tidy the checks', tickets }), true);
@@ -357,28 +272,16 @@ test('the picker can classify a bug fix, and only fix or bug words count', () =>
   assert.equal(verifier.saysBug(verifier.loadTicketTitles()['IGSH-2568']), false);
 });
 
-test('unknown journey names are dropped and every named journey runs', () => {
-  const picked = verifier.parsePick(JSON.stringify({
-    features: ['hosts.md', 'made-up.md', 'session-settings.md', '../etc/passwd', 'hosts.md', 'terminal.md', 'sessions.md', 'chat-cancel.md'],
-    reason: 'x',
-    changed_outcomes: [],
-    change_kind: 'tooling',
-  }));
-  assert.deepEqual(picked.features, ['hosts.md', 'terminal.md', 'sessions.md', 'chat-cancel.md']);
-  assert.ok(picked.dropped.includes('made-up.md'));
-  assert.ok(picked.dropped.includes('session-settings.md'));
+test('unknown journey names are dropped and only allowlisted journeys can run', () => {
+  const { features, dropped } = verifier.validateFeatures(['hosts.md', 'made-up.md', 'session-settings.md', '../etc/passwd', 'hosts.md', 'terminal.md']);
+  assert.deepEqual(features, ['hosts.md', 'terminal.md']);
+  assert.ok(dropped.includes('made-up.md'));
+  assert.ok(dropped.includes('session-settings.md'));
   assert.deepEqual(verifier.validateFeatures('hosts.md').features, []);
   assert.deepEqual(verifier.validateFeatures(null).features, []);
 });
 
 test('every picked journey runs on head, and visible PRs also record the base journey', () => {
-  const picked = verifier.parsePick(JSON.stringify({
-    features: verifier.ALLOWLIST,
-    changed_outcomes: [],
-    change_kind: 'tooling',
-    reason: 'Exercise every journey.',
-  }));
-  assert.equal(picked.features.length, verifier.ALLOWLIST.length);
   const workflow = read('.github/workflows/pstack-verifier.yml');
   const block = jobBlock(workflow, 'journeys');
   assert.match(block, /^ {4}needs: pick$/m);
@@ -397,7 +300,7 @@ test('every picked journey runs on head, and visible PRs also record the base jo
   assert.ok(parents.includes('      record_video: true'));
 });
 
-test('required outcome journeys cannot be omitted by the model picker', () => {
+test('required outcome journeys cannot be omitted', () => {
   const picked = { features: ['chat-shared.md'], dropped: [], smoke: false, reason: 'chat recovery' };
   const selected = verifier.includeRequiredJourneys(picked, { outcomes: ['reader.send-enter-interrupt', 'chat.link-recovery'] });
   assert.deepEqual(selected.features, ['session-reader.md', 'chat-shared.md']);
@@ -406,7 +309,7 @@ test('required outcome journeys cannot be omitted by the model picker', () => {
   assert.deepEqual(every.features, ['session-reader.md', 'chat-shared.md', 'sessions.md', 'terminal.md']);
 });
 
-test('changed recipes and owned drivers are mandatory before model suggestions', () => {
+test('changed recipes and owned drivers are mandatory', () => {
   const gate = require('../.github/scripts/pstack-verifier/coverage.cjs');
   const files = ['session-pins.md', 'session-gestures.md'].map(name => ({ filename: `${gate.REGISTRY_PATH}/${name}` }));
   files.push({ filename: 'tools/session-gestures/drive.py' });
@@ -497,7 +400,7 @@ test('a change to the inbox, chat list or reader path schedules the speed check,
   assert.match(job, /head_sha: \$\{\{ needs\.pick\.outputs\.head_sha \}\}/);
   assert.match(jobBlock(workflow, 'pstack-verifier'), /SPEED_REQUIRED: \$\{\{ needs\.pick\.outputs\.speed \}\}/);
   assert.match(jobBlock(workflow, 'pstack-verifier'), /SPEED_RESULT: \$\{\{ needs\.speed\.result \}\}/);
-  assert.match(jobBlock(workflow, 'pick'), /speed: \$\{\{ steps\.pick-retry\.outputs\.speed/);
+  assert.match(jobBlock(workflow, 'pick'), /speed: \$\{\{ steps\.pick\.outputs\.speed \}\}/);
 });
 
 test('nine directly edited recipes pick nine journeys', () => {
@@ -682,7 +585,7 @@ test('job conclusions are read per journey from the matrix job names', () => {
   assert.equal(found['sessions.md'], null);
 });
 
-test('the evidence sent to the model is text only, capped and keeps the transcript tail', () => {
+test('the evidence digest is text only, capped and keeps the transcript tail', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'pstack-evidence-'));
   try {
     fs.writeFileSync(path.join(directory, 'driver-transcript.txt'), `${'old line\n'.repeat(5000)}FINAL_MARKER_LINE\n`);
@@ -866,12 +769,6 @@ test('dedicated and manual journeys are not allowlisted', () => {
   }
 });
 
-test('the journey catalog describes each allowlisted journey from the feature map', () => {
-  const catalog = verifier.journeyCatalog(root);
-  for (const name of verifier.ALLOWLIST) assert.match(catalog, new RegExp(`^- ${name.replace('.', '\\.')}: .+`, 'm'));
-  assert.doesNotMatch(catalog, /no description/);
-});
-
 test('the journeys job passes only the existing signing secrets to verify.yml', () => {
   const workflow = read('.github/workflows/pstack-verifier.yml');
   const journeys = jobBlock(workflow, 'journeys');
@@ -885,16 +782,13 @@ test('the journeys job passes only the existing signing secrets to verify.yml', 
   assert.doesNotMatch(workflow, /secrets:\s*inherit/);
 });
 
-test('model keys reach only Token Ladder ladder-call steps in the pick job', () => {
+test('the verifier workflow carries no paid AI key and calls no Token Ladder step', () => {
   const workflow = read('.github/workflows/pstack-verifier.yml');
-  const uses = workflow.match(/secrets\.DEEPSEEK_API_KEY/g) ?? [];
-  assert.equal(uses.length, 2);
+  assert.doesNotMatch(workflow, /token-ladder|ladder-call|AI_GATEWAY_API_KEY|OPENCODE_API_KEY|DEEPSEEK_API_KEY|ai-gateway/);
   const pick = jobBlock(workflow, 'pick');
-  assert.match(pick, /valentinyeo\/token-ladder\/\.github\/actions\/ladder-call@main/);
-  assert.match(pick, /purpose: pr-journey-picker/);
-  assert.match(pick, /node \.github\/scripts\/pstack-verifier\/verifier\.cjs pick-request/);
-  assert.doesNotMatch(jobBlock(workflow, 'pstack-verifier'), /DEEPSEEK|ladder-call/);
-  assert.doesNotMatch(workflow, /^ {2}\S.*\n(?:.*\n)*?\s+run:.*DEEPSEEK/m);
+  assert.match(pick, /^ {6}- name: Pick journeys from the feature map$/m);
+  assert.equal((pick.match(/verifier\.cjs pick/g) ?? []).length, 1);
+  assert.doesNotMatch(jobBlock(workflow, 'pstack-verifier'), /API_KEY|ladder-call/);
 });
 
 test('the pick and judge jobs check out only the scripts and the journey maps, never PR app code', () => {
@@ -954,10 +848,10 @@ test('verify.yml keeps non-PR triggers and delegates PR journeys to the verifier
 });
 
 test('a change no journey fits schedules no unrelated Android smoke', () => {
-  const picked = verifier.parsePick(JSON.stringify({ features: ['not-a-journey.md'], changed_outcomes: [], change_kind: 'tooling', reason: 'Only workflow files changed.' }));
+  const picked = verifier.includeRequiredJourneys({ features: [], dropped: [] }, { outcomes: [] });
   assert.deepEqual(picked.features, []);
   assert.equal(picked.smoke, false);
-  const result = verifier.applyRules({ coverage: COVERED, modelVerdict: 'PASS', features: [], conclusions: {}, notDrivenReason: picked.reason });
+  const result = verifier.applyRules({ coverage: COVERED, features: [], conclusions: {}, notDrivenReason: 'The feature map maps no outcome to this change.' });
   assert.equal(result.verdict, 'PASS+NOTES');
   assert.match(result.notes.join(' '), /Nothing was driven/);
 });
@@ -970,7 +864,7 @@ function stepBlocks(source) {
 
 test('verifier.cjs has no direct provider URL or model key env reads', () => {
   const source = read('.github/scripts/pstack-verifier/verifier.cjs');
-  assert.doesNotMatch(source, /api\.deepseek\.com|DEEPSEEK_API_KEY|CLAUDE_CODE_OAUTH/);
+  assert.doesNotMatch(source, /api\.deepseek\.com|DEEPSEEK_API_KEY|CLAUDE_CODE_OAUTH|AI_GATEWAY_API_KEY|OPENCODE_API_KEY|ai-gateway\.vercel/);
   assert.match(read('.github/workflows/test.yml'), /lint-direct-model-calls@main/);
 });
 
@@ -983,23 +877,6 @@ test('coverage gaps are notes and never change the verdict', () => {
   assert.equal(failed.verdict, 'FAIL');
   assert.match(failed.notes.join(' '), /Journey not passed: hosts\.md/);
   assert.match(failed.notes.join(' '), /FEATURE_NOT_EXERCISED/);
-});
-
-test('ladder failure in the picker falls back to the feature map', async () => {
-  const codePlan = { outcomes: ['codex.transcript'], product: true };
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'pstack-ladder-'));
-  try {
-    const env = { LADDER_FAILED: 'true', LADDER_ANSWER_FILE: path.join(directory, 'missing.json') };
-    const picked = await verifier.pickWithFallback({
-      codePlan,
-      ask: () => verifier.ladderAnswerContent(env),
-      log: () => {},
-    });
-    assert.deepEqual(picked.changedOutcomes, codePlan.outcomes);
-    assert.match(picked.reason, /AI picker unavailable/);
-  } finally {
-    fs.rmSync(directory, { recursive: true, force: true });
-  }
 });
 
 test('a bug fix is checked by its head journeys, not by a parent repro or a stressed replay', () => {
@@ -1138,7 +1015,7 @@ test('the merge base comes from the compare API and must be a full sha', () => {
     assert.throws(() => verifier.fetchMergeBase('o/r', 'main', sha, () => JSON.stringify(bad)), /no merge base/);
   }
   const pick = read('.github/workflows/pstack-verifier.yml').split('\njobs:\n')[1].split('\n  journeys:')[0];
-  assert.match(pick, /merge_base: \$\{\{ steps\.pick-retry\.outputs\.merge_base \|\| steps\.pick\.outputs\.merge_base/);
+  assert.match(pick, /merge_base: \$\{\{ steps\.pick\.outputs\.merge_base \}\}/);
 });
 
 test('only user-visible PRs drive the parent side for before and after videos', () => {
@@ -1150,7 +1027,7 @@ test('only user-visible PRs drive the parent side for before and after videos', 
   assert.match(parents, /^ {6}record_video: true$/m);
   assert.deepEqual([...parents.matchAll(/secrets\.([A-Z0-9_]+)/g)].map(match => match[1]), ['ANDROID_KEYSTORE_BASE64', 'ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD']);
   assert.doesNotMatch(parents, /DEEPSEEK/);
-  assert.match(jobBlock(workflow, 'pick'), /visible: \$\{\{ steps\.pick-retry\.outputs\.visible \|\| steps\.pick\.outputs\.visible \|\| steps\.pick-request\.outputs\.visible \}\}/);
+  assert.match(jobBlock(workflow, 'pick'), /visible: \$\{\{ steps\.pick\.outputs\.visible \}\}/);
   assert.match(jobBlock(workflow, 'pstack-verifier'), /MERGE_BASE: \$\{\{ needs\.pick\.outputs\.merge_base \}\}/);
   assert.match(jobBlock(workflow, 'pstack-verifier'), /VISIBLE: \$\{\{ needs\.pick\.outputs\.visible \}\}/);
 });
@@ -1238,7 +1115,7 @@ test('drive.sh prints a product-assertion marker and keeps setup failures separa
   assert.match(drive, /printf 'SETUP_FAILED\\n' \| tee "\$EVIDENCE\/failure-class\.txt"/);
   assert.match(drive, /if \[\[ "\$code" != 0 && "\$product_checks" == 1 && "\$setup_failure" != 1 \]\]; then/);
   const workflow = read('.github/workflows/pstack-verifier.yml');
-  assert.match(read('.github/workflows/pstack-verifier.yml').split('\njobs:\n')[1].split('\n  journeys:')[0], /change_kind: \$\{\{ steps\.pick-retry\.outputs\.change_kind/);
+  assert.match(read('.github/workflows/pstack-verifier.yml').split('\njobs:\n')[1].split('\n  journeys:')[0], /change_kind: \$\{\{ steps\.pick\.outputs\.change_kind \}\}/);
   assert.match(jobBlock(workflow, 'pstack-verifier'), /CHANGE_KIND: \$\{\{ needs\.pick\.outputs\.change_kind \}\}/);
   assert.match(jobBlock(workflow, 'pick'), /^\s+tools\/release-notes\/titles$/m);
   assert.match(jobBlock(workflow, 'pstack-verifier'), /^\s+tools\/release-notes\/titles$/m);
@@ -1253,23 +1130,6 @@ test('verify.yml pins the parent app source to a full sha and takes it through a
   assert.match(checkout, /if: \(env\.APP_REF != ''\)/);
   assert.match(checkout, /ref: \$\{\{ env\.APP_REF \}\}/);
   assert.match(checkout, /path: app-source/);
-});
-
-test('a verdict wrapped in prose or a fence still parses, and a bad answer is asked for once more', async () => {
-  assert.deepEqual(verifier.parseJson('Here it is:\n```json\n{"verdict":"PASS"}\n```\nDone.'), { verdict: 'PASS' });
-  assert.deepEqual(verifier.parseJson('Verdict: {"verdict":"FAIL"} end'), { verdict: 'FAIL' });
-  assert.equal(verifier.parseJson('no object here'), null);
-  const answers = ['not json', '{"ok":true}'];
-  let asked = 0;
-  const parse = text => { const value = verifier.parseJson(text); if (!value) throw new Error('bad'); return value; };
-  assert.deepEqual(await verifier.askParsed({ ask: async () => answers[asked++], parse }), { ok: true });
-  assert.equal(asked, 2);
-  asked = 0;
-  await assert.rejects(verifier.askParsed({ ask: async () => { asked += 1; return 'still bad'; }, parse }), /bad/);
-  assert.equal(asked, 2);
-  asked = 0;
-  await assert.rejects(verifier.askParsed({ ask: async () => { asked += 1; throw Object.assign(new Error('cut'), { fatal: true }); }, parse }), /cut/);
-  assert.equal(asked, 1);
 });
 
 test('every required outcome journey runs, so nothing waits for nightly', () => {
@@ -1353,7 +1213,7 @@ test('only a complete docs/tooling file list gets a no-product result', () => {
   }
 });
 
-function pickWithoutSecret(files, { fork = false, draft = false, login = 'author', count = files.length, diff = '', ladderAnswer = '', ladderFailed = '' } = {}) {
+function pickWithoutSecret(files, { fork = false, draft = false, login = 'author', count = files.length, diff = '' } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'pstack-pick-'));
   try {
     const pr = { state: 'open', draft, user: { login }, changed_files: count, head: { sha, repo: { full_name: fork ? 'fork/repo' : 'a/b' } }, base: { ref: 'main' } };
@@ -1375,25 +1235,14 @@ if (args.includes('Accept: application/vnd.github.diff')) {
   console.log(${JSON.stringify(JSON.stringify([files]))});
 }
 `, { mode: 0o755 });
-    const stateFile = path.join(directory, 'state.json');
-    const answerFile = path.join(directory, 'answer.json');
-    if (ladderAnswer) fs.writeFileSync(answerFile, JSON.stringify({ choices: [{ message: { content: ladderAnswer }, finish_reason: 'stop' }] }));
     const output = path.join(directory, 'output');
-    const env = {
-      PATH: `${directory}:${process.env.PATH}`, REPO: 'a/b', PR_NUMBER: '1', EVENT_NAME: 'pull_request', EVENT_HEAD_SHA: sha, GITHUB_OUTPUT: output,
-      PICK_STATE_FILE: stateFile,
-    };
-    if (ladderFailed) env.LADDER_FAILED = ladderFailed;
-    else if (ladderAnswer) env.LADDER_ANSWER_FILE = answerFile;
-    const request = spawnSync(process.execPath, [path.join(root, '.github/scripts/pstack-verifier/verifier.cjs'), 'pick-request'], {
-      env: { ...env, PICK_REQUEST_FILE: path.join(directory, 'request.json'), PICK_STATE_FILE: stateFile },
+    const run = spawnSync(process.execPath, [path.join(root, '.github/scripts/pstack-verifier/verifier.cjs'), 'pick'], {
+      env: {
+        PATH: `${directory}:${process.env.PATH}`, REPO: 'a/b', PR_NUMBER: '1', EVENT_NAME: 'pull_request', EVENT_HEAD_SHA: sha, GITHUB_OUTPUT: output,
+      },
       encoding: 'utf8',
     });
-    const recorded = fs.existsSync(output) ? fs.readFileSync(output, 'utf8') : '';
-    if (request.status !== 0) return { ...request, output: recorded };
-    if (!fs.existsSync(stateFile)) return { ...request, output: recorded };
-    const run = spawnSync(process.execPath, [path.join(root, '.github/scripts/pstack-verifier/verifier.cjs'), 'pick'], { env, encoding: 'utf8' });
-    return { ...run, output: fs.existsSync(output) ? fs.readFileSync(output, 'utf8') : recorded };
+    return { ...run, output: fs.existsSync(output) ? fs.readFileSync(output, 'utf8') : '' };
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
@@ -1424,23 +1273,17 @@ test('a pull request never schedules the break-it replay', () => {
   assert.doesNotMatch(jobBlock(workflow, 'journeys'), /break_it/);
 });
 
-test('a product change is picked from the feature map when the ladder cannot answer', () => {
+test('a product change is picked from the feature map', () => {
   const file = 'app/src/main/assets/chat_history_reader.py';
   const diff = `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -1 +1 @@\n-old\n+hosted_claude_transcript_sid\n`;
-  const cases = [
-    { options: {}, ladderFailed: 'true' },
-    { options: { draft: true }, ladderFailed: 'true' },
-    { options: { login: 'dependabot[bot]' }, ladderFailed: 'true' },
-  ];
-  for (const { options, ladderFailed, ladderAnswer } of cases) {
-    const run = pickWithoutSecret([{ filename: file }], { ...options, diff, ladderFailed, ladderAnswer });
+  for (const options of [{}, { draft: true }, { login: 'dependabot[bot]' }]) {
+    const run = pickWithoutSecret([{ filename: file }], { ...options, diff });
     assert.equal(run.status, 0, run.stderr);
     assert.doesNotMatch(run.output, /no_product_change=true/);
     assert.match(run.output, /^change_kind=product$/m);
     assert.deepEqual(JSON.parse(run.output.match(/^features=(.+)$/m)[1]), ['host-restart.md', 'chat-codex.md']);
     assert.deepEqual(JSON.parse(run.output.match(/^changed_outcomes=(.+)$/m)[1]), ['reader.host-restart', 'codex.transcript']);
-    assert.match(run.output, /^reason=AI picker unavailable; journeys chosen from the feature map\.$/m);
-    assert.match(run.stderr, /pstack-verifier pick: AI picker unavailable \((?:ladder-call failed|the picker answer is not the expected JSON)\); using the feature map\./);
+    assert.match(run.output, /^reason=The feature map maps this change to 2 outcomes\.$/m);
   }
   const fork = pickWithoutSecret([{ filename: 'app/src/main/App.kt' }], { fork: true });
   assert.equal(fork.status, 1);
@@ -1457,39 +1300,6 @@ test('tooling and product changes both post a journey-based verdict', () => {
   assert.doesNotMatch(final, /if:.*no_product_change/);
   assert.match(final, /name: Post verifier verdict from journey results\n {8}id: judge\n {8}env:/);
   assert.doesNotMatch(final, /CLAUDE_CODE_OAUTH|DEEPSEEK_API_KEY/);
-});
-
-test('pick-request writes a ladder request file for product changes', () => {
-  const file = 'app/src/main/assets/chat_history_reader.py';
-  const diff = `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -1 +1 @@\n-old\n+new\n`;
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'pstack-req-'));
-  try {
-    fs.writeFileSync(path.join(directory, 'diff.patch'), diff);
-    fs.writeFileSync(path.join(directory, 'gh'), `#!${process.execPath}
-const fs = require('node:fs');
-const args = process.argv.slice(2);
-if (args.includes('Accept: application/vnd.github.diff')) process.stdout.write(fs.readFileSync('${path.join(directory, 'diff.patch').replace(/\\/g, '\\\\')}', 'utf8'));
-else if (args.at(-1).includes('/compare/')) console.log(JSON.stringify({ merge_base_commit: { sha: '${sha}' } }));
-else if (args.at(-1) === 'repos/a/b/pulls/1') console.log(JSON.stringify({ number: 1, state: 'open', changed_files: 1, head: { sha: '${sha}', repo: { full_name: 'a/b' } }, base: { ref: 'main' }, title: 'T', body: '' }));
-else console.log(JSON.stringify([{ filename: '${file}' }]));
-`, { mode: 0o755 });
-    const requestFile = path.join(directory, 'request.json');
-    const run = spawnSync(process.execPath, [path.join(root, '.github/scripts/pstack-verifier/verifier.cjs'), 'pick-request'], {
-      env: {
-        PATH: `${directory}:${process.env.PATH}`, REPO: 'a/b', PR_NUMBER: '1', EVENT_NAME: 'pull_request', EVENT_HEAD_SHA: sha,
-        PICK_REQUEST_FILE: requestFile, PICK_STATE_FILE: path.join(directory, 'state.json'),
-      },
-      encoding: 'utf8',
-    });
-    assert.equal(run.status, 0, run.stderr);
-    const request = JSON.parse(fs.readFileSync(requestFile, 'utf8'));
-    assert.deepEqual(request.response_format, { type: 'json_object' });
-    assert.equal(request.max_tokens, 32000);
-    assert.equal(request.model, undefined);
-    assert.ok(request.messages[0].content.includes('journey picker'));
-  } finally {
-    fs.rmSync(directory, { recursive: true, force: true });
-  }
 });
 
 test('visible changes are identified from ui/res paths or product/bug outcomes, while CI, tools, recipes and tests are not visible', () => {
@@ -1531,12 +1341,12 @@ test('pick outputs visible=no for tools-only PRs and visible=yes for visible UI 
   assert.match(tooling.output, /^visible=no$/m);
   const uiFile = 'app/src/main/java/dev/multiprompt/companion/ui/ChatFind.kt';
   const uiDiff = `diff --git a/${uiFile} b/${uiFile}\n--- a/${uiFile}\n+++ b/${uiFile}\n@@ -1 +1 @@\n-old\n+ChatFind\n`;
-  const ui = pickWithoutSecret([{ filename: uiFile }], { diff: uiDiff, ladderFailed: 'true' });
+  const ui = pickWithoutSecret([{ filename: uiFile }], { diff: uiDiff });
   assert.equal(ui.status, 0, ui.stderr);
   assert.match(ui.output, /^visible=yes$/m);
   const recipeFile = '.claude/skills/verify-multiprompt-android/features/chat-search.md';
   const recipeDiff = `diff --git a/${recipeFile} b/${recipeFile}\n--- a/${recipeFile}\n+++ b/${recipeFile}\n@@ -1 +1 @@\n-old\n+updated recipe\n`;
-  const recipe = pickWithoutSecret([{ filename: recipeFile }], { diff: recipeDiff, ladderFailed: 'true' });
+  const recipe = pickWithoutSecret([{ filename: recipeFile }], { diff: recipeDiff });
   assert.equal(recipe.status, 0, recipe.stderr);
   assert.match(recipe.output, /^visible=no$/m);
 });

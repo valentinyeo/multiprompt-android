@@ -270,11 +270,9 @@ test('chat search changes require their own phone journey even when the model om
   for (const diff of diffs) {
     const plan = gate.planChange(diff, []);
     assert.ok(plan.outcomes.includes(outcome));
-    for (const features of [[], ['native-skills.md', 'session-reader.md', 'terminal.md']]) {
-      const picked = verifier.includeRequiredJourneys({ features, dropped: [], smoke: true }, plan);
-      assert.ok(picked.features.includes(journey));
-      assert.equal(picked.smoke, false);
-    }
+    const picked = verifier.includeRequiredJourneys({ features: [], dropped: [], smoke: true }, plan);
+    assert.ok(picked.features.includes(journey));
+    assert.equal(picked.smoke, false);
     const proof = gate.featureErrors({ plan, sha, conclusions: { 'session-reader.md': 'success' } });
     assert.match(proof.errors.join('\n'), /FEATURE_NOT_EXERCISED: chat-search.open/);
   }
@@ -287,9 +285,7 @@ for (const journey of ['chat-search.md', 'sessions.md']) test(`the real picker s
     fs.writeFileSync(diff, `diff --git a/${gate.REGISTRY_PATH}/${journey} b/${gate.REGISTRY_PATH}/${journey}\n+Drive the registered journey\n`);
     const gh = path.join(directory, 'gh');
     mockPickerGithub(gh);
-    const stub = path.join(directory, 'model.cjs');
-    fs.writeFileSync(stub, `global.fetch=async()=>({status:200,ok:true,json:async()=>({choices:[{finish_reason:'stop',message:{content:JSON.stringify({features:JSON.parse(process.env.MODEL_FEATURES),changed_outcomes:[],change_kind:'tooling',reason:'Tooling only.'})}}]})});`);
-    for (const features of [[], ['native-skills.md', 'session-reader.md', 'terminal.md']]) {
+    {
       const output = path.join(directory, 'outputs');
       fs.writeFileSync(output, '');
       const result = spawnSync(process.execPath, [path.join(root, '.github/scripts/pstack-verifier/verifier.cjs'), 'pick'], {
@@ -298,12 +294,10 @@ for (const journey of ['chat-search.md', 'sessions.md']) test(`the real picker s
         env: {
           ...process.env,
           PATH: `${directory}:${process.env.PATH}`,
-          NODE_OPTIONS: `--require=${stub}`,
           REPO: 'example/repo',
           PR_NUMBER: '397',
           EVENT_HEAD_SHA: sha,
           FIXTURE_DIFF: diff,
-          MODEL_FEATURES: JSON.stringify(features),
           GITHUB_OUTPUT: output,
         },
       });
@@ -317,35 +311,28 @@ for (const journey of ['chat-search.md', 'sessions.md']) test(`the real picker s
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
 
-test('the real picker corrects outcome IDs once and keeps the code-mapped outcomes', () => {
+test('the real picker keeps the code-mapped outcomes without asking a model', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'outcome-pick-'));
   try {
     mockPickerGithub(path.join(directory, 'gh'));
     const diff = path.join(directory, 'change.diff');
     fs.writeFileSync(diff, productDiff('assets/chat_history_reader.py', 'hosted_claude_transcript_sid'));
-    const stub = path.join(directory, 'model.cjs');
-    fs.writeFileSync(stub, `let calls=0;global.fetch=async(url,options)=>{require('node:fs').appendFileSync(process.env.REQUEST_FILE,options.body+'\\n');const id=calls++===0?process.env.FIRST_OUTCOME:'reader.host-restart';return {status:200,ok:true,json:async()=>({choices:[{finish_reason:'stop',message:{content:JSON.stringify({features:['host-restart.md'],changed_outcomes:[id],change_kind:'bug',reason:'Follow the live native Claude transcript.'})}}]})}};`);
     const output = path.join(directory, 'output');
-    const request = path.join(directory, 'request');
     const run = spawnSync(process.execPath, [path.join(root, '.github/scripts/pstack-verifier/verifier.cjs'), 'pick'], {
       cwd: root, encoding: 'utf8', env: {
-        ...process.env, PATH: `${directory}:${process.env.PATH}`, NODE_OPTIONS: `--require=${stub}`,
+        ...process.env, PATH: `${directory}:${process.env.PATH}`,
         REPO: 'example/repo', PR_NUMBER: '425', EVENT_HEAD_SHA: sha,
-        FIXTURE_DIFF: diff, GITHUB_OUTPUT: output, REQUEST_FILE: request, FIRST_OUTCOME: 'host-restart.md',
+        FIXTURE_DIFF: diff, GITHUB_OUTPUT: output,
       },
     });
-    const requests = fs.readFileSync(request, 'utf8').trim().split('\n').map(JSON.parse);
     assert.equal(run.status, 0, run.stderr);
-    assert.equal(requests.length, 2);
-    assert.match(run.stderr, /FEATURE_UNMAPPED.*host-restart\.md/);
-    assert.match(run.stderr, /Follow the live native Claude transcript/);
-    assert.match(requests[1].messages[1].content, /Your previous answer was invalid: FEATURE_UNMAPPED/);
-    assert.match(requests[1].messages[1].content, /report \["unmapped"\]/);
-    assert.match(fs.readFileSync(output, 'utf8'), /^changed_outcomes=\["reader.host-restart","codex.transcript"\]$/m);
+    const values = fs.readFileSync(output, 'utf8');
+    assert.match(values, /^changed_outcomes=\["reader.host-restart","codex.transcript"\]$/m);
+    assert.deepEqual(JSON.parse(values.match(/^features=(.+)$/m)[1]), ['host-restart.md', 'chat-codex.md']);
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
 
-test('the real picker maps the PR #425 shared-reader files by rule and survives an unmapped answer', () => {
+test('the real picker maps the PR #425 shared-reader files by rule', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'shared-reader-pick-'));
   try {
     mockPickerGithub(path.join(directory, 'gh'));
@@ -360,68 +347,61 @@ test('the real picker maps the PR #425 shared-reader files by rule and survives 
       'tools/pstack-verifier.test.js',
     ];
     fs.writeFileSync(diff, files.map(file => `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -1 +1 @@\n-old\n+def live_session(): pass\n`).join(''));
-    const stub = path.join(directory, 'model.cjs');
-    fs.writeFileSync(stub, `global.fetch=async(url,options)=>{require('node:fs').appendFileSync(process.env.REQUEST_FILE,options.body+'\\n');return {status:200,ok:true,json:async()=>({choices:[{finish_reason:'stop',message:{content:JSON.stringify({features:['host-restart.md'],changed_outcomes:['reader.host-restart','unmapped'],change_kind:'bug',reason:'Shared chat reader change.'})}}]})}};`);
     const output = path.join(directory, 'output');
-    const request = path.join(directory, 'request');
     const run = spawnSync(process.execPath, [path.join(root, '.github/scripts/pstack-verifier/verifier.cjs'), 'pick'], {
       cwd: root, encoding: 'utf8', env: {
-        ...process.env, PATH: `${directory}:${process.env.PATH}`, NODE_OPTIONS: `--require=${stub}`,
+        ...process.env, PATH: `${directory}:${process.env.PATH}`,
         REPO: 'example/repo', PR_NUMBER: '425', EVENT_HEAD_SHA: sha,
-        FIXTURE_DIFF: diff, GITHUB_OUTPUT: output, REQUEST_FILE: request,
+        FIXTURE_DIFF: diff, GITHUB_OUTPUT: output,
       },
     });
     assert.equal(run.status, 0, run.stderr);
-    assert.equal(fs.readFileSync(request, 'utf8').trim().split('\n').length, 1);
     const values = fs.readFileSync(output, 'utf8');
     assert.deepEqual(JSON.parse(values.match(/^changed_outcomes=(.+)$/m)[1]), ['codex.transcript', 'reader.host-restart']);
     assert.deepEqual(JSON.parse(values.match(/^features=(.+)$/m)[1]), ['chat-codex.md', 'host-restart.md']);
-    assert.match(run.stderr, /the model also answered unmapped; the 2 code-mapped outcome\(s\) stand/);
     assert.doesNotMatch(values, /changed_outcomes=\[[^\n]*"unmapped"/);
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
 
-test('the real picker still fails a genuinely unmapped product file', () => {
+test('the real picker records a genuinely unmapped product file for the judge to block', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'unmapped-product-pick-'));
   try {
     mockPickerGithub(path.join(directory, 'gh'));
     const diff = path.join(directory, 'change.diff');
+    const product = 'app/src/main/java/dev/multiprompt/companion/ui/BrandNewThing.kt';
     fs.writeFileSync(diff, productDiff('java/dev/multiprompt/companion/ui/BrandNewThing.kt', 'brandNewThing()'));
-    const stub = path.join(directory, 'model.cjs');
-    fs.writeFileSync(stub, `global.fetch=async(url,options)=>{require('node:fs').appendFileSync(process.env.REQUEST_FILE,options.body+'\\n');return {status:200,ok:true,json:async()=>({choices:[{finish_reason:'stop',message:{content:JSON.stringify({features:[],changed_outcomes:['unmapped'],change_kind:'product',reason:'No registered outcome covers BrandNewThing.'})}}]})}};`);
     const output = path.join(directory, 'output');
-    const request = path.join(directory, 'request');
     const run = spawnSync(process.execPath, [path.join(root, '.github/scripts/pstack-verifier/verifier.cjs'), 'pick'], {
       cwd: root, encoding: 'utf8', env: {
-        ...process.env, PATH: `${directory}:${process.env.PATH}`, NODE_OPTIONS: `--require=${stub}`,
+        ...process.env, PATH: `${directory}:${process.env.PATH}`,
         REPO: 'example/repo', PR_NUMBER: '449', EVENT_HEAD_SHA: sha,
-        FIXTURE_DIFF: diff, GITHUB_OUTPUT: output, REQUEST_FILE: request,
+        FIXTURE_DIFF: diff, GITHUB_OUTPUT: output,
       },
     });
-    assert.equal(run.status, 1);
-    assert.equal(fs.readFileSync(request, 'utf8').trim().split('\n').length, 1);
-    assert.match(run.stderr, /FEATURE_UNMAPPED.*unmapped.*No registered outcome covers BrandNewThing/s);
-    assert.equal(fs.existsSync(output), false);
+    assert.equal(run.status, 0, run.stderr);
+    const values = fs.readFileSync(output, 'utf8');
+    assert.match(values, /^features=\[\]$/m);
+    assert.match(values, /^coverage_recorded=yes$/m);
+    const unmapped = JSON.parse(values.match(/^unmapped=(.+)$/m)[1]);
+    assert.deepEqual(unmapped, [product]);
+    assert.equal(verifier.applyRules({ coverage: { unmapped }, features: [], conclusions: {} }).verdict, 'FAIL');
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
 
-test('the real picker reserves changed signed recipes and drivers before consulting the model', () => {
+test('the real picker reserves changed signed recipes and drivers from the feature map', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'signed-journey-pick-'));
   try {
     mockPickerGithub(path.join(directory, 'gh'));
     const diff = path.join(directory, 'change.diff');
-    const stub = path.join(directory, 'model.cjs');
-    fs.writeFileSync(stub, `global.fetch=async(url,options)=>{require('node:fs').writeFileSync(process.env.REQUEST_FILE,options.body);return {status:200,ok:true,json:async()=>({choices:[{finish_reason:'stop',message:{content:JSON.stringify({features:['native-skills.md'],changed_outcomes:[],change_kind:'tooling',reason:'Model omitted changed drivers.'})}}]})}};`);
     const files = [`${gate.REGISTRY_PATH}/session-pins.md`, 'tools/session-gestures/drive.py'];
     for (const paths of [files, [...files, `${gate.REGISTRY_PATH}/hosts.md`]]) {
       fs.writeFileSync(diff, paths.map(file => `diff --git a/${file} b/${file}\n+changed\n`).join(''));
       const output = path.join(directory, `outputs-${paths.length}`);
-      const request = path.join(directory, `request-${paths.length}`);
       const run = spawnSync(process.execPath, [path.join(root, '.github/scripts/pstack-verifier/verifier.cjs'), 'pick'], {
         cwd: root, encoding: 'utf8', env: {
-          ...process.env, PATH: `${directory}:${process.env.PATH}`, NODE_OPTIONS: `--require=${stub}`,
+          ...process.env, PATH: `${directory}:${process.env.PATH}`,
           REPO: 'example/repo', PR_NUMBER: '481', EVENT_HEAD_SHA: sha,
-          FIXTURE_DIFF: diff, GITHUB_OUTPUT: output, REQUEST_FILE: request,
+          FIXTURE_DIFF: diff, GITHUB_OUTPUT: output,
         },
       });
       assert.equal(run.status, 0, run.stderr);
@@ -430,12 +410,6 @@ test('the real picker reserves changed signed recipes and drivers before consult
       assert.deepEqual(selected.sort(), (paths.length === 3
         ? ['hosts.md', 'session-gestures.md', 'session-pins.md', 'session-summaries.md']
         : ['session-gestures.md', 'session-pins.md', 'session-summaries.md']).sort());
-      const prompt = JSON.parse(fs.readFileSync(request, 'utf8')).messages[1].content;
-      const recipes = JSON.parse(prompt.split('\n')[0].split(': ')[1]);
-      assert.ok(recipes.includes('session-pins.md'));
-      assert.equal(recipes.includes('hosts.md'), paths.length === 3);
-      assert.match(prompt, /Required candidates \(rank repro first, then relevant guards\):/);
-      assert.match(prompt, /session-summaries\.md/);
       const runners = JSON.parse(values.match(/^runners=(.+)$/m)[1]);
       assert.equal(runners['session-pins.md'].feature, 'session-favorites.md');
       assert.equal(runners['session-pins.md'].pins_scroll, true);
@@ -531,8 +505,6 @@ test('the real judge command fails a past search change whose product file no jo
     const gh = path.join(directory, 'gh');
     fs.writeFileSync(gh, `#!${process.execPath}\nconst fs = require('node:fs');\nconst path = require('node:path');\nconst args = process.argv.slice(2);\nif (args[0] === 'run') {\n  const dir = args[args.indexOf('-D') + 1];\n  fs.mkdirSync(dir, {recursive:true});\n  fs.writeFileSync(path.join(dir, 'app-source-sha.txt'), process.env.HEAD_SHA);\n  fs.writeFileSync(path.join(dir, 'tooling-proof.txt'), process.env.MISSING_TOOLING ? '' : 'Node tests passed');\n} else if (args.some(arg => arg.includes('/jobs?'))) {\n  console.log(JSON.stringify([{jobs:[{name:'journey session-reader.md / verify',status:'completed',conclusion:'success'}]}]));\n} else if (args.includes('Accept: application/vnd.github.diff')) {\n  process.stdout.write(fs.readFileSync(process.env.FIXTURE_DIFF, 'utf8'));\n} else {\n  console.log(JSON.stringify({number:380,title:'Find inside a chat',body:process.env.PR_BODY ?? 'Author model: openai/gpt-6.1-sol',head:{sha:process.env.HEAD_SHA}}));\n}\n`);
     fs.chmodSync(gh, 0o755);
-    const stub = path.join(directory, 'model.cjs');
-    fs.writeFileSync(stub, `global.fetch = async () => ({status:200,ok:true,json:async () => ({choices:[{finish_reason:'stop',message:{content:JSON.stringify({verdict:'PASS',summary:'The reader passed.',coverage:[],changed_outcomes:[]})}}]})});`);
     const report = path.join(directory, 'coverage.json');
     const options = {
       cwd: directory,
@@ -540,7 +512,6 @@ test('the real judge command fails a past search change whose product file no jo
       env: {
         ...process.env,
         PATH: `${directory}:${process.env.PATH}`,
-        NODE_OPTIONS: `--require=${stub}`,
         PICK_RESULT: 'success',
         REPO: 'example/repo',
         PR_NUMBER: '380',
@@ -576,23 +547,21 @@ test('the real judge command fails a past search change whose product file no jo
 
 test('pick and judge exchange required IDs and retain the outcome coverage', () => {
   const workflow = read('.github/workflows/pstack-verifier.yml');
-  assert.match(workflow, /changed_outcomes: \$\{\{ steps\.pick-retry\.outputs\.changed_outcomes \|\| steps\.pick\.outputs\.changed_outcomes \|\| steps\.pick-request\.outputs\.changed_outcomes \}\}/);
+  assert.match(workflow, /changed_outcomes: \$\{\{ steps\.pick\.outputs\.changed_outcomes \}\}/);
   assert.match(workflow, /CHANGED_OUTCOMES: \$\{\{ needs\.pick\.outputs\.changed_outcomes \}\}/);
   assert.match(workflow, /name: verifier-feature-coverage/);
 });
 
-test('the real picker schedules snippets even when the model omits it or fills all three slots', () => {
+test('the real picker schedules snippets', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'snippets-pick-'));
   try {
     const fixture = JSON.parse(read('tools/fixtures/feature-coverage/pr-376.json'));
     const gh = path.join(directory, 'gh');
     mockPickerGithub(gh);
-    const stub = path.join(directory, 'model.cjs');
-    fs.writeFileSync(stub, `global.fetch = async () => ({status:200,ok:true,json:async () => ({choices:[{finish_reason:'stop',message:{content:JSON.stringify({features:JSON.parse(process.env.MODEL_FEATURES),changed_outcomes:[],change_kind:process.env.CHANGE_KIND,reason:'Model omitted snippets.'})}}]})});`);
     const recipeDiff = path.join(directory, 'recipe.diff');
     fs.writeFileSync(recipeDiff, `diff --git a/${gate.REGISTRY_PATH}/snippets.md b/${gate.REGISTRY_PATH}/snippets.md\n+Save and reuse snippets\n`);
     for (const diff of [path.join(root, 'tools/fixtures/feature-coverage/pr-376.diff'), recipeDiff]) {
-      for (const modelFeatures of [[], ['native-skills.md', 'session-reader.md', 'terminal.md']]) {
+      {
         const output = path.join(directory, 'outputs');
         fs.writeFileSync(output, '');
         const result = spawnSync(process.execPath, [path.join(root, '.github/scripts/pstack-verifier/verifier.cjs'), 'pick'], {
@@ -601,13 +570,10 @@ test('the real picker schedules snippets even when the model omits it or fills a
           env: {
             ...process.env,
             PATH: `${directory}:${process.env.PATH}`,
-            NODE_OPTIONS: `--require=${stub}`,
-              REPO: 'example/repo',
+            REPO: 'example/repo',
             PR_NUMBER: '376',
             EVENT_HEAD_SHA: fixture.headSha,
             FIXTURE_DIFF: diff,
-            MODEL_FEATURES: JSON.stringify(modelFeatures),
-            CHANGE_KIND: diff === recipeDiff ? 'tooling' : 'product',
             GITHUB_OUTPUT: output,
           },
         });
@@ -657,18 +623,16 @@ test('snippet citation hints reach the judge and require exact retained head act
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
 
-test('the real picker schedules AI switch even when the model omits it or fills all three slots', () => {
+test('the real picker schedules AI switch', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-switch-pick-'));
   try {
     const fixture = JSON.parse(read('tools/fixtures/feature-coverage/pr-373.json'));
     const gh = path.join(directory, 'gh');
     mockPickerGithub(gh);
-    const stub = path.join(directory, 'model.cjs');
-    fs.writeFileSync(stub, `global.fetch = async () => ({status:200,ok:true,json:async () => ({choices:[{finish_reason:'stop',message:{content:JSON.stringify({features:JSON.parse(process.env.MODEL_FEATURES),changed_outcomes:[],change_kind:process.env.CHANGE_KIND,reason:'Model omitted AI switch.'})}}]})});`);
     const recipeDiff = path.join(directory, 'recipe.diff');
     fs.writeFileSync(recipeDiff, `diff --git a/${gate.REGISTRY_PATH}/ai-switch.md b/${gate.REGISTRY_PATH}/ai-switch.md\n+Switch Claude to Pi and send a message\n`);
     for (const diff of [path.join(root, 'tools/fixtures/feature-coverage/pr-373.diff'), recipeDiff]) {
-      for (const modelFeatures of [[], ['native-skills.md', 'session-reader.md', 'terminal.md']]) {
+      {
         const output = path.join(directory, 'outputs');
         fs.writeFileSync(output, '');
         const result = spawnSync(process.execPath, [path.join(root, '.github/scripts/pstack-verifier/verifier.cjs'), 'pick'], {
@@ -677,13 +641,10 @@ test('the real picker schedules AI switch even when the model omits it or fills 
           env: {
             ...process.env,
             PATH: `${directory}:${process.env.PATH}`,
-            NODE_OPTIONS: `--require=${stub}`,
-              REPO: 'example/repo',
+            REPO: 'example/repo',
             PR_NUMBER: '373',
             EVENT_HEAD_SHA: fixture.headSha,
             FIXTURE_DIFF: diff,
-            MODEL_FEATURES: JSON.stringify(modelFeatures),
-            CHANGE_KIND: diff === recipeDiff ? 'tooling' : 'product',
             GITHUB_OUTPUT: output,
           },
         });
@@ -701,7 +662,7 @@ test('the real picker schedules AI switch even when the model omits it or fills 
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
 
-test('the real picker schedules Claude remote control even when the model omits it or fills all three slots', () => {
+test('the real picker schedules Claude remote control', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-control-pick-'));
   try {
     const fixture = { headSha: sha };
@@ -709,12 +670,10 @@ test('the real picker schedules Claude remote control even when the model omits 
     fs.writeFileSync(product, productDiff('assets/chat_history_reader.py', 'def host_claude_open(): remote_control'));
     const gh = path.join(directory, 'gh');
     mockPickerGithub(gh);
-    const stub = path.join(directory, 'model.cjs');
-    fs.writeFileSync(stub, `global.fetch = async () => ({status:200,ok:true,json:async () => ({choices:[{finish_reason:'stop',message:{content:JSON.stringify({features:JSON.parse(process.env.MODEL_FEATURES),changed_outcomes:[],change_kind:process.env.CHANGE_KIND,reason:'Model omitted Claude remote control.'})}}]})});`);
     const recipeDiff = path.join(directory, 'recipe.diff');
     fs.writeFileSync(recipeDiff, `diff --git a/${gate.REGISTRY_PATH}/claude-remote-control.md b/${gate.REGISTRY_PATH}/claude-remote-control.md\n+Open Claude remote control\n`);
     for (const diff of [product, recipeDiff]) {
-      for (const modelFeatures of [[], ['native-skills.md', 'session-reader.md', 'terminal.md']]) {
+      {
         const output = path.join(directory, 'outputs');
         fs.writeFileSync(output, '');
         const result = spawnSync(process.execPath, [path.join(root, '.github/scripts/pstack-verifier/verifier.cjs'), 'pick'], {
@@ -723,13 +682,10 @@ test('the real picker schedules Claude remote control even when the model omits 
           env: {
             ...process.env,
             PATH: `${directory}:${process.env.PATH}`,
-            NODE_OPTIONS: `--require=${stub}`,
-              REPO: 'example/repo',
+            REPO: 'example/repo',
             PR_NUMBER: '366',
             EVENT_HEAD_SHA: fixture.headSha,
             FIXTURE_DIFF: diff,
-            MODEL_FEATURES: JSON.stringify(modelFeatures),
-            CHANGE_KIND: diff === recipeDiff ? 'tooling' : 'product',
             GITHUB_OUTPUT: output,
           },
         });
@@ -746,7 +702,6 @@ test('the real picker schedules Claude remote control even when the model omits 
     assert.ok(gate.debugJourneys.includes('claude-remote-control.md'));
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
-
 
 test('Claude remote-control proof requires its action, connected UI, independent host receipt and exact head', () => {
   const outcome = 'claude.remote-control';
@@ -774,18 +729,16 @@ test('Claude remote-control proof requires its action, connected UI, independent
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
 
-test('the real picker schedules AI usage even when the model omits it or fills all three slots', () => {
+test('the real picker schedules AI usage', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-usage-pick-'));
   try {
     const fixture = JSON.parse(read('tools/fixtures/feature-coverage/pr-377.json'));
     const gh = path.join(directory, 'gh');
     mockPickerGithub(gh);
-    const stub = path.join(directory, 'model.cjs');
-    fs.writeFileSync(stub, `global.fetch = async () => ({status:200,ok:true,json:async () => ({choices:[{finish_reason:'stop',message:{content:JSON.stringify({features:JSON.parse(process.env.MODEL_FEATURES),changed_outcomes:[],change_kind:process.env.CHANGE_KIND,reason:'Model omitted AI usage.'})}}]})});`);
     const recipeDiff = path.join(directory, 'recipe.diff');
     fs.writeFileSync(recipeDiff, `diff --git a/${gate.REGISTRY_PATH}/ai-usage.md b/${gate.REGISTRY_PATH}/ai-usage.md\n+Open AI usage and compare host numbers\n`);
     for (const diff of [path.join(root, 'tools/fixtures/feature-coverage/pr-377.diff'), recipeDiff]) {
-      for (const modelFeatures of [[], ['native-skills.md', 'session-reader.md', 'terminal.md']]) {
+      {
         const output = path.join(directory, 'outputs');
         fs.writeFileSync(output, '');
         const result = spawnSync(process.execPath, [path.join(root, '.github/scripts/pstack-verifier/verifier.cjs'), 'pick'], {
@@ -794,13 +747,10 @@ test('the real picker schedules AI usage even when the model omits it or fills a
           env: {
             ...process.env,
             PATH: `${directory}:${process.env.PATH}`,
-            NODE_OPTIONS: `--require=${stub}`,
-              REPO: 'example/repo',
+            REPO: 'example/repo',
             PR_NUMBER: '377',
             EVENT_HEAD_SHA: fixture.headSha,
             FIXTURE_DIFF: diff,
-            MODEL_FEATURES: JSON.stringify(modelFeatures),
-            CHANGE_KIND: diff === recipeDiff ? 'tooling' : 'product',
             GITHUB_OUTPUT: output,
           },
         });
@@ -844,17 +794,15 @@ test('AI usage proof requires its action, displayed numbers, independent host re
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
 
-test('skill-pill changes and recipe edits schedule their journey even when the picker omits it', () => {
+test('skill-pill changes and recipe edits schedule their journey', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-pills-pick-'));
   try {
     const fixture = JSON.parse(read('tools/fixtures/feature-coverage/pr-378.json'));
     mockPickerGithub(path.join(directory, 'gh'));
-    const stub = path.join(directory, 'model.cjs');
-    fs.writeFileSync(stub, `global.fetch = async () => ({status:200,ok:true,json:async () => ({choices:[{finish_reason:'stop',message:{content:JSON.stringify({features:JSON.parse(process.env.MODEL_FEATURES),changed_outcomes:[],change_kind:process.env.CHANGE_KIND,reason:'Model omitted skill pills.'})}}]})});`);
     const recipeDiff = path.join(directory, 'recipe.diff');
     fs.writeFileSync(recipeDiff, `diff --git a/${gate.REGISTRY_PATH}/skill-pills.md b/${gate.REGISTRY_PATH}/skill-pills.md\n+Insert and remove a skill pill\n`);
     for (const diff of [path.join(root, 'tools/fixtures/feature-coverage/pr-378.diff'), recipeDiff]) {
-      for (const modelFeatures of [[], ['native-skills.md', 'session-reader.md', 'terminal.md']]) {
+      {
         const output = path.join(directory, 'outputs');
         fs.writeFileSync(output, '');
         const result = spawnSync(process.execPath, [path.join(root, '.github/scripts/pstack-verifier/verifier.cjs'), 'pick'], {
@@ -863,13 +811,10 @@ test('skill-pill changes and recipe edits schedule their journey even when the p
           env: {
             ...process.env,
             PATH: `${directory}:${process.env.PATH}`,
-            NODE_OPTIONS: `--require=${stub}`,
-              REPO: 'example/repo',
+            REPO: 'example/repo',
             PR_NUMBER: '378',
             EVENT_HEAD_SHA: fixture.headSha,
             FIXTURE_DIFF: diff,
-            MODEL_FEATURES: JSON.stringify(modelFeatures),
-            CHANGE_KIND: diff === recipeDiff ? 'tooling' : 'product',
             GITHUB_OUTPUT: output,
           },
         });
@@ -916,20 +861,18 @@ test('skill-pill coverage requires exact head action, painted UI and independent
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
 
-test('the real picker schedules chat table even when the model omits it or fills all three slots', () => {
+test('the real picker schedules chat table', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'chat-table-pick-'));
   try {
     const fixture = JSON.parse(read('tools/fixtures/feature-coverage/pr-379.json'));
     const gh = path.join(directory, 'gh');
     mockPickerGithub(gh);
-    const stub = path.join(directory, 'model.cjs');
-    fs.writeFileSync(stub, `global.fetch = async () => ({status:200,ok:true,json:async () => ({choices:[{finish_reason:'stop',message:{content:JSON.stringify({features:JSON.parse(process.env.MODEL_FEATURES),changed_outcomes:[],change_kind:process.env.CHANGE_KIND,reason:'Model omitted chat table.'})}}]})});`);
     const recipeDiff = path.join(directory, 'recipe.diff');
     fs.writeFileSync(recipeDiff, `diff --git a/${gate.REGISTRY_PATH}/chat-table.md b/${gate.REGISTRY_PATH}/chat-table.md\n+Expand and scroll a chat table\n`);
     const rendererDiff = path.join(directory, 'renderer.diff');
     fs.writeFileSync(rendererDiff, productDiff('java/dev/multiprompt/companion/ui/MarkdownText.kt', 'val widths = listOf(120)'));
     for (const diff of [path.join(root, 'tools/fixtures/feature-coverage/pr-379.diff'), recipeDiff, rendererDiff]) {
-      for (const modelFeatures of [[], ['native-skills.md', 'session-reader.md', 'terminal.md']]) {
+      {
         const output = path.join(directory, 'outputs');
         fs.writeFileSync(output, '');
         const result = spawnSync(process.execPath, [path.join(root, '.github/scripts/pstack-verifier/verifier.cjs'), 'pick'], {
@@ -938,13 +881,10 @@ test('the real picker schedules chat table even when the model omits it or fills
           env: {
             ...process.env,
             PATH: `${directory}:${process.env.PATH}`,
-            NODE_OPTIONS: `--require=${stub}`,
-              REPO: 'example/repo',
+            REPO: 'example/repo',
             PR_NUMBER: '379',
             EVENT_HEAD_SHA: fixture.headSha,
             FIXTURE_DIFF: diff,
-            MODEL_FEATURES: JSON.stringify(modelFeatures),
-            CHANGE_KIND: diff === recipeDiff ? 'tooling' : 'product',
             GITHUB_OUTPUT: output,
           },
         });
@@ -961,7 +901,6 @@ test('the real picker schedules chat table even when the model omits it or fills
     assert.ok(gate.debugJourneys.includes('chat-table.md'));
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
-
 
 test('table proof needs its expand action, far-cell result and exact head', () => {
   const outcome = 'chat-table.expand';
@@ -993,8 +932,6 @@ test('the real picker schedules clear-ranking code and recipe edits even when th
     const fixture = JSON.parse(read('tools/fixtures/feature-coverage/pr-381.json'));
     const gh = path.join(directory, 'gh');
     mockPickerGithub(gh);
-    const stub = path.join(directory, 'model.cjs');
-    fs.writeFileSync(stub, `global.fetch = async () => ({status:200,ok:true,json:async () => ({choices:[{finish_reason:'stop',message:{content:JSON.stringify({features:JSON.parse(process.env.MODEL_FEATURES),changed_outcomes:[],change_kind:process.env.CHANGE_KIND,reason:'Model omitted clear ranking.'})}}]})});`);
     const recipeDiff = path.join(directory, 'recipe.diff');
     fs.writeFileSync(recipeDiff, `diff --git a/${gate.REGISTRY_PATH}/clear-ranking.md b/${gate.REGISTRY_PATH}/clear-ranking.md\n+Find and send Claude clear\n`);
     const rankingDiff = path.join(directory, 'ranking.diff');
@@ -1003,15 +940,15 @@ test('the real picker schedules clear-ranking code and recipe edits even when th
     const historicalPick = verifier.includeRequiredJourneys({ features: ['clear-ranking.md'], dropped: [], smoke: true }, historicalPlan);
     assert.deepEqual(historicalPick.features, ['native-skills.md', 'claude-remote-control.md', 'skill-pills.md', 'clear-ranking.md', 'multibot-reader.md']);
     for (const diff of [rankingDiff, recipeDiff]) {
-      for (const features of [[], ['native-skills.md', 'session-reader.md', 'terminal.md']]) {
+      {
         const output = path.join(directory, 'outputs');
         fs.writeFileSync(output, '');
         const result = spawnSync(process.execPath, [path.join(root, '.github/scripts/pstack-verifier/verifier.cjs'), 'pick'], {
           cwd: root, encoding: 'utf8',
           env: {
-            ...process.env, PATH: `${directory}:${process.env.PATH}`, NODE_OPTIONS: `--require=${stub}`,
+            ...process.env, PATH: `${directory}:${process.env.PATH}`,
             REPO: 'example/repo', PR_NUMBER: '381', EVENT_HEAD_SHA: fixture.headSha,
-            FIXTURE_DIFF: diff, MODEL_FEATURES: JSON.stringify(features), CHANGE_KIND: diff === recipeDiff ? 'tooling' : 'product',
+            FIXTURE_DIFF: diff,
             GITHUB_OUTPUT: output,
           },
         });
@@ -1089,7 +1026,6 @@ test('Removed appearance picker and reader menu changes schedule their registere
   const selected = verifier.includeRequiredJourneys({ features: [], dropped: [], smoke: true }, { outcomes: [] }, diff);
   assert.deepEqual(selected.features.sort(), ['bot-look.md', 'reader-controls.md']);
 });
-
 
 test('Pi login changes always pick the registered head journey through its existing driver', () => {
   const file = 'java/dev/multiprompt/companion/reader/PiLoginPrompt.kt';
