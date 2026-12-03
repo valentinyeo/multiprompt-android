@@ -248,8 +248,7 @@ private fun RoomLineRow(line: RoomLine) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Text(
-            line.text,
+        Box(
             Modifier
                 .widthIn(max = 300.dp)
                 .background(
@@ -257,8 +256,14 @@ private fun RoomLineRow(line: RoomLine) {
                     androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
                 )
                 .padding(horizontal = 12.dp, vertical = 8.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (mine) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
-        )
+        ) {
+            MarkdownText(
+                text = line.text,
+                fontSize = MaterialTheme.typography.bodyMedium.fontSize,
+                color = if (mine) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                linkColor = chatLinkColor(LocalSunlight.current),
+                fillWidth = false,
+            )
+        }
     }
 }
