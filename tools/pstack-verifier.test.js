@@ -786,7 +786,7 @@ test('the verifier workflow carries no paid AI key and calls no Token Ladder ste
   const workflow = read('.github/workflows/pstack-verifier.yml');
   assert.doesNotMatch(workflow, /token-ladder|ladder-call|AI_GATEWAY_API_KEY|OPENCODE_API_KEY|DEEPSEEK_API_KEY|ai-gateway/);
   const pick = jobBlock(workflow, 'pick');
-  assert.match(pick, /^ {6}name: Pick journeys from the feature map$/m);
+  assert.match(pick, /^ {6}- name: Pick journeys from the feature map$/m);
   assert.equal((pick.match(/verifier\.cjs pick/g) ?? []).length, 1);
   assert.doesNotMatch(jobBlock(workflow, 'pstack-verifier'), /API_KEY|ladder-call/);
 });
