@@ -1,0 +1,1 @@
+Enforce architectural and security invariants in CI checks and tests

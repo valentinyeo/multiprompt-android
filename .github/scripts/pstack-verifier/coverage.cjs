@@ -298,16 +298,17 @@ if (require.main === module) {
     process.exit(0);
   }
   const root = path.resolve(__dirname, '../../..');
+  const generate = process.argv[2] === 'generate';
+  const indexPath = `${REGISTRY_PATH}/README.md`;
   const targets = {
-    [`${REGISTRY_PATH}/README.md`]: renderIndex(),
     '.github/workflows/verify.yml': renderWorkflow(fs.readFileSync(path.join(root, '.github/workflows/verify.yml'), 'utf8')),
   };
+  if (generate || fs.existsSync(path.join(root, indexPath))) targets[indexPath] = renderIndex();
   const errors = validateRegistry();
   const files = fs.readdirSync(path.join(root, REGISTRY_PATH)).filter(name => name.endsWith('.md') && name !== 'README.md');
   for (const file of files) if (!registry.journeys[file]) errors.push(`FEATURE_UNREGISTERED: add ${file} to features/registry.json.`);
-  for (const file of Object.keys(registry.journeys)) if (!files.includes(file)) errors.push(`Missing recipe ${file}`);
   for (const [file, expected] of Object.entries(targets)) {
-    if (process.argv[2] === 'generate') fs.writeFileSync(path.join(root, file), expected);
+    if (generate) fs.writeFileSync(path.join(root, file), expected);
     else if (fs.readFileSync(path.join(root, file), 'utf8') !== expected) errors.push(`FEATURE_REGISTRY_DRIFT: run node .github/scripts/pstack-verifier/coverage.cjs generate to update ${file}.`);
   }
   if (process.env.BASE_SHA) {

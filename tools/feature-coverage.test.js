@@ -469,15 +469,52 @@ test('Claude menu changes and the extended recipe schedule native-skills through
   assert.equal(gate.registry.journeys[selected.features[0]].runner.workflow, 'verify.yml');
 });
 
-test('every recipe is registered and generated index and dispatch choices cannot drift', () => {
+test('every existing recipe is registered and generated index and dispatch choices cannot drift', () => {
   const recipes = fs.readdirSync(path.join(root, gate.REGISTRY_PATH)).filter(name => name.endsWith('.md') && name !== 'README.md');
-  assert.deepEqual(recipes.sort(), Object.keys(gate.registry.journeys).sort());
-  assert.equal(read(`${gate.REGISTRY_PATH}/README.md`), gate.renderIndex());
+  for (const file of recipes) assert.ok(Object.hasOwn(gate.registry.journeys, file), `${file} is registered in registry.json`);
+  const index = path.join(root, gate.REGISTRY_PATH, 'README.md');
+  if (fs.existsSync(index)) assert.equal(fs.readFileSync(index, 'utf8'), gate.renderIndex());
   const workflow = read('.github/workflows/verify.yml');
   assert.equal(workflow, gate.renderWorkflow(workflow));
   assert.notEqual(workflow.replace('          - hosts.md\n', ''), gate.renderWorkflow(workflow.replace('          - hosts.md\n', '')));
   const run = spawnSync(process.execPath, [tool, 'check'], { cwd: root, encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
+});
+
+test('the registry alone satisfies the check, so prose recipes are never required', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'feature-registry-'));
+  const features = path.join(directory, gate.REGISTRY_PATH);
+  const tool = path.join(directory, '.github/scripts/pstack-verifier/coverage.cjs');
+  const check = () => spawnSync(process.execPath, [tool, 'check'], { cwd: directory, encoding: 'utf8' });
+  const write = (name, content) => {
+    fs.mkdirSync(features, { recursive: true });
+    fs.writeFileSync(path.join(features, name), content);
+  };
+  try {
+    for (const file of ['.github/scripts/pstack-verifier/coverage.cjs', `${gate.REGISTRY_PATH}/registry.json`, `${gate.REGISTRY_PATH}/coverage-baseline.json`, '.github/workflows/verify.yml']) {
+      const target = path.join(directory, file);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.copyFileSync(path.join(root, file), target);
+    }
+    assert.ok(!fs.existsSync(path.join(features, 'README.md')));
+    const bare = check();
+    assert.equal(bare.status, 0, bare.stderr);
+    assert.match(bare.stdout, /FEATURE_REGISTRY_OK/);
+    write('session-reader.md', 'recipe prose that no longer matters\n');
+    const withRecipe = check();
+    assert.equal(withRecipe.status, 0, withRecipe.stderr);
+    write('unregistered.md', 'a recipe nobody registered\n');
+    const unregistered = check();
+    assert.notEqual(unregistered.status, 0);
+    assert.match(unregistered.stderr, /FEATURE_UNREGISTERED: add unregistered\.md/);
+    fs.rmSync(path.join(features, 'unregistered.md'));
+    write('README.md', 'stale index\n');
+    const drift = check();
+    assert.notEqual(drift.status, 0);
+    assert.match(drift.stderr, /FEATURE_REGISTRY_DRIFT/);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test('signed, dedicated and manual recipes stay visible without entering the debug picker', () => {
