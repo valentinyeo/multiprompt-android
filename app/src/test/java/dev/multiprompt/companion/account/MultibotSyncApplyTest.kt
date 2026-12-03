@@ -446,7 +446,7 @@ class MultibotSyncApplyTest {
             },
         )
         val applied = MultibotSyncApply.apply(merged, listOf(profile), layout, mapping, listOf(session))
-        assertEquals((0 until 12).map { "Space $it" }, applied.syncedWorkspaces)
+        assertEquals((0 until 12).map { "Space ${11 - it}" }, applied.syncedWorkspaces)
         assertEquals(applied.syncedWorkspaces.toSet(), applied.syncedWorkspaceNames)
         assertEquals(9, applied.layout!!.workspaces.size)
     }
