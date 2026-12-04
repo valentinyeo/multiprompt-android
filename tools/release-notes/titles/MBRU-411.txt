@@ -1,0 +1,1 @@
+Apply and toggle synced inbox exclusions

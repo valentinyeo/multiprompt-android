@@ -19,7 +19,11 @@ class MultibotSyncEngine(
         if (loaded == null && journal.hasJournal(account)) return SyncRun.Unavailable
         val last = loaded ?: SyncSnapshot.EMPTY
         val liveFavorites = last.favorites.filterValues { !it.deleted && it.value == true }.keys
-        val local = input.copy(removedFavorites = (liveFavorites intersect input.unfavorited) - input.favorites)
+        val liveExcluded = last.inboxExcluded.filterValues { !it.deleted && it.value == true }.keys
+        val local = input.copy(
+            removedFavorites = (liveFavorites intersect input.unfavorited) - input.favorites,
+            removedInboxExcluded = (liveExcluded intersect input.inboxIncluded) - input.inboxExcluded,
+        )
         val desired = MultibotSyncExport.snapshot(last, local, now())
         val pulled = client.pull()
         val remote = SyncCall.valueOrNull(pulled) ?: return when (pulled) {
