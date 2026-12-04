@@ -1,0 +1,35 @@
+# Chat reader
+
+Dispatch `verify.yml` with `feature=multibot-reader.md` for the daemon-backed reader, `feature=session-reader.md` for native send, Enter and Interrupt, or `feature=live-chat-freshness.md` for the newest host row appearing on the phone. Every chat journey first runs the shared real-size screen step against `live-real-2781`.
+
+## Sub-features
+
+- The reader top bar: Back, the title pill with the session name and worker count, and Session actions. It carries no version label.
+- Transcript rendering: user and assistant rows, Markdown, tables, tool output, diffs and todos, with older pages loaded on scroll.
+- The composer: Send, Stop while working, queued messages and cancel, `@` mentions and `/` skills.
+- Session actions: rename, favourite, archive and restore, search in chat, terminal fallback.
+
+## How to get to it (user POV)
+
+Open a chat from Inbox by tapping its row. The transcript opens at the newest row; scrolling up loads older pages. The composer sits at the bottom with the Send button, which becomes Stop while the chat is working. Session actions opens from the overflow button in the reader top bar.
+
+## Driving it with mpa
+
+```bash
+.claude/skills/verify-multiprompt-android/scripts/mpa tap text verify-session
+.claude/skills/verify-multiprompt-android/scripts/mpa read --wait-text 'Message verify-session'
+.claude/skills/verify-multiprompt-android/scripts/mpa fill 'Message verify-session' 'verify-send'
+.claude/skills/verify-multiprompt-android/scripts/mpa tap text Send
+.claude/skills/verify-multiprompt-android/scripts/mpa proof --name reader-sent --require-text verify-send --forbid-text 'Not sent'
+.claude/skills/verify-multiprompt-android/scripts/mpa screenshot reader-sent
+```
+
+`read --select editor-value` proves the composer holds exactly the expected draft. `--select draft` proves it while every menu is closed. `--wait-absent` proves the keyboard or a menu is gone. The independent side effect is a receipt on the fixture host, never the phone's own echo.
+
+## Gotchas
+
+- A server frame, a reader reply or a host receipt is not chat screen proof. The assertion is the phone's own text.
+- The reader polls about every two seconds, so a live append that takes longer than eight seconds is a product failure, not a slow emulator.
+- The terminal canvas is absent from UI dumps. Its keys need `mpa terminal` and their own receipt, not a tap that leaks into a neighbouring control.
+- The real-size chat seeds an older cache position deliberately. If the newest reply does not render after open, that is the regression the step exists to catch.
+- A final screenshot alone proves nothing. Keep the numbered pair, the proof JSON and the host receipt together.
