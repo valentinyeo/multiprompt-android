@@ -2,9 +2,12 @@ package dev.multiprompt.companion.account
 
 import dev.multiprompt.companion.data.RetiredHosts
 import dev.multiprompt.companion.data.SessionReadStore
+import dev.multiprompt.companion.model.HostBackend
 import dev.multiprompt.companion.model.HostProfile
 import dev.multiprompt.companion.model.TmuxSession
 import java.util.UUID
+
+data class SyncFrequentActivity(val lastInputMs: Long? = null, val visits: List<Long> = emptyList())
 
 data class SyncApplied(
     val hosts: List<HostProfile> = emptyList(),
@@ -21,9 +24,17 @@ data class SyncApplied(
     val syncedWorkspaceNames: Set<String> = emptySet(),
     val syncedWorkspaces: List<String> = emptyList(),
     val sessionWorkspaces: Map<String, String> = emptyMap(),
+    val favoriteSessionKeys: Set<String> = emptySet(),
+    val unfavoritedSessionKeys: Set<String> = emptySet(),
+    val mutedSessionKeys: Set<String> = emptySet(),
+    val unmutedSessionKeys: Set<String> = emptySet(),
+    val frequentActivity: Map<String, SyncFrequentActivity> = emptyMap(),
+    val inboxSplits: SyncInboxValue? = null,
 )
 
 object MultibotSyncApply {
+
+    const val GENERAL_WORKSPACE_ID = "general"
 
     fun apply(
         merged: SyncSnapshot,
@@ -33,22 +44,31 @@ object MultibotSyncApply {
         sessions: List<TmuxSession>,
         nowMs: Long = System.currentTimeMillis(),
     ): SyncApplied {
+        val remoteHosts = merged.hosts.values.mapNotNull(SyncHostValue::read)
+        val mergedHosts = mergeHosts(profiles, remoteHosts)
         val workspaces = merged.workspaces.values.mapNotNull(SyncWorkspaceValue::read)
             .sortedWith(compareBy({ it.position }, { it.name.lowercase() }))
         val groups = merged.groups.values.mapNotNull(SyncGroupValue::read)
             .sortedWith(compareBy({ it.position }, { it.name.lowercase() }))
         val metas = merged.sessionMeta.values.mapNotNull(SyncSessionValue::read)
-        val androidByCanonical = canonicalKeys(profiles, mapping, sessions)
+        val androidByCanonical = canonicalIndex(mergedHosts, profiles, remoteHosts, mapping, sessions)
         val canonicalByAndroid = androidByCanonical.entries.associate { (canonical, android) -> android to canonical }
-
-        val metaByAndroid = metas.mapNotNull { meta -> androidByCanonical[meta.id]?.let { it to meta } }.toMap()
-        val workspaceNamesById = workspaces.associate { it.id to it.name }
-        val syncedWorkspaces = workspaces.mapNotNull { it.name.takeIf(::validWorkspaceName) }.distinct()
-        val sessionWorkspaces = metaByAndroid.mapNotNull { (android, meta) ->
-            val name = meta.workspaceId?.let { workspaceNamesById[it] }?.takeIf(::validWorkspaceName)
-                ?: return@mapNotNull null
-            android to name
-        }.toMap()
+        val metaByAndroid = resolveMeta(metas, androidByCanonical, sessions)
+        val liveWorkspaces = workspaces.filter { validSyncWorkspaceName(it.name) }
+        val workspaceNamesById = liveWorkspaces.associate { it.id to it.name }
+        val syncedWorkspaces = liveWorkspaces.map { it.name }.distinct()
+        val generalName = liveWorkspaces.firstOrNull { it.id == GENERAL_WORKSPACE_ID }?.name
+            ?: liveWorkspaces.firstOrNull { it.name.equals("General", ignoreCase = true) }?.name
+        val favoriteSessionKeys = resolveKeys(
+            merged.favorites.filterValues { !it.deleted && it.liveValue() == true }.keys,
+            androidByCanonical,
+            sessions,
+        )
+        val unfavoritedSessionKeys = resolveKeys(
+            merged.favorites.filterValues { it.deleted }.keys,
+            androidByCanonical,
+            sessions,
+        ) - favoriteSessionKeys
         val favicons = LinkedHashMap<String, String>()
         val pins = LinkedHashMap<String, Boolean>()
         metaByAndroid.forEach { (android, meta) ->
@@ -56,7 +76,7 @@ object MultibotSyncApply {
             pins[android] = meta.pinned
         }
         return SyncApplied(
-            hosts = mergeHosts(profiles, merged.hosts.values.mapNotNull(SyncHostValue::read)),
+            hosts = mergedHosts,
             layout = layout?.let { current ->
                 applyLayout(current, workspaces, groups, metaByAndroid, merged, mapping, canonicalByAndroid)
             },
@@ -64,19 +84,170 @@ object MultibotSyncApply {
             faviconHashes = merged.faviconHashes,
             pins = pins,
             sectionCollapse = SyncSectionCollapse.read(merged.sectionCollapse),
-            unreadBoundaries = byAndroid(merged.unreadBoundaries, androidByCanonical),
-            waitingSessions = byAndroid(merged.waitingSessions, androidByCanonical),
+            unreadBoundaries = entitiesByAndroid(merged.unreadBoundaries, androidByCanonical, sessions),
+            waitingSessions = entitiesByAndroid(merged.waitingSessions, androidByCanonical, sessions),
             hibernatedSessionKeys = metaByAndroid.filterValues { !it.lifecycle().dissolved && it.isHibernatedAt(nowMs) }.keys,
             sessionLifecycle = metaByAndroid.mapValues { (_, meta) -> meta.lifecycle() },
-            hiddenWorkspaces = workspaces.filter { it.isHiddenAt(nowMs) }.mapNotNull { it.name.takeIf(::validWorkspaceName) }.toSet(),
+            hiddenWorkspaces = liveWorkspaces.filter { it.isHiddenAt(nowMs) }.map { it.name }.toSet(),
             syncedWorkspaceNames = syncedWorkspaces.toSet(),
             syncedWorkspaces = syncedWorkspaces,
-            sessionWorkspaces = sessionWorkspaces,
+            sessionWorkspaces = sessionWorkspaces(
+                sessions = sessions,
+                hosts = mergedHosts + profiles,
+                metaByAndroid = metaByAndroid,
+                workspaces = liveWorkspaces,
+                workspaceNamesById = workspaceNamesById,
+                syncedWorkspaceSet = syncedWorkspaces.toSet(),
+                generalName = generalName,
+                remoteHosts = remoteHosts,
+            ),
+            favoriteSessionKeys = favoriteSessionKeys,
+            unfavoritedSessionKeys = unfavoritedSessionKeys,
+            mutedSessionKeys = metaByAndroid.filterValues { it.muted }.keys,
+            unmutedSessionKeys = metaByAndroid.filterValues { !it.muted }.keys,
+            frequentActivity = metaByAndroid.mapNotNull { (android, meta) ->
+                if (meta.lastInputMs != null || meta.visits.isNotEmpty()) {
+                    android to SyncFrequentActivity(meta.lastInputMs, meta.visits)
+                } else null
+            }.toMap(),
+            inboxSplits = SyncInboxValue.read(merged.inboxSplits),
         )
     }
 
-    private fun byAndroid(entities: Map<String, SyncEntity>, androidByCanonical: Map<String, String>): Map<String, SyncEntity> =
-        entities.mapNotNull { (canonical, entity) -> androidByCanonical[canonical]?.let { it to entity } }.toMap()
+    private fun sessionWorkspaces(
+        sessions: List<TmuxSession>,
+        hosts: List<HostProfile>,
+        metaByAndroid: Map<String, SyncSessionValue>,
+        workspaces: List<SyncWorkspaceValue>,
+        workspaceNamesById: Map<String, String>,
+        syncedWorkspaceSet: Set<String>,
+        generalName: String?,
+        remoteHosts: List<SyncHostValue>,
+    ): Map<String, String> {
+        val labels = hosts.groupBy { it.id }.mapValues { (_, group) ->
+            group.flatMap { hostLabels(it, remoteHosts) }.mapTo(HashSet()) { it.lowercase() }
+        }
+        val multibotHosts = hosts.filter { it.backend == HostBackend.MULTIBOT }.mapTo(HashSet()) { it.id }
+        return sessions.mapNotNull { session ->
+            val android = SessionReadStore.key(session.hostId, session.name)
+            val synced = metaByAndroid[android]?.workspaceId?.let { workspaceNamesById[it] }
+                ?.takeIf { it in syncedWorkspaceSet }
+            if (synced != null) return@mapNotNull android to synced
+            if (!session.isMultibot && session.hostId !in multibotHosts) return@mapNotNull null
+            val routed = folderWorkspace(session, workspaces, syncedWorkspaceSet, labels[session.hostId].orEmpty())
+                ?: session.workspaceName.trim().takeIf { it in syncedWorkspaceSet }
+                ?: generalName
+            routed?.let { android to it }
+        }.toMap()
+    }
+
+    private fun folderWorkspace(
+        session: TmuxSession,
+        workspaces: List<SyncWorkspaceValue>,
+        syncedWorkspaceSet: Set<String>,
+        hostAliases: Set<String>,
+    ): String? {
+        val cwd = normalizeDirectory(session.workingDirectory) ?: return null
+        return workspaces
+            .filter { it.id != GENERAL_WORKSPACE_ID && it.name in syncedWorkspaceSet }
+            .flatMap { workspace -> workspace.folders.map { folder -> workspace to folder } }
+            .mapNotNull { (workspace, folder) ->
+                val path = normalizeDirectory(folder.path) ?: return@mapNotNull null
+                val hostMatches = folder.host == null || folder.host.trim().lowercase() in hostAliases
+                if (!hostMatches) return@mapNotNull null
+                val pathMatches = path == "/" || cwd == path || cwd.startsWith("$path/")
+                if (!pathMatches) return@mapNotNull null
+                Triple(workspace, folder, path)
+            }
+            .maxWithOrNull(
+                compareBy({ it.third.length }, { it.second.host != null }, { -it.first.position }),
+            )?.first?.name
+    }
+
+    private fun normalizeDirectory(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        if (trimmed == "/") return "/"
+        return trimmed.trimEnd('/').ifEmpty { "/" }
+    }
+
+    private fun resolveKeys(
+        canonicalKeys: Collection<String>,
+        androidByCanonical: Map<String, String>,
+        sessions: List<TmuxSession>,
+    ): Set<String> {
+        val out = LinkedHashSet<String>()
+        canonicalKeys.forEach { key -> androidByCanonical[key]?.let(out::add) }
+        canonicalKeys.forEach { key -> resolveSessionKey(key, androidByCanonical, sessions)?.let(out::add) }
+        return out
+    }
+
+    private fun resolveSessionKey(
+        canonicalKey: String,
+        androidByCanonical: Map<String, String>,
+        sessions: List<TmuxSession>,
+    ): String? {
+        androidByCanonical[canonicalKey]?.let { return it }
+        val parts = canonicalKey.split(":", limit = 3)
+        if (parts.size < 3) return null
+        val agent = parts[1]
+        val sid = parts[2]
+        if (sid.isBlank()) return null
+        val match = sessions.filter { it.isMultibot }
+            .filter { MultibotSyncKeys.agent(it).equals(agent, ignoreCase = true) }
+            .filter { it.name == sid || it.multibotSessionId == sid }
+            .singleOrNull() ?: return null
+        return SessionReadStore.key(match.hostId, match.name)
+    }
+
+    private fun resolveMeta(
+        metas: List<SyncSessionValue>,
+        androidByCanonical: Map<String, String>,
+        sessions: List<TmuxSession>,
+    ): Map<String, SyncSessionValue> {
+        val out = LinkedHashMap<String, SyncSessionValue>()
+        metas.forEach { meta -> androidByCanonical[meta.id]?.let { out.putIfAbsent(it, meta) } }
+        metas.forEach { meta -> resolveSessionKey(meta.id, androidByCanonical, sessions)?.let { out.putIfAbsent(it, meta) } }
+        return out
+    }
+
+    private fun entitiesByAndroid(
+        entities: Map<String, SyncEntity>,
+        androidByCanonical: Map<String, String>,
+        sessions: List<TmuxSession>,
+    ): Map<String, SyncEntity> {
+        val out = LinkedHashMap<String, SyncEntity>()
+        entities.forEach { (canonical, entity) -> androidByCanonical[canonical]?.let { out.putIfAbsent(it, entity) } }
+        entities.forEach { (canonical, entity) ->
+            resolveSessionKey(canonical, androidByCanonical, sessions)?.let { out.putIfAbsent(it, entity) }
+        }
+        return out
+    }
+
+    private fun canonicalIndex(
+        mergedHosts: List<HostProfile>,
+        profiles: List<HostProfile>,
+        remoteHosts: List<SyncHostValue>,
+        mapping: Map<Int, HostProfile>,
+        sessions: List<TmuxSession>,
+    ): Map<String, String> = buildMap {
+        (mergedHosts + profiles + mapping.values).groupBy { it.id }.forEach { (hostId, group) ->
+            val labels = group.flatMap { hostLabels(it, remoteHosts) }.distinct()
+            sessions.filter { it.hostId == hostId }.forEach { session ->
+                labels.forEach { label ->
+                    put(MultibotSyncKeys.canonical(label, session), SessionReadStore.key(session.hostId, session.name))
+                }
+            }
+        }
+    }
+
+    private fun hostLabels(host: HostProfile, remoteHosts: List<SyncHostValue>): List<String> =
+        (listOfNotNull(host.label) + remoteHosts.filter {
+            it.hostname.equals(host.hostname, ignoreCase = true) && it.user == host.username
+        }.map { it.label })
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
 
     fun mergeHosts(profiles: List<HostProfile>, remote: List<SyncHostValue>): List<HostProfile> {
         if (remote.isEmpty()) return profiles
@@ -199,6 +370,9 @@ object MultibotSyncApply {
             ).validate()
         }.getOrNull()
     }
+
+    private fun validSyncWorkspaceName(name: String): Boolean =
+        name.isNotEmpty() && name.length <= 128 && name.none { it.code < 32 || it.code == 127 }
 
     private fun validWorkspaceName(name: String): Boolean =
         name.isNotEmpty() && name.length <= 32 && name.toByteArray(Charsets.UTF_8).size <= 31 &&

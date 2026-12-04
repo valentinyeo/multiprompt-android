@@ -1,5 +1,6 @@
 package dev.multiprompt.companion.account
 
+import dev.multiprompt.companion.data.SessionReadStore
 import dev.multiprompt.companion.model.HostProfile
 import dev.multiprompt.companion.model.TmuxSession
 
@@ -18,11 +19,15 @@ fun frequentSessions(
     layout: AccountLayout?,
     mapping: Map<Int, HostProfile>,
     now: Long,
+    syncedActivity: Map<String, SyncFrequentActivity> = emptyMap(),
 ): List<TmuxSession> = sessions.mapNotNull { session ->
-    val tab = layout?.let { AccountHostMap.tabFor(session, it, mapping) } ?: return@mapNotNull null
-    val typed = tab.input != null && tab.input >= now - INPUT_WINDOW
-    val opened = tab.visits.orEmpty().any { it >= now - LOOK_WINDOW }
-    if (typed || opened) session to maxOf(tab.input ?: 0L, tab.visits.orEmpty().maxOrNull() ?: 0L) else null
+    val tab = layout?.let { AccountHostMap.tabFor(session, it, mapping) }
+    val synced = syncedActivity[SessionReadStore.key(session.hostId, session.name)]
+    val input = listOfNotNull(tab?.input, synced?.lastInputMs).maxOrNull()
+    val visits = mergeVisits(tab?.visits, synced?.visits).orEmpty()
+    val typed = input != null && input >= now - INPUT_WINDOW
+    val opened = visits.any { it >= now - LOOK_WINDOW }
+    if (typed || opened) session to maxOf(input ?: 0L, visits.maxOrNull() ?: 0L) else null
 }.sortedByDescending { it.second }.map { it.first }
 
 class UsedStampThrottle(initial: AccountLayout? = null) {

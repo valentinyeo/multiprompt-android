@@ -88,7 +88,14 @@ import dev.multiprompt.companion.account.MultibotSyncApply
 import dev.multiprompt.companion.account.MultibotSyncClient
 import dev.multiprompt.companion.account.MultibotSyncEngine
 import dev.multiprompt.companion.account.MultibotSyncReads
+import dev.multiprompt.companion.account.SyncFrequentActivity
+import dev.multiprompt.companion.account.SyncInboxValue
+import dev.multiprompt.companion.account.SyncApplied
+import dev.multiprompt.companion.account.SyncLocalState
+import dev.multiprompt.companion.account.MultibotSyncExport
 import dev.multiprompt.companion.account.MultibotSyncStore
+import dev.multiprompt.companion.account.SyncSnapshot
+import dev.multiprompt.companion.account.mergeVisits
 import dev.multiprompt.companion.account.MultibotSyncTokens
 import dev.multiprompt.companion.account.SyncRun
 import dev.multiprompt.companion.account.PendingLayout
@@ -194,6 +201,12 @@ data class AppUiState(
     val sessionWorkspaceIds: Map<String, String> = emptyMap(),
     val syncedWorkspaces: List<String> = emptyList(),
     val syncedSessionWorkspaces: Map<String, String> = emptyMap(),
+    val syncedFavoriteSessionKeys: Set<String> = emptySet(),
+    val syncedUnfavoritedSessionKeys: Set<String> = emptySet(),
+    val syncedMutedSessionKeys: Set<String> = emptySet(),
+    val syncedUnmutedSessionKeys: Set<String> = emptySet(),
+    val syncedFrequentActivity: Map<String, SyncFrequentActivity> = emptyMap(),
+    val syncedInboxSplits: SyncInboxValue? = null,
     val sessionInteractionEpochSeconds: Map<String, Long> = emptyMap(),
     val creatingSession: Boolean = false,
     val sessionActionError: String? = null,
@@ -219,10 +232,10 @@ data class AppUiState(
 
     fun mentionChats(current: TmuxSession): List<MentionChat> =
         if (current.isMultibot) MultibotMentions.chats(inboxSessions, hosts, current) else ChatMention.chats(inboxSessions, current)
-    val showFrequentSplit: Boolean get() = accountLayout?.settings?.get("frequent") ?: true
-    val showFavoritesSplit: Boolean get() = accountLayout?.settings?.get("favorites") ?: true
-    val showAllSplit: Boolean get() = accountLayout?.settings?.get("all") ?: true
-    val frequentFirst: Boolean get() = accountLayout?.settings?.get("frequent_first") ?: false
+    val showFrequentSplit: Boolean get() = syncedInboxSplits?.frequent ?: accountLayout?.settings?.get("frequent") ?: true
+    val showFavoritesSplit: Boolean get() = syncedInboxSplits?.favorites ?: accountLayout?.settings?.get("favorites") ?: true
+    val showAllSplit: Boolean get() = syncedInboxSplits?.all ?: accountLayout?.settings?.get("all") ?: true
+    val frequentFirst: Boolean get() = syncedInboxSplits?.frequentFirst ?: accountLayout?.settings?.get("frequent_first") ?: false
     val activeWorkspaces: List<Workspace> get() = workspaces.filterNot { it.id in archivedWorkspaceIds }
     val archivedWorkspaces: List<Workspace> get() = workspaces.filter { it.id in archivedWorkspaceIds }
     val visibleWorkspaceSplitIds: List<String?> get() = inboxSplitIds(
@@ -277,6 +290,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val pinnedChats = app.pinnedChatStore
     private val botPhotos = BotPhotoCache(java.io.File(app.filesDir, "bot-photos"))
     private val syncFavicons = MultibotFaviconStore(java.io.File(app.filesDir, "multibot-favicons"))
+    private val syncJournal = MultibotSyncStore(java.io.File(app.filesDir, "multibot-sync"))
     private val repoFaviconCache = RepoFaviconCache(java.io.File(app.filesDir, "repo-favicons"))
     private val repoFaviconRequests = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val syncEngine = MultibotSyncEngine(
@@ -285,10 +299,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             dev.multiprompt.companion.account.AccountHttpClient.ORIGIN,
             MultibotSyncTokens({ app.syncAuth.accessToken() }, { app.syncAuth.invalidateAccess() }),
         ),
-        MultibotSyncStore(java.io.File(app.filesDir, "multibot-sync")),
+        syncJournal,
         syncFavicons,
     )
     private var multibotSyncRunning = false
+    private var lastSyncedSnapshot: SyncSnapshot? = null
+    private var lastSyncedIconFiles: Map<String, String> = emptyMap()
+    private var lastSyncedSignature: Pair<List<String>, List<String>>? = null
     private val sessionCache = app.sessionCacheStore
     private val dissolvedStore = app.dissolvedSessionStore
     private val crashReportStore = app.crashReportStore
@@ -563,6 +580,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         RetiredHosts.hostsToRemove(_state.value.hosts).forEach(::deleteHost)
         uploadCrashReport()
         updates.check()
+        if (syncAuth.hasSession()) loadCachedMultibotSnapshot(accountGeneration)
         if (_state.value.hosts.isNotEmpty()) refresh()
         if (BuildConfig.DEBUG) Log.i(MultipromptApplication.STARTUP_TAG, "view-model-ready")
         viewModelScope.launch {
@@ -1266,7 +1284,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun favoriteReplyKeys(state: AppUiState, keys: Set<String>): Set<String> = keys.filterTo(linkedSetOf()) { key ->
         val session = TmuxSession(key.substringBefore("::"), key.substringAfter("::"), 1, 0, 0)
-        isFavoriteSession(session, state.accountLayout, state.accountHosts)
+        isFavoriteSession(
+            session,
+            state.accountLayout,
+            state.accountHosts,
+            state.syncedFavoriteSessionKeys,
+            state.syncedUnfavoritedSessionKeys,
+        )
     }
 
     private fun syncReplyNotifications() {
@@ -1406,7 +1430,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         sessions.filter { SessionReadStore.key(it.hostId, it.name) == frontKey && sessionReads.isUnread(it) }
             .forEach(sessionReads::markRead)
         val unreadKeys = sessions
-            .filterNot { isMutedSession(it, current.accountLayout, mapping) }
+            .filterNot {
+                isMutedSession(
+                    it,
+                    current.accountLayout,
+                    mapping,
+                    current.syncedMutedSessionKeys,
+                    current.syncedUnmutedSessionKeys,
+                )
+            }
             .filter { SessionReadStore.key(it.hostId, it.name) !in archivedKeys }
             .filter(SessionReadStore::waitingForReply)
             .filter(sessionReads::isUnread)
@@ -1425,7 +1457,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (counted.count > stored.count) replied += key
             key to UnreadCount.displayed(counted.count, key in unreadKeys)
         }
-        return current.copy(
+        return reapplySyncedSnapshot(current.copy(
             sessions = sessions,
             sessionEtas = if (final) sessionEtas else current.sessionEtas + sessionEtas,
             accountHosts = mapping,
@@ -1471,7 +1503,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             waitingIdleObservations = if (final) idleObservations.filterKeys { it in archivedKeys }
                 else current.waitingIdleObservations,
             refreshing = !final,
-        )
+        ))
     }
 
     private fun warmReader(key: String, create: () -> SessionReaderConnection): SessionReaderConnection {
@@ -1819,27 +1851,100 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun stampSessionInput(session: TmuxSession) {
         if (!_state.value.signedIn) return
-        val pending = pendingLayout ?: return
-        val tab = AccountHostMap.tabFor(session, pending.edited, _state.value.accountHosts) ?: return
-        try {
-            saveAccountLayout(pending.copy(edited = pending.edited.stampInput(tab.identity, System.currentTimeMillis()))) {
-                if (usedStampThrottle.shouldPush(pendingLayout!!)) syncAccount()
+        val now = System.currentTimeMillis()
+        _state.update { current -> current.copy(syncedFrequentActivity = current.syncedFrequentActivity.stamped(session, now)) }
+        val pending = pendingLayout
+        val tab = pending?.let { AccountHostMap.tabFor(session, it.edited, _state.value.accountHosts) }
+        if (pending != null && tab != null) {
+            try {
+                saveAccountLayout(pending.copy(edited = pending.edited.stampInput(tab.identity, now))) {
+                    if (usedStampThrottle.shouldPush(pendingLayout!!)) syncAccount()
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(accountError = e.message ?: "Could not save session use") }
             }
-        } catch (e: Exception) {
-            _state.update { it.copy(accountError = e.message ?: "Could not save session use") }
+        } else {
+            stageSyncedLocalChanges()
+            syncMultibot(accountGeneration)
         }
     }
 
     private fun recordSessionVisit(session: TmuxSession, startedAt: Long) {
         if (!_state.value.signedIn) return
-        val pending = pendingLayout ?: return
-        val tab = AccountHostMap.tabFor(session, pending.edited, _state.value.accountHosts) ?: return
-        try {
-            saveAccountLayout(pending.copy(edited = pending.edited.recordVisit(tab.identity, startedAt)))
-            syncAccount()
-        } catch (e: Exception) {
-            _state.update { it.copy(accountError = e.message ?: "Could not save session visit") }
+        _state.update { current -> current.copy(syncedFrequentActivity = current.syncedFrequentActivity.visited(session, startedAt)) }
+        val pending = pendingLayout
+        val tab = pending?.let { AccountHostMap.tabFor(session, it.edited, _state.value.accountHosts) }
+        if (pending != null && tab != null) {
+            try {
+                saveAccountLayout(pending.copy(edited = pending.edited.recordVisit(tab.identity, startedAt)))
+                syncAccount()
+            } catch (e: Exception) {
+                _state.update { it.copy(accountError = e.message ?: "Could not save session visit") }
+            }
+        } else {
+            stageSyncedLocalChanges()
+            syncMultibot(accountGeneration)
         }
+    }
+
+    fun setSessionFavorite(session: TmuxSession, favorite: Boolean) {
+        if (!_state.value.signedIn) return
+        val key = SessionReadStore.key(session.hostId, session.name)
+        _state.update { current ->
+            current.copy(
+                syncedFavoriteSessionKeys = if (favorite) current.syncedFavoriteSessionKeys + key
+                else current.syncedFavoriteSessionKeys - key,
+                syncedUnfavoritedSessionKeys = if (favorite) current.syncedUnfavoritedSessionKeys - key
+                else current.syncedUnfavoritedSessionKeys + key,
+            )
+        }
+        val pending = pendingLayout
+        val tab = pending?.let { AccountHostMap.tabFor(session, it.edited, _state.value.accountHosts) }
+        if (pending != null && tab != null) {
+            try {
+                saveAccountLayout(pending.copy(edited = pending.edited.setFavorite(tab.identity, favorite)))
+            } catch (e: Exception) {
+                _state.update { it.copy(accountError = e.message ?: "Could not save the favorite") }
+            }
+        }
+        stageSyncedLocalChanges()
+        syncMultibot(accountGeneration)
+    }
+
+    fun setSessionMuted(session: TmuxSession, muted: Boolean) {
+        if (!_state.value.signedIn) return
+        val key = SessionReadStore.key(session.hostId, session.name)
+        _state.update { current ->
+            current.copy(
+                syncedMutedSessionKeys = if (muted) current.syncedMutedSessionKeys + key
+                else current.syncedMutedSessionKeys - key,
+                syncedUnmutedSessionKeys = if (muted) current.syncedUnmutedSessionKeys - key
+                else current.syncedUnmutedSessionKeys + key,
+            )
+        }
+        val pending = pendingLayout
+        val tab = pending?.let { AccountHostMap.tabFor(session, it.edited, _state.value.accountHosts) }
+        if (pending != null && tab != null) {
+            try {
+                saveAccountLayout(pending.copy(edited = pending.edited.setMuted(tab.identity, muted)))
+            } catch (e: Exception) {
+                _state.update { it.copy(accountError = e.message ?: "Could not save the mute") }
+            }
+        }
+        stageSyncedLocalChanges()
+        syncMultibot(accountGeneration)
+    }
+
+    private fun Map<String, SyncFrequentActivity>.stamped(session: TmuxSession, now: Long): Map<String, SyncFrequentActivity> {
+        val key = SessionReadStore.key(session.hostId, session.name)
+        val current = this[key] ?: SyncFrequentActivity()
+        return this + (key to current.copy(lastInputMs = maxOf(current.lastInputMs ?: 0L, now)))
+    }
+
+    private fun Map<String, SyncFrequentActivity>.visited(session: TmuxSession, startedAt: Long): Map<String, SyncFrequentActivity> {
+        val key = SessionReadStore.key(session.hostId, session.name)
+        val current = this[key] ?: SyncFrequentActivity()
+        return this + (key to current.copy(visits = mergeVisits(current.visits, listOf(startedAt)).orEmpty()))
     }
 
     fun moveWorkspaceSplit(workspaceId: String?, delta: Int) {
@@ -1903,6 +2008,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     sessionWorkspaceIds = it.sessionWorkspaceIds + (key to workspace.name),
                 )
             }
+            stageSyncedLocalChanges()
             if (_state.value.accountHosts.none { (_, host) -> host.id == session.hostId }) {
                 syncMultibot(accountGeneration)
                 return
@@ -2864,10 +2970,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         pendingLayout = null
         pendingDeviceEntry = null
         usedStampThrottle = UsedStampThrottle()
+        lastSyncedSnapshot = null
+        lastSyncedIconFiles = emptyMap()
+        lastSyncedSignature = null
         _state.update { it.copy(signedIn = false, accountLayout = null, accountPending = false,
             accountError = null, pendingDevice = null, deviceApprovalBusy = false, deviceApprovalError = null,
             workspaces = emptyList(), workspaceSplitIds = listOf(null), sessionWorkspaceIds = emptyMap(),
             syncedWorkspaces = emptyList(), syncedSessionWorkspaces = emptyMap(),
+            syncedFavoriteSessionKeys = emptySet(), syncedUnfavoritedSessionKeys = emptySet(),
+            syncedMutedSessionKeys = emptySet(), syncedUnmutedSessionKeys = emptySet(),
+            syncedFrequentActivity = emptyMap(), syncedInboxSplits = null,
             sessionFavicons = emptyMap()) }
         viewModelScope.launch { syncAuth.signOut() }
     }
@@ -2947,6 +3059,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         pendingLayout = next
         publishAccountLayout()
+        stageSyncedLocalChanges()
     }
 
     fun editAccountLayout(edit: (AccountLayout) -> AccountLayout): String? {
@@ -3144,48 +3257,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     pendingLayout = accountStore.load(syncAuth.accountId())
                     usedStampThrottle = UsedStampThrottle(pendingLayout?.base)
                     publishAccountLayout()
+                    loadCachedMultibotSnapshot(generation)
                 }
                 if (!syncAuth.hasSession()) return@launch
                 uploadCrashReport()
                 syncDictationKey(generation)
                 _state.update { it.copy(signedIn = true) }
                 syncDeviceKeys()
-                var remote = AccountLayout.response(syncAuth.request("GET", "/v1/layout").json)
-                if (generation != accountGeneration) return@launch
-                val photosSynced = syncAuth.supportsBotPhotos
-                importAccountHosts(remote)
-                usedStampThrottle.observe(remote)
-                saveAccountLayout(pendingLayout?.pull(remote) ?: PendingLayout(remote))
-                val layoutChanged = lastRemoteRevision?.let { it != remote.revision } == true
-                lastRemoteRevision = remote.revision
-                if (layoutChanged && foreground.value && inboxVisible.value) refresh()
-                var retries = 0
-                var retryConflict = false
-                while (pendingLayout?.let { it.dirty && (retryConflict || usedStampThrottle.shouldPush(it)) } == true && retries++ < 4) {
-                    val sentPending = pendingLayout!!
-                    val sent = sentPending.edited
-                    val reply = syncAuth.request("PUT", "/v1/layout", JSONObject().put("base_revision", remote.revision).put("layout", sent.copy(hosts = if (syncAuth.supportsHosts) AccountHosts.publish(remote.hosts, _state.value.accountHosts) else null).json(includeWorkspaceColors = syncAuth.supportsWorkspaceColors)))
-                    if (generation != accountGeneration) return@launch
-                    retryConflict = reply.status == 409
-                    if (retryConflict) {
-                        remote = AccountLayout.response(syncAuth.request("GET", "/v1/layout").json)
-                        if (generation != accountGeneration) return@launch
-                        importAccountHosts(remote)
-                        usedStampThrottle.observe(remote)
-                        saveAccountLayout(pendingLayout!!.pull(remote))
-                    } else {
-                        remote = AccountLayout.response(reply.json)
-                        importAccountHosts(remote)
-                        usedStampThrottle.observe(remote)
-                        saveAccountLayout(pendingLayout!!.acknowledge(sentPending, remote))
+                try {
+                    val remote = syncLegacyLayout(generation)
+                    if (remote != null && generation == accountGeneration) syncLegacyPhotos(remote)
+                } catch (legacyError: Exception) {
+                    if (legacyError is CancellationException) throw legacyError
+                    if (generation == accountGeneration) {
+                        _state.update { it.copy(signedIn = syncAuth.hasSession(), accountError = legacyError.message ?: "Account offline; pending edits saved") }
                     }
                 }
-                _state.update { it.copy(accountError = if (pendingLayout?.let { usedStampThrottle.shouldPush(it) } == true) "Account changed repeatedly; pending edits will retry" else null) }
-                val photoTabs = if (photosSynced) remote.tabs else emptyList()
-                if (withContext(Dispatchers.IO) { botPhotos.sync(photoTabs, syncAuth::botPhoto) } && generation == accountGeneration) publishAccountLayout(photosChanged = true)
-                syncMultibot(generation)
+                if (generation == accountGeneration && syncAuth.hasSession()) syncMultibot(generation)
             } catch (e: Exception) {
-                if (generation == accountGeneration) _state.update { it.copy(signedIn = syncAuth.hasSession(), accountError = e.message ?: "Account offline; pending edits saved") }
+                if (generation == accountGeneration) _state.update {
+                    it.copy(signedIn = syncAuth.hasSession(), accountError = e.message ?: "Account offline; pending edits saved")
+                }
             } finally {
                 accountRequestRunning = false
                 _state.update { it.copy(accountSyncing = false) }
@@ -3193,12 +3285,51 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun syncMultibot(generation: Int) {
-        if (multibotSyncRunning || !syncAuth.hasSession()) return
-        val account = syncAuth.accountId() ?: return
-        val state = _state.value
+    private suspend fun syncLegacyLayout(generation: Int): AccountLayout? {
+        var remote = AccountLayout.response(syncAuth.request("GET", "/v1/layout").json)
+        if (generation != accountGeneration) return null
+        importAccountHosts(remote)
+        usedStampThrottle.observe(remote)
+        saveAccountLayout(pendingLayout?.pull(remote) ?: PendingLayout(remote))
+        val layoutChanged = lastRemoteRevision?.let { it != remote.revision } == true
+        lastRemoteRevision = remote.revision
+        if (layoutChanged && foreground.value && inboxVisible.value) refresh()
+        var retries = 0
+        var retryConflict = false
+        while (pendingLayout?.let { it.dirty && (retryConflict || usedStampThrottle.shouldPush(it)) } == true && retries++ < 4) {
+            val sentPending = pendingLayout!!
+            val sent = sentPending.edited
+            val reply = syncAuth.request("PUT", "/v1/layout", JSONObject().put("base_revision", remote.revision).put("layout", sent.copy(hosts = if (syncAuth.supportsHosts) AccountHosts.publish(remote.hosts, _state.value.accountHosts) else null).json(includeWorkspaceColors = syncAuth.supportsWorkspaceColors)))
+            if (generation != accountGeneration) return null
+            retryConflict = reply.status == 409
+            if (retryConflict) {
+                remote = AccountLayout.response(syncAuth.request("GET", "/v1/layout").json)
+                if (generation != accountGeneration) return null
+                importAccountHosts(remote)
+                usedStampThrottle.observe(remote)
+                saveAccountLayout(pendingLayout!!.pull(remote))
+            } else {
+                remote = AccountLayout.response(reply.json)
+                importAccountHosts(remote)
+                usedStampThrottle.observe(remote)
+                saveAccountLayout(pendingLayout!!.acknowledge(sentPending, remote))
+            }
+        }
+        _state.update { it.copy(accountError = if (pendingLayout?.let { usedStampThrottle.shouldPush(it) } == true) "Account changed repeatedly; pending edits will retry" else null) }
+        return remote
+    }
+
+    private suspend fun syncLegacyPhotos(remote: AccountLayout) {
+        val generation = accountGeneration
+        val photoTabs = if (syncAuth.supportsBotPhotos) remote.tabs else emptyList()
+        if (withContext(Dispatchers.IO) { botPhotos.sync(photoTabs, syncAuth::botPhoto) } && generation == accountGeneration) {
+            publishAccountLayout(photosChanged = true)
+        }
+    }
+
+    private fun localState(state: AppUiState): SyncLocalState {
         val mapping = AccountHostMap.resolve(state.hosts, accountStore.hostOverrides())
-        val local = MultibotLocalState.build(
+        return MultibotLocalState.build(
             pendingLayout?.edited ?: state.accountLayout,
             state.hosts,
             mapping,
@@ -3218,7 +3349,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     wokeAtMs = lifecycle.wokeAtMs,
                 )
             },
+            syncedFavorites = state.syncedFavoriteSessionKeys,
+            syncedUnfavorited = state.syncedUnfavoritedSessionKeys,
+            syncedMuted = state.syncedMutedSessionKeys,
+            syncedUnmuted = state.syncedUnmutedSessionKeys,
+            syncedFrequentActivity = state.syncedFrequentActivity,
+            syncedInboxSplits = state.syncedInboxSplits,
         )
+    }
+
+    private fun stageSyncedLocalChanges() {
+        val state = _state.value
+        val previous = lastSyncedSnapshot ?: SyncSnapshot.EMPTY
+        val local = localState(state)
+        val live = previous.favorites.filterValues { !it.deleted && it.value == true }.keys
+        val staged = local.copy(
+            removedFavorites = (live intersect local.unfavorited) - local.favorites,
+        )
+        lastSyncedSnapshot = MultibotSyncExport.snapshot(previous, staged, System.currentTimeMillis())
+        lastSyncedSignature = null
+    }
+
+    private fun syncMultibot(generation: Int) {
+        if (multibotSyncRunning || !syncAuth.hasSession()) return
+        val account = syncAuth.accountId() ?: return
+        val local = localState(_state.value)
         multibotSyncRunning = true
         viewModelScope.launch {
             try {
@@ -3235,6 +3390,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun applyMultibotRun(run: SyncRun.Done) {
         val state = _state.value
+        lastSyncedSnapshot = run.merged
+        lastSyncedIconFiles = run.iconFiles
         val mapping = AccountHostMap.resolve(state.hosts, accountStore.hostOverrides())
         val current = pendingLayout?.edited ?: state.accountLayout
         val applied = MultibotSyncApply.apply(run.merged, state.hosts, current, mapping, state.sessions)
@@ -3275,9 +3432,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val restored = plans.filterValues { it.restore }.keys
         val archivedWorkspaces = applied.syncedWorkspaceNames.takeIf { it.isNotEmpty() }
             ?.let { workspaceStore.syncHidden(applied.hiddenWorkspaces) } ?: state.archivedWorkspaceIds
-        val syncedWorkspaces = applied.syncedWorkspaces.ifEmpty { state.syncedWorkspaces }
         _state.update { current ->
-            val next = current.copy(
+            val synced = current.withSynced(
+                applied,
+                applied.syncedWorkspaces.ifEmpty { current.syncedWorkspaces },
+                mapping,
+            ).copy(
                 hosts = hosts.load(),
                 pinnedSessionKeys = pins,
                 sessionFavicons = current.sessionFavicons + iconPaths,
@@ -3296,26 +3456,71 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         dissolvedAtMs = synced.dissolvedAtMs,
                     )
                 },
-                syncedWorkspaces = syncedWorkspaces,
-                syncedSessionWorkspaces = applied.sessionWorkspaces,
             )
-            val workspaces = workspaceModels(next, next.accountLayout?.workspaces.orEmpty())
-            val activeWorkspaceNames = workspaces.mapTo(mutableSetOf()) { it.name }
-            val mapped = next.copy(
-                workspaces = workspaces,
-                workspaceSplitIds = listOf(null) + workspaces.map { it.id },
-                sessionWorkspaceIds = (AccountHostMap.workspaceAssignments(next.sessions, next.accountLayout, mapping) +
-                    applied.sessionWorkspaces).filterValues { it in activeWorkspaceNames },
-            )
-            if (archivedWorkspaces != mapped.archivedWorkspaceIds) mapped.withArchivedWorkspaceIds(archivedWorkspaces)
-            else {
-                val visible = mapped.visibleWorkspaceSplitIds
-                mapped.copy(selectedWorkspaceId = if (mapped.selectedWorkspaceId in visible) mapped.selectedWorkspaceId else visible.first())
-            }
+            if (archivedWorkspaces != synced.archivedWorkspaceIds) synced.withArchivedWorkspaceIds(archivedWorkspaces)
+            else synced.withVisibleSelection()
         }
         if (archivedWorkspaces != state.archivedWorkspaceIds || _state.value.selectedWorkspaceId != state.selectedWorkspaceId) {
             workspaceStore.saveSelectedSplitId(_state.value.selectedWorkspaceId)
         }
+    }
+
+    private fun loadCachedMultibotSnapshot(generation: Int) {
+        if (lastSyncedSnapshot != null) return
+        val account = syncAuth.accountId() ?: return
+        viewModelScope.launch {
+            val cached = withContext(Dispatchers.IO) { runCatching { syncJournal.load(account) }.getOrNull() }
+            if (generation != accountGeneration || cached == null || lastSyncedSnapshot != null) return@launch
+            lastSyncedSnapshot = cached
+            lastSyncedSignature = null
+            _state.update { current -> reapplySyncedSnapshot(current) }
+        }
+    }
+
+    private fun reapplySyncedSnapshot(state: AppUiState): AppUiState {
+        val snapshot = lastSyncedSnapshot ?: return state
+        val signature = state.hosts.map { "${it.id}:${it.label}" } to state.sessions.map {
+            "${SessionReadStore.key(it.hostId, it.name)}|${it.workingDirectory}|${it.workspaceName}"
+        }
+        if (signature == lastSyncedSignature) return state
+        lastSyncedSignature = signature
+        return state.withSyncedCached(snapshot)
+    }
+
+    private fun AppUiState.withSyncedCached(snapshot: SyncSnapshot): AppUiState {
+        val mapping = AccountHostMap.resolve(hosts, accountStore.hostOverrides())
+        val applied = MultibotSyncApply.apply(snapshot, hosts, pendingLayout?.edited ?: accountLayout, mapping, sessions)
+        return withSynced(applied, applied.syncedWorkspaces.ifEmpty { syncedWorkspaces }, mapping).withVisibleSelection()
+    }
+
+    private fun AppUiState.withSynced(
+        applied: SyncApplied,
+        syncedWorkspaces: List<String>,
+        mapping: Map<Int, HostProfile>,
+    ): AppUiState {
+        val next = copy(
+            syncedWorkspaces = syncedWorkspaces,
+            syncedSessionWorkspaces = applied.sessionWorkspaces,
+            syncedFavoriteSessionKeys = applied.favoriteSessionKeys,
+            syncedUnfavoritedSessionKeys = applied.unfavoritedSessionKeys,
+            syncedMutedSessionKeys = applied.mutedSessionKeys,
+            syncedUnmutedSessionKeys = applied.unmutedSessionKeys,
+            syncedFrequentActivity = applied.frequentActivity,
+            syncedInboxSplits = applied.inboxSplits ?: syncedInboxSplits,
+        )
+        val workspaces = workspaceModels(next, next.accountLayout?.workspaces.orEmpty())
+        val activeWorkspaceNames = workspaces.mapTo(mutableSetOf()) { it.name }
+        return next.copy(
+            workspaces = workspaces,
+            workspaceSplitIds = listOf(null) + workspaces.map { it.id },
+            sessionWorkspaceIds = (AccountHostMap.workspaceAssignments(next.sessions, next.accountLayout, mapping) +
+                applied.sessionWorkspaces).filterValues { it in activeWorkspaceNames },
+        )
+    }
+
+    private fun AppUiState.withVisibleSelection(): AppUiState {
+        val visible = visibleWorkspaceSplitIds
+        return copy(selectedWorkspaceId = if (selectedWorkspaceId in visible) selectedWorkspaceId else visible.first())
     }
 
     override fun onCleared() {
@@ -3345,19 +3550,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         dissolvedKeys = state.sessionLifecycles.filterValues { it.dissolved }.keys,
         lifecycle = { state.sessionLifecycles[SessionReadStore.key(it.hostId, it.name)] },
     )
-        .filterNot { isHiddenAsMuted(it, state.accountLayout, state.accountHosts, state.selectedWorkspaceId) }
+        .filterNot { isHiddenAsMuted(it, state) }
         .filter { session ->
             val key = SessionReadStore.key(session.hostId, session.name)
             when (state.selectedWorkspaceId) {
                 null -> true
-                FAVORITES_SPLIT_ID -> isFavoriteSession(session, state.accountLayout, state.accountHosts)
+                FAVORITES_SPLIT_ID -> isFavoriteSession(session, state)
                 FREQUENT_SPLIT_ID -> true
                 else -> state.sessionWorkspaceIds[key] == state.selectedWorkspaceId
             }
         }
         .let { sessions ->
             if (state.selectedWorkspaceId == FREQUENT_SPLIT_ID) {
-                frequentSessions(sessions, state.accountLayout, state.accountHosts, System.currentTimeMillis())
+                frequentSessions(sessions, state.accountLayout, state.accountHosts, System.currentTimeMillis(), state.syncedFrequentActivity)
             } else SessionSearch.newestFirst(sessions, state.sessionInteractionEpochSeconds, state.accountLayout, state.accountHosts)
         }
         .let { InboxOrder.topToBottom(it, state.pinnedSessionKeys, state.newestSessionsAtBottom) }

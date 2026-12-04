@@ -28,6 +28,12 @@ object MultibotLocalState {
         syncedWorkspaces: List<String> = emptyList(),
         syncedSessionWorkspaces: Map<String, String> = emptyMap(),
         hibernations: Map<String, LocalHibernation> = emptyMap(),
+        syncedFavorites: Set<String> = emptySet(),
+        syncedUnfavorited: Set<String> = emptySet(),
+        syncedMuted: Set<String> = emptySet(),
+        syncedUnmuted: Set<String> = emptySet(),
+        syncedFrequentActivity: Map<String, SyncFrequentActivity> = emptyMap(),
+        syncedInboxSplits: SyncInboxValue? = null,
     ): SyncLocalState {
         val androidToCanonical = MultibotSyncApply.canonicalKeys(profiles, mapping, sessions)
             .entries.associate { (canonical, android) -> android to canonical }
@@ -41,20 +47,54 @@ object MultibotLocalState {
             Triple(tab, androidKey, canonical)
         }
         val pinned = androidToCanonical.filterKeys { it in pinnedKeys }.values.toSet()
-        val moved = assigned.filterKeys { android -> tabs.none { it.second == android } }
-            .mapNotNull { (android, workspace) ->
+        val local = sessions.mapNotNull { session ->
+            val android = SessionReadStore.key(session.hostId, session.name)
+            val canonical = androidToCanonical[android] ?: return@mapNotNull null
+            val tab = layout?.let { AccountHostMap.tabFor(session, it, mapping) }
+            val workspaceName = (assigned[android] ?: tab?.workspace).takeIf { it in orderedWorkspaces }
+            val mutedExplicit = tab != null || android in syncedMuted || android in syncedUnmuted
+            val activity = syncedFrequentActivity[android]
+            val hasExportable = tab != null || workspaceName != null || mutedExplicit || activity != null || canonical in pinned
+            if (!hasExportable) return@mapNotNull null
+            android to SyncLocalSession(
+                key = canonical,
+                workspaceName = workspaceName,
+                groupName = tab?.group?.takeIf(String::isNotBlank),
+                pinned = canonical in pinned,
+                muted = when {
+                    android in syncedMuted -> true
+                    android in syncedUnmuted -> false
+                    else -> tab?.muted == true
+                },
+                face = tab?.face,
+                lastUsedMs = tab?.used ?: 0L,
+                lastInputMs = listOfNotNull(tab?.input, activity?.lastInputMs).maxOrNull(),
+                visits = mergeVisits(tab?.visits, activity?.visits).orEmpty(),
+                layoutOwned = tab != null,
+                mutedExplicit = mutedExplicit,
+            )
+        }
+        val sessionFavorites = sessions.mapNotNull { session ->
+            val android = SessionReadStore.key(session.hostId, session.name)
+            val canonical = androidToCanonical[android] ?: return@mapNotNull null
+            android to canonical
+        }
+        val moved = assigned.keys.filter { android -> local.none { it.first == android } }
+            .filterNot { android -> sessions.any { SessionReadStore.key(it.hostId, it.name) == android } }
+            .mapNotNull { android ->
                 val canonical = androidToCanonical[android] ?: return@mapNotNull null
                 SyncLocalSession(
                     key = canonical,
-                    workspaceName = workspace.takeIf(String::isNotBlank),
+                    workspaceName = assigned[android]?.takeIf(String::isNotBlank),
                     groupName = null,
                     pinned = canonical in pinned,
-                    muted = false,
+                    muted = android in syncedMuted,
                     face = null,
                     lastUsedMs = 0L,
-                    lastInputMs = null,
-                    visits = emptyList(),
+                    lastInputMs = syncedFrequentActivity[android]?.lastInputMs,
+                    visits = syncedFrequentActivity[android]?.visits.orEmpty(),
                     layoutOwned = false,
+                    mutedExplicit = android in syncedMuted || android in syncedUnmuted,
                 )
             }
         return SyncLocalState(
@@ -64,18 +104,9 @@ object MultibotLocalState {
             workspaces = orderedWorkspaces.withIndex()
                 .map { (index, name) -> SyncLocalWorkspace(name, index.toLong()) },
             groups = groups(layout),
-            sessions = (tabs.map { (tab, androidKey, canonical) ->
+            sessions = (local.map { (androidKey, exportable) ->
                 val hibernation = hibernations[androidKey]
-                SyncLocalSession(
-                    key = canonical,
-                    workspaceName = (assigned[androidKey] ?: tab.workspace).takeIf { it in orderedWorkspaces },
-                    groupName = tab.group?.takeIf(String::isNotBlank),
-                    pinned = canonical in pinned,
-                    muted = tab.muted == true,
-                    face = tab.face,
-                    lastUsedMs = tab.used ?: 0L,
-                    lastInputMs = tab.input,
-                    visits = tab.visits.orEmpty(),
+                exportable.copy(
                     hibernatedIndefinitely = hibernation?.indefinitely == true,
                     hibernatedRemindAtMs = hibernation?.remindAtMs,
                     reminderNote = hibernation?.note,
@@ -85,9 +116,13 @@ object MultibotLocalState {
                     lifecycleOwned = hibernation != null,
                 )
             } + moved).distinctBy { it.key },
-            favorites = tabs.filter { it.first.favorite == true }.mapTo(mutableSetOf()) { it.third },
-            unfavorited = tabs.filter { it.first.favorite == false }.mapTo(mutableSetOf()) { it.third },
-            inbox = layout?.settings?.let { settings ->
+            favorites = sessionFavorites.filter { (android, _) ->
+                if (android in syncedUnfavorited) false else android in syncedFavorites || hasLegacyFavorite(tabs, android)
+            }.mapTo(mutableSetOf()) { it.second },
+            unfavorited = sessionFavorites.filter { (android, _) ->
+                if (android in syncedFavorites) false else android in syncedUnfavorited || hasLegacyUnfavorite(tabs, android)
+            }.mapTo(mutableSetOf()) { it.second },
+            inbox = syncedInboxSplits ?: layout?.settings?.let { settings ->
                 SyncInboxValue(
                     frequent = settings["frequent"] ?: true,
                     favorites = settings["favorites"] ?: true,
@@ -110,6 +145,12 @@ object MultibotLocalState {
             }.distinctBy { it.key },
         )
     }
+
+    private fun hasLegacyFavorite(tabs: List<Triple<AccountTab, String, String>>, android: String): Boolean =
+        tabs.any { (tab, androidKey, _) -> androidKey == android && tab.favorite == true }
+
+    private fun hasLegacyUnfavorite(tabs: List<Triple<AccountTab, String, String>>, android: String): Boolean =
+        tabs.any { (tab, androidKey, _) -> androidKey == android && tab.favorite == false }
 
     private fun groups(layout: AccountLayout?): List<SyncLocalGroup> {
         if (layout == null) return emptyList()

@@ -76,7 +76,7 @@ class SessionListSettingsTest {
                 onSwitchWorkspace = fixture.model::openAdjacentWorkspace,
                 onMoveWorkspaceSplit = { _, _ -> }, onResetWorkspaceSplitOrder = {},
                 onCreateWorkspace = { null }, onMoveSession = { _, _ -> }, onRenameSession = { _, _ -> null },
-                onSetFavorite = { tab, value -> fixture.model.editAccountLayout { it.setFavorite(tab.identity, value) } },
+                onSetFavorite = { _, tab, value -> if (tab != null) fixture.model.editAccountLayout { it.setFavorite(tab.identity, value) } },
                 onRefresh = {}, onSelectSection = {}, onForgetSession = {}, onStartNewSession = {},
                 onSetNewestSessionsAtBottom = fixture.model::setNewestSessionsAtBottom,
                 onSetAllSplitOnRight = fixture.model::setAllSplitOnRight,

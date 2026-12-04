@@ -58,7 +58,7 @@ class RobotFacesTest {
                     onRestoreDissolved = {}, onForgetDissolved = {}, onMarkUnread = { markedUnread = it }, onToggleArchived = {},
                     onSelectSessionBucket = {}, onSelectWorkspace = {}, onSwitchWorkspace = {},
                     onMoveWorkspaceSplit = { _, _ -> }, onResetWorkspaceSplitOrder = {}, onCreateWorkspace = { null },
-                    onMoveSession = { _, _ -> }, onRenameSession = { _, _ -> null }, onSetFavorite = { _, _ -> },
+                    onMoveSession = { _, _ -> }, onRenameSession = { _, _ -> null }, onSetFavorite = { _, _, _ -> },
                     onRefresh = {}, onSelectSection = {}, onForgetSession = {}, onStartNewSession = {},
                     onSetNewestSessionsAtBottom = {}, onSetAllSplitOnRight = {}, appTheme = AppTheme.DARK,
                     onSetAppTheme = {}, onClearSessionActionError = {}, readerDefaultFontScale = 1f,

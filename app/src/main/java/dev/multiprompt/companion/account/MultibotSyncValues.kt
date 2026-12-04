@@ -254,6 +254,7 @@ data class SyncLocalSession(
     val dissolvedAtMs: Long? = null,
     val lifecycleOwned: Boolean = false,
     val waitingForPermission: Boolean = false,
+    val mutedExplicit: Boolean = layoutOwned,
 )
 
 data class SyncLocalState(
