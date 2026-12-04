@@ -132,7 +132,7 @@ class MultibotRoomConnectionTest {
             transport.next("list_rooms")
             transport.emit("""{"event":"rooms","rooms":[$room]}""")
             listing.await()
-            assertEquals("rooms", (withTimeout(5_000) { events.receive() } as MultibotProtocol.Event.Rooms).rooms.single().id)
+            assertEquals("r-1", (withTimeout(5_000) { events.receive() } as MultibotProtocol.Event.Rooms).rooms.single().id)
 
             val sending = async { connection.sendRoomMessage("r-1", "Another") }
             transport.next("send_room_message")

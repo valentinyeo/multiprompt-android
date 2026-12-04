@@ -1041,9 +1041,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshRooms(trigger: RoomLoadTrigger = RoomLoadTrigger.ROOMS_SCREEN) {
-        val accountId = syncAuth.accountId()
+        val accountId = syncAuth.accountId().orEmpty()
+        val signedIn = accountId.isNotEmpty()
         val hosts = RoomHosts.candidates(_state.value.accountHosts.values, _state.value.hosts)
-        if (!RoomLoadPolicy.shouldLoad(trigger, accountId != null, hosts.size, roomsLoading) || accountId == null) return
+            .filter { signedIn || roomAccess.native(it) }
+        if (!RoomLoadPolicy.shouldLoad(trigger, hosts.isNotEmpty(), hosts.size, roomsLoading)) return
         roomsLoading = true
         viewModelScope.launch {
             try {
@@ -1061,8 +1063,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun roomHost(roomId: String?): HostProfile? =
         RoomHosts.hostFor(_state.value.rooms.firstOrNull { it.id == roomId }, _state.value.accountHosts.values, _state.value.hosts)
 
+    private fun roomAccountId(host: HostProfile): String? =
+        if (roomAccess.native(host)) "" else syncAuth.accountId()
+
     private fun refreshRoomsOn(host: HostProfile) {
-        val accountId = syncAuth.accountId() ?: return
+        val accountId = roomAccountId(host) ?: return
         viewModelScope.launch {
             val rooms = runCatching { roomAccess.load(host, accountId) }.getOrNull() ?: return@launch
             _state.update { current ->
@@ -1099,7 +1104,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val current = _state.value
         val host = roomHost(roomId) ?: return
         if (current.roomEventsLoading || current.roomSending || roomAccess.native(host)) return
-        val accountId = syncAuth.accountId() ?: return
+        val accountId = roomAccountId(host) ?: return
         val page = runCatching { roomAccess.page(host, accountId, roomId) }.getOrNull() ?: return
         _state.update { state ->
             if (state.roomId != roomId || page.events.isEmpty()) return@update state
@@ -1115,7 +1120,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val roomId = current.roomId ?: return
         if (current.roomEventsLoading || current.roomSending) return
         val host = roomHost(roomId) ?: return
-        val accountId = syncAuth.accountId() ?: return
+        val accountId = roomAccountId(host) ?: return
         _state.update { it.copy(roomEventsError = null, roomSending = true) }
         viewModelScope.launch {
             runCatching { roomAccess.post(host, accountId, roomId, text) }
@@ -1146,7 +1151,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (current.roomEventsLoading) return
         val host = roomHost(roomId) ?: return
         if (older && (current.roomEventsExhausted || roomAccess.native(host))) return
-        val accountId = syncAuth.accountId() ?: return
+        val accountId = roomAccountId(host) ?: return
         _state.update { it.copy(roomEventsLoading = true, roomEventsError = null) }
         viewModelScope.launch {
             val page = runCatching { roomAccess.page(host, accountId, roomId) }.getOrElse { failure ->

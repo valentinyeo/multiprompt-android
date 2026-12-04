@@ -3,6 +3,7 @@ package dev.multiprompt.companion.ui
 import android.app.Application
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -49,7 +50,7 @@ class RoomEditorSheetTest {
         compose.onNodeWithText("New Room").assertIsDisplayed()
         compose.onNodeWithText("Hetzner").assertIsDisplayed()
         compose.onNodeWithText("HT Product Lead").assertIsDisplayed()
-        compose.onNodeWithText("Room name").performTextInput("Launch room")
+        compose.onNode(hasSetTextAction()).performTextInput("Launch room")
         compose.onNodeWithText("HT Product Lead").performClick()
         compose.onNodeWithText("SF Design Lead").performClick()
         compose.onNodeWithText("Create").performClick()
@@ -66,7 +67,7 @@ class RoomEditorSheetTest {
                 }
             }
         }
-        compose.onNodeWithText("Room name").performTextInput("Launch room")
+        compose.onNode(hasSetTextAction()).performTextInput("Launch room")
         compose.onNodeWithText("Create").performClick()
         compose.waitForIdle()
         assertNull(created)
