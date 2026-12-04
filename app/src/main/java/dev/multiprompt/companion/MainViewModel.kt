@@ -57,6 +57,7 @@ import dev.multiprompt.companion.reader.MentionChat
 import dev.multiprompt.companion.reader.MultibotHandoverContext
 import dev.multiprompt.companion.reader.MultibotHarnessChoice
 import dev.multiprompt.companion.reader.MultibotMentions
+import dev.multiprompt.companion.reader.MultibotRestart
 import dev.multiprompt.companion.reader.MultibotSearchHit
 import dev.multiprompt.companion.reader.ReaderStatus
 import dev.multiprompt.companion.reader.RepoFaviconCache
@@ -2351,14 +2352,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(sessionActionError = SWITCH_UNAVAILABLE) }
             return
         }
-        val key = SessionReadStore.key(session.hostId, session.name)
-        val reader = warmReaders[key] ?: _state.value.reader?.takeIf {
-            _state.value.readerSession?.let { open -> open.hostId == session.hostId && open.name == session.name } == true
-        } ?: return
+        val reader = openMultibotReader(session) ?: return
         if (reader.state.value.working) {
             _state.update { it.copy(sessionActionError = SWITCH_BUSY) }
             return
         }
+        runSwitchMultibotHarness(session, reader, host, target, restart = false)
+    }
+
+    private fun runSwitchMultibotHarness(
+        session: TmuxSession,
+        reader: SessionReaderConnection,
+        host: HostProfile,
+        target: MultibotHarnessChoice,
+        restart: Boolean,
+    ) {
+        val key = SessionReadStore.key(session.hostId, session.name)
         viewModelScope.launch {
             _state.update { it.copy(sessionActionError = null) }
             try {
@@ -2371,14 +2380,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 reader.loadHarnesses()
                 moveWarmReader(key, SessionReadStore.key(updated.hostId, updated.name))
                 migrateSessionState(session, updated)
-                val notice = if (dropped.isEmpty()) "Switched to ${target.label}" else "Switched to ${target.label}. ${dropped.joinToString(" and ")} reset"
+                val head = if (restart) "Restarted ${target.label}" else "Switched to ${target.label}"
+                val notice = if (dropped.isEmpty()) head else "$head. ${dropped.joinToString(" and ")} reset"
                 _state.update { it.copy(readerNotice = notice) }
                 Toast.makeText(getApplication(), notice, Toast.LENGTH_SHORT).show()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                _state.update { it.copy(sessionActionError = failure.message ?: "Could not switch AI") }
+                _state.update { it.copy(sessionActionError = failure.message ?: RESTART_FAILED) }
             }
+        }
+    }
+
+    fun restartMultibotSession(session: TmuxSession) {
+        val host = _state.value.hosts.firstOrNull { it.id == session.hostId && it.backend == HostBackend.MULTIBOT }
+        val reader = host?.let { openMultibotReader(session) }
+        val refusal = if (host == null || reader == null) {
+            MultibotRestart.UNAVAILABLE
+        } else {
+            MultibotRestart.refused(session.isMultibot, session.multibotAgent, reader.state.value.working)
+        }
+        if (refusal != null || host == null || reader == null) {
+            _state.update { it.copy(sessionActionError = refusal ?: MultibotRestart.UNAVAILABLE) }
+            return
+        }
+        val target = MultibotRestart.target(session.multibotAgent, reader.state.value.multibotOptions.model)
+        _state.update { it.copy(sessionActionError = null, readerNotice = RESTARTING) }
+        runSwitchMultibotHarness(session, reader, host, target, restart = true)
+    }
+
+    private fun openMultibotReader(session: TmuxSession): SessionReaderConnection? {
+        val key = SessionReadStore.key(session.hostId, session.name)
+        return warmReaders[key] ?: _state.value.reader?.takeIf {
+            _state.value.readerSession?.let { open -> open.hostId == session.hostId && open.name == session.name } == true
         }
     }
 
@@ -3580,5 +3614,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         const val PREFETCH_HOST_GAP_MS = 45_000L
         const val SWITCH_UNAVAILABLE = "Switch AI is not available for this chat"
         const val SWITCH_BUSY = "Wait for the current reply to finish before switching AI"
+        const val RESTARTING = "Restarting session…"
+        const val RESTART_FAILED = "Could not restart the session"
     }
 }
