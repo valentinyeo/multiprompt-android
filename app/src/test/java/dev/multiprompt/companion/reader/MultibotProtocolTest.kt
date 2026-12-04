@@ -168,7 +168,7 @@ class MultibotProtocolTest {
         val empty = JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.SteerSession("s1", "pi", null, "Hi", MultibotSessionOptions())))
         assertFalse(empty.has("options"))
 
-        val spawn = JSONObject(MultibotProtocol.encodeRequest(cases[4].first))
+        val spawn = JSONObject(MultibotProtocol.encodeRequest(cases.last().first))
         assertEquals("/srv/My Projects/api", spawn.getString("cwd"))
         assertEquals("API", spawn.getString("title"))
         assertEquals("First turn", spawn.getString("initial_prompt"))

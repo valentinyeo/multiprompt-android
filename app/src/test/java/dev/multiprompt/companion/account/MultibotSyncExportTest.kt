@@ -60,7 +60,8 @@ class MultibotSyncExportTest {
                 ),
             ),
         )
-        val exported = MultibotSyncExport.snapshot(remote, local, 2_000L)
+        val androidLocal = local.copy(hosts = listOf(SyncHostValue("vps", "host.example", "dev", 22, null)))
+        val exported = MultibotSyncExport.snapshot(remote, androidLocal, 2_000L)
         val host = exported.hosts.getValue("vps")
         assertEquals(true, host.liveObject()!!.getBoolean("auto_deploy"))
         assertEquals(true, SyncHostValue.read(host)!!.autoDeploy)
@@ -81,7 +82,8 @@ class MultibotSyncExportTest {
                 ),
             ),
         )
-        val exported = MultibotSyncExport.snapshot(remote, local, 2_000L)
+        val androidLocal = local.copy(hosts = listOf(SyncHostValue("vps", "host.example", "dev", 22, null)))
+        val exported = MultibotSyncExport.snapshot(remote, androidLocal, 2_000L)
         assertEquals(false, exported.hosts.getValue("vps").liveObject()!!.getBoolean("auto_deploy"))
         assertTrue(remote.hosts.getValue("vps").sameContent(exported.hosts.getValue("vps")))
         assertEquals(10L, exported.hosts.getValue("vps").updatedAtMs)
@@ -89,7 +91,8 @@ class MultibotSyncExportTest {
 
     @Test
     fun aHostTheDeviceNeverSawDefaultsToAutoDeployOn() {
-        val exported = MultibotSyncExport.snapshot(SyncSnapshot.EMPTY, local, 1_000L)
+        val androidLocal = local.copy(hosts = listOf(SyncHostValue("vps", "host.example", "dev", 22, null)))
+        val exported = MultibotSyncExport.snapshot(SyncSnapshot.EMPTY, androidLocal, 1_000L)
         assertEquals(true, exported.hosts.getValue("vps").liveObject()!!.getBoolean("auto_deploy"))
     }
 
