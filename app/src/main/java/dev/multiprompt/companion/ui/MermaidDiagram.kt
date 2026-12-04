@@ -258,11 +258,11 @@ internal object MermaidParser {
         val edges = ArrayList<MermaidEdge>()
         val labels = HashMap<String, String>()
         for (line in body) {
-            if (skippedState(line)) continue
             STATE_LABEL.find(line)?.let { match ->
                 labels[match.groupValues[2]] = match.groupValues[1].trim()
                 continue
             }
+            if (skippedState(line)) continue
             val transition = STATE_ARROW.find(line) ?: continue
             val from = nodeId(transition.groupValues[1], start = true)
             val to = nodeId(transition.groupValues[2], start = false)

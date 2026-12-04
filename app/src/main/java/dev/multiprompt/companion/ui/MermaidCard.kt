@@ -99,7 +99,7 @@ internal fun MermaidDiagramCard(
         if (view == MermaidView.DIAGRAM) {
             MermaidDiagramBody(diagram, sunlight, Modifier.fillMaxWidth().testTag("mermaid-diagram"))
         } else {
-            Box(Modifier.fillMaxWidth().testTag("mermaid-code")) { codeText(Modifier.fillMaxWidth()) }
+            Box(Modifier.fillMaxWidth()) { codeText(Modifier.fillMaxWidth()) }
         }
     }
 }

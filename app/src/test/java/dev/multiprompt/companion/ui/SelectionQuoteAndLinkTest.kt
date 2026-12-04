@@ -66,8 +66,9 @@ class SelectionQuoteAndLinkTest {
     @Test
     fun sourceIndexStopsBeforeTheReplyingMessage() {
         val messages = listOf(server("assistant", "Original", "m-1"), server("user", "Reply", "m-2", quoted = "m-1"))
-        assertNull(ReplyQuote.sourceIndex(messages, 1, "m-1", ReplyQuote.quote("Original")))
-        assertEquals(0, ReplyQuote.sourceIndex(messages, 2, "m-1", ReplyQuote.quote("Original")))
+        assertNull(ReplyQuote.sourceIndex(messages, 0, "m-1", ReplyQuote.quote("Original")))
+        assertNull(ReplyQuote.sourceIndex(messages, 1, "m-2", ReplyQuote.quote("Reply")))
+        assertEquals(0, ReplyQuote.sourceIndex(messages, 1, "m-1", ReplyQuote.quote("Original")))
     }
 
     @Test
@@ -75,7 +76,7 @@ class SelectionQuoteAndLinkTest {
         val message = "First line\nSecond line with detail\nThird line"
         val snippet = ReplyQuote.snippet("Second line with detail", message)
         assertEquals("> Second line with detail", snippet)
-        assertEquals("hello\n\n> Second line with detail", ReplyQuote.compose(snippet, "hello"))
+        assertEquals("> Second line with detail\n\nhello", ReplyQuote.compose("Second line with detail", "hello"))
         assertEquals("Second line with detail", ReplyQuote.rendered(snippet!!))
     }
 
