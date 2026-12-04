@@ -532,11 +532,27 @@ private fun AppScreens(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
                     viewModel.archiveReaderAndOpenNext()
                 }
             },
-            onRemind = viewModel::archiveReaderUntilAndOpenNext,
+            hibernated = readerSession.let { session ->
+                state.sessionLifecycles[SessionReadStore.key(session.hostId, session.name)]
+                    ?.isHibernating(System.currentTimeMillis()) == true
+            },
+            onHibernate = { choice ->
+                viewModel.hibernateSession(
+                    session = readerSession,
+                    indefinitely = choice.indefinitely,
+                    remindAtMs = choice.remindAtEpochSeconds?.times(1000),
+                    note = choice.note,
+                    wakeOnReply = choice.wakeOnReply,
+                )
+                viewModel.closeReader()
+            },
+            onWake = {
+                viewModel.wakeSession(readerSession)
+                viewModel.closeReader()
+            },
             onOpenTerminal = { viewModel.openTerminal(readerSession, userInitiated = true) },
             onFontScaleChanged = { scale -> viewModel.saveReaderFontScale(readerSession, scale) },
             onRename = { name -> viewModel.renameSession(readerSession, name) },
-            onArchiveMultibot = { viewModel.archiveMultibotSession(readerSession) },
             onRestore = { viewModel.restoreSession(readerSession) },
             remoteImageLoader = remember(viewModel, readerSession.hostId, readerSession.name) {
                 { path -> viewModel.loadMultibotImage(readerSession, path) }
@@ -639,8 +655,16 @@ private fun AppScreens(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
                     onOpen = { viewModel.openReader(it, userInitiated = true) },
                     onOpenTerminal = { viewModel.openTerminal(it, userInitiated = true) },
                     onArchive = viewModel::archiveSession,
-                    onArchiveMultibot = viewModel::archiveMultibotSession,
-                    onArchiveUntil = viewModel::archiveSessionUntil,
+                    onHibernate = { session, choice ->
+                        viewModel.hibernateSession(
+                            session = session,
+                            indefinitely = choice.indefinitely,
+                            remindAtMs = choice.remindAtEpochSeconds?.times(1000),
+                            note = choice.note,
+                            wakeOnReply = choice.wakeOnReply,
+                        )
+                    },
+                    onWake = viewModel::wakeSession,
                     onRestore = viewModel::restoreSession,
                     onDissolve = viewModel::dissolveSession,
                     onEnd = viewModel::endSession,
@@ -1384,7 +1408,8 @@ internal fun SessionsScreen(
     onOpen: (TmuxSession) -> Unit,
     onOpenTerminal: (TmuxSession) -> Unit,
     onArchive: (TmuxSession) -> Unit,
-    onArchiveUntil: (TmuxSession, Long?) -> Unit,
+    onHibernate: (TmuxSession, HibernateChoice) -> Unit = { _, _ -> },
+    onWake: (TmuxSession) -> Unit = {},
     onRestore: (TmuxSession) -> Unit,
     onDissolve: (TmuxSession) -> Unit,
     onEnd: (TmuxSession) -> Unit,
@@ -1438,7 +1463,6 @@ internal fun SessionsScreen(
     onRestartIdleChats: () -> Unit = {},
     onSetPinned: (TmuxSession, Boolean) -> Unit = { _, _ -> },
     sessionListState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
-    onArchiveMultibot: (TmuxSession) -> Unit = {},
     onToggleSection: (String) -> Unit = {},
 ) = MultipromptTheme(
     sunlight = when (appTheme) {
@@ -1454,7 +1478,7 @@ internal fun SessionsScreen(
     var workspaceName by remember { mutableStateOf("") }
     var workspaceError by remember { mutableStateOf<String?>(null) }
     var splitOrderDialogVisible by remember { mutableStateOf(false) }
-    var reminderPromptSession by remember { mutableStateOf<TmuxSession?>(null) }
+    var hibernatePromptSession by remember { mutableStateOf<TmuxSession?>(null) }
     var movedToDone by remember { mutableStateOf<TmuxSession?>(null) }
     var doneTabBounds by remember { mutableStateOf(Rect.Zero) }
     var scaffoldOrigin by remember { mutableStateOf(Offset.Zero) }
@@ -1482,6 +1506,7 @@ internal fun SessionsScreen(
     var crashReportVisible by remember { mutableStateOf(false) }
     var openRoom by remember { mutableStateOf<RoomSummary?>(null) }
     val inboxVisible = settingsPage == SettingsPage.HIDDEN && openRoom == null && !state.editorVisible
+    val dissolvedKeys = state.sessionLifecycles.filterValues { it.dissolved }.keys
     DisposableEffect(inboxVisible) {
         onInboxVisibilityChanged(inboxVisible)
         onDispose { onInboxVisibilityChanged(false) }
@@ -1888,13 +1913,13 @@ internal fun SessionsScreen(
         }
         return@MultipromptTheme
     }
-    reminderPromptSession?.let { session ->
-        ReminderDialog(
+    hibernatePromptSession?.let { session ->
+        HibernateDialog(
             session = session,
-            onDismiss = { reminderPromptSession = null },
-            onRemind = { dueAt ->
-                reminderPromptSession = null
-                onArchiveUntil(session, dueAt)
+            onDismiss = { hibernatePromptSession = null },
+            onHibernate = { choice ->
+                hibernatePromptSession = null
+                onHibernate(session, choice)
             },
         )
     }
@@ -1953,6 +1978,8 @@ internal fun SessionsScreen(
                         sessionWorkspaceIds = state.sessionWorkspaceIds,
                         isMuted = { isMutedSession(it, state.accountLayout, state.accountHosts) },
                         hibernatedKeys = state.syncedHibernatedSessionKeys,
+                        dissolvedKeys = dissolvedKeys,
+                        lifecycle = { session -> state.sessionLifecycles[SessionReadStore.key(session.hostId, session.name)] },
                     )
                     Row(
                         Modifier.fillMaxWidth(),
@@ -2051,6 +2078,8 @@ internal fun SessionsScreen(
         unreadKeys = state.unreadSessionKeys,
         unreadOnly = state.unreadOnly,
         hibernatedKeys = state.syncedHibernatedSessionKeys,
+        dissolvedKeys = dissolvedKeys,
+        lifecycle = { session -> state.sessionLifecycles[SessionReadStore.key(session.hostId, session.name)] },
     )
         .filterNot { isHiddenAsMuted(it, state.accountLayout, state.accountHosts, state.selectedWorkspaceId) }
         .filter { session ->
@@ -2114,7 +2143,10 @@ internal fun SessionsScreen(
         onRefreshRooms()
     }
     val doneWorkingCount = state.inboxSessions.count {
-        it.multibotWorking && SessionBucketFilter.inBucket(it, SessionBucket.WAITING, state.archivedSessionKeys, state.syncedHibernatedSessionKeys)
+        it.multibotWorking && SessionBucketFilter.inBucket(
+            it, SessionBucket.WAITING, state.archivedSessionKeys, state.syncedHibernatedSessionKeys, dissolvedKeys,
+            lifecycle = state.sessionLifecycles[SessionReadStore.key(it.hostId, it.name)],
+        )
     }
     val doneTitle = if (doneWorkingCount > 0) "Done · $doneWorkingCount working" else "Done"
     LaunchedEffect(state.sessionBucket, state.selectedWorkspaceId, state.readerSession != null, state.terminalSession != null, inboxVisible) {
@@ -2199,6 +2231,8 @@ internal fun SessionsScreen(
     val listUnreadCounts = remember(state.unreadCounts) { state.unreadCounts }
     val listArchivedKeys = remember(state.archivedSessionKeys) { state.archivedSessionKeys }
     val listHibernatedKeys = remember(state.syncedHibernatedSessionKeys) { state.syncedHibernatedSessionKeys }
+    val listDissolvedKeys = remember(dissolvedKeys) { dissolvedKeys }
+    val listLifecycles = remember(state.sessionLifecycles) { state.sessionLifecycles }
     val listReminderDueKeys = remember(state.reminderDueSessionKeys) { state.reminderDueSessionKeys }
     val listPinnedKeys = remember(state.pinnedSessionKeys) { state.pinnedSessionKeys }
     val listWorkspaceNames = remember(state.workspaces) { state.workspaces.associate { it.id to it.name } }
@@ -2549,7 +2583,12 @@ internal fun SessionsScreen(
                         val pinned = key in listPinnedKeys
                         val archived = key in listArchivedKeys
                         val searchCue = if (listSearching) {
-                            when (val bucket = SessionBucketFilter.bucketOf(session, listArchivedKeys, listHibernatedKeys)) {
+                            when (
+                                val bucket = SessionBucketFilter.bucketOf(
+                                    session, listArchivedKeys, listHibernatedKeys, listDissolvedKeys,
+                                    lifecycle = listLifecycles[SessionReadStore.key(session.hostId, session.name)],
+                                )
+                            ) {
                                 SessionBucket.OPEN, SessionBucket.DISSOLVED -> null
                                 else -> listWorkspaceNames[listSessionWorkspaceIds[key]]
                                     ?.let { "$it · ${bucketTitle(bucket)}" } ?: bucketTitle(bucket)
@@ -2567,12 +2606,15 @@ internal fun SessionsScreen(
                                 chosenBots.add(SessionReadStore.key(session.hostId, session.name))
                             },
                         ) {
+                            val lifecycle = listLifecycles[key]
+                            val hibernated = lifecycle?.let { it.isHibernating(System.currentTimeMillis()) && !it.dissolved } == true
                             SessionCard(
                                 session = session,
                                 workspaces = listWorkspaces,
                                 unread = key in listUnreadKeys,
                                 unreadCount = listUnreadCounts[key] ?: 1,
-                                archived = archived || session.multibotArchived,
+                                archived = archived || session.multibotArchived || lifecycle?.dissolved == true,
+                                hibernated = hibernated,
                                 pinned = pinned,
                                 pinEnabled = pinned || listBucket != SessionBucket.ARCHIVE,
                                 onTogglePin = { onSetPinned(session, !pinned) },
@@ -2592,8 +2634,12 @@ internal fun SessionsScreen(
                                     onArchive(session)
                                     if (listBucket == SessionBucket.OPEN) movedToDone = session
                                 },
-                                onArchiveMultibot = { onArchiveMultibot(session) },
-                                onRemind = { movedToDone = null; reminderPromptSession = session },
+                                onHibernate = { movedToDone = null; hibernatePromptSession = session },
+                                onWake = { onWake(session) },
+                                onSwipeWake = {
+                                    movedToDone = null
+                                    if (hibernated) onWake(session) else onHibernate()
+                                },
                                 onArchiveToggle = {
                                     movedToDone = null
                                     if (archived || session.multibotArchived) onRestore(session) else onArchive(session)
@@ -2699,14 +2745,23 @@ private fun DestructiveConfirmationSheet(
     }
 }
 
+data class HibernateChoice(
+    val indefinitely: Boolean = false,
+    val remindAtEpochSeconds: Long? = null,
+    val wakeOnReply: Boolean = false,
+    val note: String? = null,
+)
+
 @Composable
-private fun ReminderDialog(
+private fun HibernateDialog(
     session: TmuxSession,
     onDismiss: () -> Unit,
-    onRemind: (Long) -> Unit,
+    onHibernate: (HibernateChoice) -> Unit,
 ) {
     val now = remember(session.hostId, session.name) { ZonedDateTime.now() }
     var customTime by remember(session.hostId, session.name) { mutableStateOf("") }
+    var note by remember(session.hostId, session.name) { mutableStateOf("") }
+    var wakeOnReply by remember(session.hostId, session.name) { mutableStateOf(false) }
     var customError by remember(session.hostId, session.name) { mutableStateOf<String?>(null) }
     val later = remember(now) { ReminderTimeParser.laterToday(now) }
     val presets = remember(now) {
@@ -2720,17 +2775,27 @@ private fun ReminderDialog(
             "In 2 days · 9:00 AM" to ReminderTimeParser.inDaysMorning(2, now),
         )
     }
+    val submit = { dueAt: Long? ->
+        onHibernate(
+            HibernateChoice(
+                indefinitely = dueAt == null,
+                remindAtEpochSeconds = dueAt,
+                wakeOnReply = wakeOnReply,
+                note = note.trim().take(200).takeIf(String::isNotBlank),
+            ),
+        )
+    }
     val submitCustom = {
         val parsed = ReminderTimeParser.parse(customTime, ZonedDateTime.now())
         if (parsed == null) {
             customError = "Try “in 30 minutes”, “tomorrow at 3pm”, or “Friday 9:30”."
         } else {
-            onRemind(parsed.toEpochSecond())
+            submit(parsed.toEpochSecond())
         }
     }
 
     KitSheet(onDismiss = onDismiss) {
-        Text("Remind me", style = Kit.Heading, color = Kit.Text)
+        Text("Hibernate", style = Kit.Heading, color = Kit.Text)
         Text(
             session.displayName,
             style = Kit.Hint,
@@ -2740,11 +2805,15 @@ private fun ReminderDialog(
         )
         Column(
             Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             KitListGroup {
+                KitListRow(
+                    label = "Until I wake it",
+                    onClick = { submit(null) },
+                )
                 presets.forEach { (label, dueAt) ->
-                    KitListRow(label, onClick = { onRemind(dueAt.toEpochSecond()) })
+                    KitListRow(label, onClick = { submit(dueAt.toEpochSecond()) })
                 }
             }
             OutlinedTextField(
@@ -2753,8 +2822,8 @@ private fun ReminderDialog(
                     customTime = it
                     customError = null
                 },
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                label = { Text("Custom time") },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Wake at") },
                 placeholder = { Text("tomorrow at 3pm") },
                 supportingText = customError?.let { message -> { Text(message) } },
                 isError = customError != null,
@@ -2762,9 +2831,24 @@ private fun ReminderDialog(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { submitCustom() }),
             )
+            KitListGroup {
+                KitListRow(
+                    label = "Wake on reply",
+                    trailing = { KitToggle(wakeOnReply, { wakeOnReply = it }) },
+                )
+            }
+            OutlinedTextField(
+                value = note,
+                onValueChange = { note = it.take(200) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Note") },
+                placeholder = { Text("Why is this waiting?") },
+                supportingText = { Text("${note.length}/200") },
+                singleLine = true,
+            )
         }
         KitSecondaryButton("Cancel", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
-        KitPrimaryButton("Set reminder", onClick = submitCustom, modifier = Modifier.fillMaxWidth(), enabled = customTime.isNotBlank())
+        KitPrimaryButton("Hibernate", onClick = submitCustom, modifier = Modifier.fillMaxWidth(), enabled = customTime.isNotBlank())
     }
 }
 
@@ -2882,12 +2966,14 @@ private fun SessionCard(
     starred: Boolean,
     hasDraft: Boolean = false,
     dueReminder: Boolean = false,
+    hibernated: Boolean = false,
     onToggleFavorite: (() -> Unit)?,
     onClick: () -> Unit,
     onOpenTerminal: () -> Unit,
     onArchive: () -> Unit,
-    onArchiveMultibot: () -> Unit,
-    onRemind: () -> Unit,
+    onHibernate: () -> Unit,
+    onWake: () -> Unit,
+    onSwipeWake: () -> Unit,
     onArchiveToggle: () -> Unit,
     onMarkUnread: () -> Unit,
     onMove: () -> Unit,
@@ -2910,7 +2996,7 @@ private fun SessionCard(
             if (!archived) {
                 when (value) {
                     SwipeToDismissBoxValue.EndToStart -> onArchive()
-                    SwipeToDismissBoxValue.StartToEnd -> onRemind()
+                    SwipeToDismissBoxValue.StartToEnd -> onSwipeWake()
                     SwipeToDismissBoxValue.Settled -> Unit
                 }
             }
@@ -2939,7 +3025,7 @@ private fun SessionCard(
                 )
                 Spacer(Modifier.size(8.dp))
                 Text(
-                    if (reminding) "Remind me" else "Done",
+                    if (reminding) "Hibernate" else "Done",
                     color = Kit.TextSecondary,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -3166,9 +3252,6 @@ private fun SessionCard(
                             onForget()
                         },
                     )
-                    if (session.isMultibot && !session.multibotArchived) {
-                        KitMenuRow(label = "Archive", onClick = { menuExpanded = false; onArchiveMultibot() })
-                    }
                     KitMenuRow(
                         label = if (session.multibotArchived) "Restore" else if (archived) "Return to Inbox" else "Done",
                         onClick = {
@@ -3176,12 +3259,20 @@ private fun SessionCard(
                             onArchiveToggle()
                         },
                     )
-                    if (!archived) {
+                    if (hibernated) {
                         KitMenuRow(
-                            label = "Remind Me…",
+                            label = "Wake",
                             onClick = {
                                 menuExpanded = false
-                                onRemind()
+                                onWake()
+                            },
+                        )
+                    } else if (!archived && !session.multibotArchived) {
+                        KitMenuRow(
+                            label = "Hibernate…",
+                            onClick = {
+                                menuExpanded = false
+                                onHibernate()
                             },
                         )
                     }
@@ -3214,11 +3305,11 @@ private fun SessionCard(
                     }
                     KitDivider()
                     KitMenuRow(
-                        label = "Delete",
-                        destructive = true,
+                        label = if (session.multibotArchived) "Restore" else "Dissolve",
+                        destructive = !session.multibotArchived,
                         onClick = {
                             menuExpanded = false
-                            onDissolve()
+                            if (session.multibotArchived) onArchiveToggle() else onDissolve()
                         },
                     )
                 }
@@ -3515,7 +3606,9 @@ internal fun ReaderScreen(
     onBack: () -> Unit,
     onMarkRead: () -> Unit,
     onArchiveToggle: () -> Unit,
-    onRemind: (Long?) -> Unit,
+    onHibernate: (HibernateChoice) -> Unit = {},
+    onWake: () -> Unit = {},
+    hibernated: Boolean = false,
     onOpenTerminal: () -> Unit,
     onFontScaleChanged: (Float) -> Unit,
     onRename: (String) -> String?,
@@ -3549,7 +3642,6 @@ internal fun ReaderScreen(
     pinned: Boolean = false,
     pinEnabled: Boolean = false,
     onTogglePin: (() -> Unit)? = null,
-    onArchiveMultibot: () -> Unit = {},
     onRestore: () -> Unit = {},
     remoteImageLoader: (suspend (String) -> java.io.File?)? = null,
 ) = key(connection) {
@@ -3711,7 +3803,7 @@ internal fun ReaderScreen(
     var historyDialogOpen by remember(connection) { mutableStateOf(false) }
     var endDialogVisible by remember(connection) { mutableStateOf(false) }
     var renameDialogVisible by remember(connection) { mutableStateOf(false) }
-    var reminderDialogVisible by remember(connection) { mutableStateOf(false) }
+    var hibernateDialogVisible by remember(connection) { mutableStateOf(false) }
     var renameDraft by remember(connection) { mutableStateOf(session.displayName) }
     var renameError by remember(connection) { mutableStateOf<String?>(null) }
     var transcriptZoom by remember(connection, session.hostId, session.name) {
@@ -4230,13 +4322,13 @@ internal fun ReaderScreen(
             },
         )
     }
-    if (reminderDialogVisible) {
-        ReminderDialog(
+    if (hibernateDialogVisible) {
+        HibernateDialog(
             session = session,
-            onDismiss = { reminderDialogVisible = false },
-            onRemind = { dueAt ->
-                reminderDialogVisible = false
-                onRemind(dueAt)
+            onDismiss = { hibernateDialogVisible = false },
+            onHibernate = { choice ->
+                hibernateDialogVisible = false
+                onHibernate(choice)
             },
         )
     }
@@ -4616,10 +4708,10 @@ internal fun ReaderScreen(
                                 if (session.multibotSubworkers.isNotEmpty()) {
                                     KitMenuRow(label = "Active workers", onClick = { menuExpanded = false; workersOpen = true })
                                 }
-                                if (session.isMultibot) {
+                                if (session.isMultibot && session.multibotArchived) {
                                     KitMenuRow(
-                                        label = if (session.multibotArchived) "Restore" else "Archive",
-                                        onClick = { menuExpanded = false; if (session.multibotArchived) onRestore() else onArchiveMultibot() },
+                                        label = "Restore",
+                                        onClick = { menuExpanded = false; onRestore() },
                                     )
                                 }
                                 if (session.agent != dev.multiprompt.companion.model.AgentKind.OTHER) {
@@ -4656,8 +4748,11 @@ internal fun ReaderScreen(
                                     }
                                 }
                                 KitMenuRow(
-                                    label = "Remind Me…",
-                                    onClick = { menuExpanded = false; reminderDialogVisible = true },
+                                    label = if (hibernated) "Wake" else "Hibernate…",
+                                    onClick = {
+                                        menuExpanded = false
+                                        if (hibernated) onWake() else onHibernate()
+                                    },
                                 )
                                 KitMenuRow(
                                     label = if (archived) "Return to Inbox" else "Done",
@@ -4716,9 +4811,12 @@ internal fun ReaderScreen(
                                     )
                                 }
                                 KitMenuRow(
-                                    label = "Delete",
-                                    destructive = true,
-                                    onClick = { menuExpanded = false; onDissolve() },
+                                    label = if (session.multibotArchived) "Restore" else "Dissolve",
+                                    destructive = !session.multibotArchived,
+                                    onClick = {
+                                        menuExpanded = false
+                                        if (session.multibotArchived) onRestore() else onDissolve()
+                                    },
                                 )
                             }
                             ReaderMenuPage.MODEL -> {

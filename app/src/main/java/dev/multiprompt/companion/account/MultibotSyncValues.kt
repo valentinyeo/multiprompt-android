@@ -116,8 +116,21 @@ data class SyncSessionValue(
     val visits: List<Long>,
     val hibernatedIndefinitely: Boolean = false,
     val remindAtMs: Long? = null,
+    val hibernateWakeOnReply: Boolean = false,
+    val reminderNote: String? = null,
+    val wokeAtMs: Long? = null,
+    val dissolvedAtMs: Long? = null,
 ) {
     fun isHibernatedAt(nowMs: Long): Boolean = hibernatedIndefinitely || (remindAtMs != null && remindAtMs > nowMs)
+
+    fun lifecycle(): SyncSessionLifecycle = SyncSessionLifecycle(
+        hibernatedIndefinitely = hibernatedIndefinitely,
+        remindAtMs = remindAtMs,
+        hibernateWakeOnReply = hibernateWakeOnReply,
+        reminderNote = reminderNote,
+        wokeAtMs = wokeAtMs,
+        dissolvedAtMs = dissolvedAtMs,
+    )
 
     companion object {
         fun read(entity: SyncEntity): SyncSessionValue? {
@@ -141,8 +154,29 @@ data class SyncSessionValue(
                 visits = if (visits == null) emptyList() else (0 until visits.length()).mapNotNull { safeClock(visits.opt(it)) },
                 hibernatedIndefinitely = value.opt("hibernated_indefinitely") == true,
                 remindAtMs = safeClock(value.opt("remind_at_ms")),
+                hibernateWakeOnReply = value.opt("hibernate_wake_on_reply") == true,
+                reminderNote = (value.opt("reminder_note") as? String)?.takeIf { it.isNotBlank() },
+                wokeAtMs = safeClock(value.opt("woke_at_ms")),
+                dissolvedAtMs = safeClock(value.opt("dissolved_at_ms")),
             )
         }
+    }
+}
+
+data class SyncSessionLifecycle(
+    val hibernatedIndefinitely: Boolean = false,
+    val remindAtMs: Long? = null,
+    val hibernateWakeOnReply: Boolean = false,
+    val reminderNote: String? = null,
+    val wokeAtMs: Long? = null,
+    val dissolvedAtMs: Long? = null,
+) {
+    fun isHibernating(): Boolean = hibernatedIndefinitely || remindAtMs != null
+
+    val dissolved: Boolean get() = dissolvedAtMs != null
+
+    companion object {
+        val NONE = SyncSessionLifecycle()
     }
 }
 
@@ -194,6 +228,7 @@ data class SyncLocalRead(
     val key: String,
     val stored: StoredReadState,
     val readAssistantId: String?,
+    val waitingForPermission: Boolean = false,
 )
 
 data class SyncLocalWorkspace(val name: String, val position: Long)
@@ -211,6 +246,14 @@ data class SyncLocalSession(
     val lastInputMs: Long?,
     val visits: List<Long>,
     val layoutOwned: Boolean = true,
+    val hibernatedIndefinitely: Boolean = false,
+    val hibernatedRemindAtMs: Long? = null,
+    val reminderNote: String? = null,
+    val hibernateWakeOnReply: Boolean = false,
+    val wokeAtMs: Long? = null,
+    val dissolvedAtMs: Long? = null,
+    val lifecycleOwned: Boolean = false,
+    val waitingForPermission: Boolean = false,
 )
 
 data class SyncLocalState(

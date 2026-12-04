@@ -176,7 +176,7 @@ class ChatListSnapshotTest {
                     state = state.value,
                     signedIn = grouped,
                     onSignIn = {}, onSignOut = {}, onOpen = {}, onOpenTerminal = {},
-                    onArchive = {}, onArchiveUntil = { _, _ -> }, onRestore = {}, onDissolve = {}, onEnd = {},
+                    onArchive = {}, onRestore = {}, onDissolve = {}, onEnd = {},
                     onRestoreDissolved = {}, onForgetDissolved = {}, onMarkUnread = {}, onToggleArchived = {},
                     onSelectSessionBucket = {}, onSelectWorkspace = {}, onSwitchWorkspace = {},
                     onMoveWorkspaceSplit = { _, _ -> }, onResetWorkspaceSplitOrder = {}, onCreateWorkspace = { null },

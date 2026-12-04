@@ -54,7 +54,7 @@ class InboxSearchTest {
             MaterialTheme {
                 SessionsScreen(
                     state = state.value, signedIn = false, onSignIn = {}, onSignOut = {},
-                    onOpen = {}, onOpenTerminal = {}, onArchive = {}, onArchiveUntil = { _, _ -> }, onRestore = {},
+                    onOpen = {}, onOpenTerminal = {}, onArchive = {}, onRestore = {},
                     onDissolve = {}, onEnd = {}, onRestoreDissolved = {}, onForgetDissolved = {},
                     onMarkUnread = {}, onToggleArchived = {},
                     onSelectSessionBucket = { state.value = state.value.copy(sessionBucket = it) },

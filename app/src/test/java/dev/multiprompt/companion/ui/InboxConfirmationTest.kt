@@ -55,8 +55,7 @@ class InboxConfirmationTest {
             MaterialTheme {
                 SessionsScreen(
                     state = state.value, signedIn = true, onSignIn = {}, onSignOut = {},
-                    onOpen = {}, onOpenTerminal = {}, onArchive = {}, onArchiveUntil = { _, _ -> },
-                    onRestore = {}, onDissolve = { dissolved.add(it) }, onEnd = { ended.add(it) }, onRestoreDissolved = {}, onForgetDissolved = {},
+                    onOpen = {}, onOpenTerminal = {}, onArchive = {},                     onRestore = {}, onDissolve = { dissolved.add(it) }, onEnd = { ended.add(it) }, onRestoreDissolved = {}, onForgetDissolved = {},
                     onMarkUnread = {}, onToggleArchived = {}, onSelectSessionBucket = {},
                     onSelectWorkspace = { state.value = state.value.copy(selectedWorkspaceId = it) },
                     onSwitchWorkspace = {}, onMoveWorkspaceSplit = { _, _ -> }, onResetWorkspaceSplitOrder = {},
@@ -94,24 +93,24 @@ class InboxConfirmationTest {
         }
     }
 
-    @Test fun deleteIsOnePressAndLastLikeDesktop() {
+    @Test fun dissolveIsOnePressAndLastLikeDesktop() {
         render()
         compose.onNodeWithText("gamma").performTouchInput { longClick() }
         val labels = compose.onAllNodes(hasClickAction() and hasAnyAncestor(isDialog())).fetchSemanticsNodes()
             .mapNotNull { node -> node.config.getOrNull(SemanticsProperties.Text)?.joinToString("") }
-        assertEquals("Delete", labels.last())
+        assertEquals("Dissolve", labels.last())
         assertTrue(labels.toString(), "Hide from sidebar" in labels)
         val shared = listOf("Favorite", "Unfavorite", "Mute", "Unmute", "Move to workspace", "Move to group", "Mark as unread", "Rename", "Hide from sidebar")
         val present = labels.filter { it in shared }
         assertEquals(shared.filter { it in present }, present)
         assertTrue(labels.indexOf("Hide from sidebar") < labels.indexOf("End tmux session"))
-        compose.onNodeWithText("Delete").performScrollTo().performClick()
+        compose.onNodeWithText("Dissolve").performScrollTo().performClick()
         compose.runOnIdle {
             assertEquals(listOf(state.value.inboxSessions.single { it.name == "gamma" }), dissolved)
             assertTrue(ended.isEmpty())
         }
         compose.onNodeWithText("Archive gamma?").assertDoesNotExist()
-        compose.onNodeWithText("Delete").assertDoesNotExist()
+        compose.onNodeWithText("Dissolve").assertDoesNotExist()
     }
 
     @Test fun endConfirmationTargetsGamma() {

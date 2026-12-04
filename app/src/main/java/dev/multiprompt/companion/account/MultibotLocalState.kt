@@ -6,6 +6,15 @@ import dev.multiprompt.companion.data.StoredReadState
 import dev.multiprompt.companion.model.HostProfile
 import dev.multiprompt.companion.model.TmuxSession
 
+data class LocalHibernation(
+    val indefinitely: Boolean = false,
+    val remindAtMs: Long? = null,
+    val note: String? = null,
+    val wakeOnReply: Boolean = false,
+    val dissolvedAtMs: Long? = null,
+    val wokeAtMs: Long? = null,
+)
+
 object MultibotLocalState {
 
     fun build(
@@ -18,6 +27,7 @@ object MultibotLocalState {
         reads: Map<String, StoredReadState> = emptyMap(),
         syncedWorkspaces: List<String> = emptyList(),
         syncedSessionWorkspaces: Map<String, String> = emptyMap(),
+        hibernations: Map<String, LocalHibernation> = emptyMap(),
     ): SyncLocalState {
         val androidToCanonical = MultibotSyncApply.canonicalKeys(profiles, mapping, sessions)
             .entries.associate { (canonical, android) -> android to canonical }
@@ -55,6 +65,7 @@ object MultibotLocalState {
                 .map { (index, name) -> SyncLocalWorkspace(name, index.toLong()) },
             groups = groups(layout),
             sessions = (tabs.map { (tab, androidKey, canonical) ->
+                val hibernation = hibernations[androidKey]
                 SyncLocalSession(
                     key = canonical,
                     workspaceName = (assigned[androidKey] ?: tab.workspace).takeIf { it in orderedWorkspaces },
@@ -65,6 +76,13 @@ object MultibotLocalState {
                     lastUsedMs = tab.used ?: 0L,
                     lastInputMs = tab.input,
                     visits = tab.visits.orEmpty(),
+                    hibernatedIndefinitely = hibernation?.indefinitely == true,
+                    hibernatedRemindAtMs = hibernation?.remindAtMs,
+                    reminderNote = hibernation?.note,
+                    hibernateWakeOnReply = hibernation?.wakeOnReply == true,
+                    wokeAtMs = hibernation?.wokeAtMs,
+                    dissolvedAtMs = hibernation?.dissolvedAtMs,
+                    lifecycleOwned = hibernation != null,
                 )
             } + moved).distinctBy { it.key },
             favorites = tabs.filter { it.first.favorite == true }.mapTo(mutableSetOf()) { it.third },
@@ -87,6 +105,7 @@ object MultibotLocalState {
                     stored = stored,
                     readAssistantId = session.multibotLastAssistantId
                         ?.takeIf { session.replyActivityEpochSeconds <= stored.readAtSeconds },
+                    waitingForPermission = session.multibotWaitingForPermission,
                 )
             }.distinctBy { it.key },
         )

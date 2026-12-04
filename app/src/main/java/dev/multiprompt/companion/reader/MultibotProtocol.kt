@@ -287,6 +287,7 @@ data class MultibotSessionSummary(
         replyAtEpochSeconds = lastAssistantMs?.div(1000), replyWaiting = !working && (lastAssistantId != null || lastAssistantMs != null),
         multibotSessionId = id, multibotAgent = agent, multibotSourcePath = sourcePath,
         multibotWorking = working, multibotNeedsAttention = needsAttention, multibotArchived = archived,
+        multibotArchiveKillProcess = archiveKillProcess,
         multibotSubworkers = subworkers.map { SessionWorker(it.pid, it.label, it.ticket, it.cwd, it.runtime, it.model, it.startedAtMs) },
         multibotModel = model, multibotEffort = effort,
         multibotUpdatedAtMs = maxOf(updatedAtMs, lastAssistantMs ?: 0L),
