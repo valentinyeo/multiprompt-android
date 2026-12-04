@@ -34,6 +34,7 @@ object MultibotLocalState {
         syncedUnmuted: Set<String> = emptySet(),
         syncedFrequentActivity: Map<String, SyncFrequentActivity> = emptyMap(),
         syncedInboxSplits: SyncInboxValue? = null,
+        workspaceArchiveChoices: Map<String, Boolean> = emptyMap(),
         syncedInboxExcluded: Set<String> = emptySet(),
         syncedInboxIncluded: Set<String> = emptySet(),
     ): SyncLocalState {
@@ -104,7 +105,9 @@ object MultibotLocalState {
                 .distinctBy { it.label }
                 .map { SyncHostValue(it.label, it.hostname, it.username, it.port) },
             workspaces = orderedWorkspaces.withIndex()
-                .map { (index, name) -> SyncLocalWorkspace(name, index.toLong()) },
+                .map { (index, name) ->
+                    SyncLocalWorkspace(name, index.toLong(), workspaceArchiveChoices[name])
+                },
             groups = groups(layout),
             sessions = (local.map { (androidKey, exportable) ->
                 val hibernation = hibernations[androidKey]
