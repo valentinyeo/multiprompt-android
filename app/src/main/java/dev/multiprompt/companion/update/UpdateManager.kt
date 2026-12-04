@@ -187,7 +187,7 @@ class UpdateManager(
             }
         }
         val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
-        require(actualHash == release.sha256) { "The APK checksum does not match the release manifest" }
+        UpdateApkVerification.validateSha256(actualHash, release.sha256)
 
         val packageManager = context.packageManager
         val archive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -206,15 +206,12 @@ class UpdateManager(
                 },
             )
         } ?: error("The downloaded file is not a valid APK")
-        require(archive.packageName == context.packageName) { "The APK belongs to a different app" }
         val archiveVersion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             archive.longVersionCode
         } else {
             @Suppress("DEPRECATION")
             archive.versionCode.toLong()
         }
-        require(archiveVersion == release.versionCode) { "The APK version does not match the manifest" }
-        require(archiveVersion > BuildConfig.VERSION_CODE.toLong()) { "The APK is not newer than this app" }
 
         val installed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             packageManager.getPackageInfo(
@@ -234,9 +231,15 @@ class UpdateManager(
         }
         val currentSigners = signerDigests(installed)
         val updateSigners = signerDigests(archive)
-        require(currentSigners.isNotEmpty() && currentSigners == updateSigners) {
-            "The APK signing certificate does not match the installed app"
-        }
+        UpdateApkVerification.validateMetadata(
+            expectedPackage = context.packageName,
+            archivePackage = archive.packageName,
+            manifestVersion = release.versionCode,
+            installedVersion = BuildConfig.VERSION_CODE.toLong(),
+            archiveVersion = archiveVersion,
+            installedSigners = currentSigners,
+            archiveSigners = updateSigners,
+        )
     }
 
     private fun stageInstall(apk: File, release: UpdateRelease) {

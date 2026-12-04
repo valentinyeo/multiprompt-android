@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const verifier = require('../.github/scripts/pstack-verifier/verifier.cjs');
+const gate = require('../.github/scripts/pstack-verifier/coverage.cjs');
 
 const root = path.join(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
@@ -759,7 +760,7 @@ test('every allowlisted journey is a dispatch option of verify.yml and has a map
   assert.equal(new Set(verifier.ALLOWLIST).size, verifier.ALLOWLIST.length);
   for (const name of verifier.ALLOWLIST) {
     assert.ok(options.includes(verifier.journeyRunners([name])[name].feature), `${name} has a driver option in verify.yml`);
-    assert.ok(fs.existsSync(path.join(root, '.claude/skills/verify-multiprompt-android/features', name)), `${name} has a journey map`);
+    assert.ok(Object.hasOwn(gate.registry.journeys, name), `${name} is a registered journey`);
   }
 });
 
