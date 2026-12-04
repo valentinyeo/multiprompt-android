@@ -1,5 +1,7 @@
 package dev.multiprompt.companion.ui
 
+import dev.multiprompt.companion.reader.ChatHistoryMessage
+
 internal object ReplyQuote {
     private const val PREVIEW_LIMIT = 64
     private const val MORE = "… more"
@@ -36,6 +38,27 @@ internal object ReplyQuote {
 
     fun sourceIndex(messages: List<String>, before: Int, quoted: String): Int? =
         (0 until before.coerceIn(0, messages.size)).lastOrNull { quote(messages[it]) == quoted }
+
+    fun sourceIndex(
+        messages: List<ChatHistoryMessage>,
+        before: Int,
+        quotedMessageId: String?,
+        quoted: String,
+    ): Int? {
+        val limit = before.coerceIn(0, messages.size)
+        if (quotedMessageId != null) {
+            val direct = (0 until limit).lastOrNull { messages[it].multibot?.id == quotedMessageId }
+            if (direct != null) return direct
+        }
+        return (0 until limit).lastOrNull { quote(messages[it].text) == quoted }
+    }
+
+    fun snippet(selected: String, message: String): String? {
+        val trimmed = selected.trim()
+        if (trimmed.isEmpty()) return null
+        val quoted = quote(trimmed)
+        return quoted.takeIf { it != quote(message) }
+    }
 
     fun quote(message: String): String {
         val lines = message.lines().dropWhile { it.isBlank() }.dropLastWhile { it.isBlank() }

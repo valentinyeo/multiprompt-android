@@ -380,6 +380,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var prefetchRunning = false
     private var inboxReadyMarked = false
     private var replyNotificationsBaselined = false
+    private var urgentReplyKeys: Set<String> = emptySet()
     private var pendingNotificationKey: String? = null
     private var trustRefreshQueued = false
     private var roomsLoading = false
@@ -1294,6 +1295,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    private fun urgentReplyKeysNow(state: AppUiState): Set<String> {
+        val mapping = AccountHostMap.resolve(state.hosts, accountStore.hostOverrides())
+        val dissolved = state.dissolvedSessions.mapTo(HashSet()) { it.key }
+        val now = System.currentTimeMillis()
+        return AccountHostMap.withAccountSessions(state.sessions, state.accountLayout, mapping)
+            .filterTo(linkedSetOf()) { session ->
+                val key = SessionReadStore.key(session.hostId, session.name)
+                val lifecycle = state.sessionLifecycles[key]
+                ReplyNotificationPolicy.urgencyKey(
+                    waitingForPermission = session.multibotWaitingForPermission,
+                    escalation = session.multibotEscalation,
+                    muted = isMutedSession(session, state.accountLayout, mapping, state.syncedMutedSessionKeys, state.syncedUnmutedSessionKeys),
+                    inboxExcluded = key in state.archivedSessionKeys || session.multibotArchived,
+                    dissolved = key in dissolved || lifecycle?.dissolved == true,
+                    hibernating = key in state.syncedHibernatedSessionKeys || lifecycle?.isHibernating(now) == true,
+                )
+            }
+            .mapTo(linkedSetOf()) { SessionReadStore.key(it.hostId, it.name) }
+    }
+
     private fun syncReplyNotifications() {
         val state = _state.value
         val front = if (foreground.value) {
@@ -1302,20 +1323,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             null
         }
         val active = ReplyNotifier.activeKeys(app)
+        val urgent = urgentReplyKeysNow(state)
+        val previous = urgentReplyKeys
+        urgentReplyKeys = urgent
         val plan = ReplyNotificationPolicy.plan(
             replyNotificationsBaselined,
-            state.repliedSessionKeys,
+            state.repliedSessionKeys + (urgent - previous),
             state.unreadCounts,
             front,
             active,
             favoriteReplyKeys(state, state.unreadCounts.keys + active),
+            urgent,
         )
         replyNotificationsBaselined = true
         _state.update { it.copy(repliedSessionKeys = emptySet()) }
         ReplyNotifier.cancel(app, plan.cancel)
         plan.notify.forEach { key ->
             val session = state.sessions.firstOrNull { SessionReadStore.key(it.hostId, it.name) == key } ?: return@forEach
-            if (session.isMultibot || state.hosts.any { it.id == session.hostId && it.backend == HostBackend.MULTIBOT } || !ChatHistoryProtocol.supports(session.agent, session.hostSessionId)) return@forEach
+            val urgent = ReplyNotificationPolicy.urgentText(session.multibotWaitingForPermission, session.multibotEscalation, null)
+            val favorite = key in favoriteReplyKeys(state, setOf(key))
+            if (urgent == null && !favorite) return@forEach
+            if (session.isMultibot || state.hosts.any { it.id == session.hostId && it.backend == HostBackend.MULTIBOT } || !ChatHistoryProtocol.supports(session.agent, session.hostSessionId)) {
+                urgent?.let { ReplyNotifier.show(app, session.hostId, session.name, session.displayName, it) }
+                return@forEach
+            }
             val host = state.hosts.firstOrNull { it.id == session.hostId } ?: return@forEach
             viewModelScope.launch {
                 val history = try {
@@ -1323,14 +1354,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 } catch (failure: Exception) {
                     if (failure is kotlinx.coroutines.CancellationException) throw failure
                     null
-                } ?: return@launch
-                val text = ReplyNotificationPolicy.text(history) ?: return@launch
+                }
                 val current = _state.value
                 val front = if (foreground.value) current.terminalSession ?: current.readerSession else null
                 if (current.sessions.none { it.hostId == session.hostId && it.name == session.name && it.replyActivityEpochSeconds == session.replyActivityEpochSeconds }) return@launch
-                if (key !in favoriteReplyKeys(current, setOf(key)) || (current.unreadCounts[key] ?: 0) <= 0 ||
-                    front?.let { SessionReadStore.key(it.hostId, it.name) } == key) return@launch
-                ReplyNotifier.show(app, session.hostId, session.name, session.displayName, text)
+                if (key == front?.let { SessionReadStore.key(it.hostId, it.name) }) return@launch
+                val alert = ReplyNotificationPolicy.urgentText(session.multibotWaitingForPermission, session.multibotEscalation, history)
+                if (alert != null) {
+                    ReplyNotifier.show(app, session.hostId, session.name, session.displayName, alert)
+                    return@launch
+                }
+                if (key !in favoriteReplyKeys(current, setOf(key)) || (current.unreadCounts[key] ?: 0) <= 0) return@launch
+                val reply = ReplyNotificationPolicy.text(history) ?: return@launch
+                ReplyNotifier.show(app, session.hostId, session.name, session.displayName, reply)
             }
         }
     }

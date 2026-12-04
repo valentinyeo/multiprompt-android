@@ -376,10 +376,9 @@ internal fun ChatHistoryList(
     LaunchedEffect(pendingJump, visible, hasOlder, loaded, questions, showDots) {
         val request = pendingJump ?: return@LaunchedEffect
         val keys = visible.map { it.key }
-        val texts = visible.map { it.text }
         val before = visible.indexOfFirst { it.key == request.message.key }.takeIf { it >= 0 }
             ?: visible.indexOfLast { it.role == request.message.role && MessageIdentity.same(it.identityText, request.message.identityText) }
-        val source = ReplyQuote.sourceIndex(texts, before, request.reply.quoted)
+        val source = ReplyQuote.sourceIndex(visible, before, request.message.multibot?.quotedMessageId, request.reply.quoted)
         if (source != null) {
             highlightedKey = keys[source]
             listState.scrollToItem(keys.lastIndex - source + leading)
