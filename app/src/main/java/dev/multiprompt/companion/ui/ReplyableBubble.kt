@@ -12,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MarkChatUnread
 import androidx.compose.material.icons.filled.Reply
@@ -232,6 +233,7 @@ internal fun ReplyableBubble(
                     if (firstLink != null) {
                         action("Copy link", Icons.Default.Link) { clipboard.setText(AnnotatedString(firstLink)); confirm("Link copied") }
                     }
+                    action("Quote", Icons.Default.FormatQuote) { selectable = true; confirm("Select the text to quote") }
                     action("Select Text", Icons.Default.SelectAll) { selectable = true; confirm("Select text to copy") }
                     action("Copy request ID", Icons.Default.Tag) {
                         if (messageId.isNotBlank()) {
@@ -283,6 +285,18 @@ internal fun ReplyableBubble(
                 modifier = Modifier.fillMaxWidth(),
                 enabled = chosen.isNotBlank(),
             )
+            val quoteable = ReplyQuote.snippet(chosen, text)
+            if (quoteable != null) {
+                KitPrimaryButton(
+                    "Quote in reply",
+                    onClick = {
+                        onReply(chosen)
+                        selectable = false
+                        confirm("Quote added")
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("quote-selection"),
+                )
+            }
         }
     }
 }

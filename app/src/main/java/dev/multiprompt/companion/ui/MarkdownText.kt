@@ -163,6 +163,58 @@ fun MarkdownText(
         val hit = activeHit
         return if (hit != null && length > 0 && hit.start >= at && hit.start < at + length) this.bringIntoViewRequester(bringMatch) else this
     }
+    @Composable
+    fun CodeBlock(block: MdBlock.Code, base: Int, pieceLength: Int, outer: Modifier = Modifier, markdownTag: String = "md-code") {
+        val readerStyle = LocalReaderStyle.current
+        val scrollWide = block.scrollsHorizontally()
+        val horizontal = rememberScrollState()
+        Column(
+            outer
+                .fillMaxWidth()
+                .background(if (sunlight) SlateCodeBlockBackgroundLight else SlateCodeBlockBackground, chromeShape(RoundedCornerShape(4.dp)))
+                .border(1.dp, if (sunlight) SlateCodeBlockBorderLight else SlateCodeBlockBorder, chromeShape(RoundedCornerShape(4.dp)))
+                .padding(10.dp)
+                .pin(base, pieceLength),
+        ) {
+            val marked = mark(AnnotatedString(block.text), base)
+            val codeTextColor = if (sunlight) SlateCodeBlockTextLight else SlateCodeBlockText
+            val codeFontSize = if (readerStyle) ReaderCodeTextSize * scale else (fontSize.value * 0.88f).sp
+            val codeLineHeight = if (readerStyle) ReaderCodeLineHeight * scale else (fontSize.value * 1.35f).sp
+            if (scrollWide) {
+                Text(
+                    marked,
+                    fontFamily = codeFontFamily,
+                    fontSize = codeFontSize,
+                    lineHeight = codeLineHeight,
+                    color = codeTextColor,
+                    softWrap = false,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(horizontal)
+                        .testTag(markdownTag),
+                )
+            } else {
+                Text(
+                    marked,
+                    fontFamily = codeFontFamily,
+                    fontSize = codeFontSize,
+                    lineHeight = codeLineHeight,
+                    color = codeTextColor,
+                    modifier = Modifier.fillMaxWidth().testTag(markdownTag),
+                )
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.End) {
+                KitRoundButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(block.text))
+                        Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                    },
+                    icon = Icons.Default.ContentCopy,
+                    description = "Copy code",
+                )
+            }
+        }
+    }
     androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(fontFamily = chatFontFamily())) {
     Column(if (LocalReaderStyle.current || !fillWidth) modifier else modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         var cursor = 0
@@ -236,54 +288,18 @@ fun MarkdownText(
                     )
                 }
                 is MdBlock.Code -> {
-                    val readerStyle = LocalReaderStyle.current
-                    val scrollWide = block.scrollsHorizontally()
-                    val horizontal = rememberScrollState()
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .background(if (sunlight) SlateCodeBlockBackgroundLight else SlateCodeBlockBackground, chromeShape(RoundedCornerShape(4.dp)))
-                            .border(1.dp, if (sunlight) SlateCodeBlockBorderLight else SlateCodeBlockBorder, chromeShape(RoundedCornerShape(4.dp)))
-                            .padding(10.dp)
-                            .pin(base, piece.length),
-                    ) {
-                        val marked = mark(AnnotatedString(block.text), base)
-                        val codeTextColor = if (sunlight) SlateCodeBlockTextLight else SlateCodeBlockText
-                        val codeFontSize = if (readerStyle) ReaderCodeTextSize * scale else (fontSize.value * 0.88f).sp
-                        val codeLineHeight = if (readerStyle) ReaderCodeLineHeight * scale else (fontSize.value * 1.35f).sp
-                        if (scrollWide) {
-                            Text(
-                                marked,
-                                fontFamily = codeFontFamily,
-                                fontSize = codeFontSize,
-                                lineHeight = codeLineHeight,
-                                color = codeTextColor,
-                                softWrap = false,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(horizontal)
-                                    .testTag("md-code"),
-                            )
-                        } else {
-                            Text(
-                                marked,
-                                fontFamily = codeFontFamily,
-                                fontSize = codeFontSize,
-                                lineHeight = codeLineHeight,
-                                color = codeTextColor,
-                                modifier = Modifier.fillMaxWidth().testTag("md-code"),
-                            )
-                        }
-                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.End) {
-                            KitRoundButton(
-                                onClick = {
-                                    clipboard.setText(AnnotatedString(block.text))
-                                    Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
-                                },
-                                icon = Icons.Default.ContentCopy,
-                                description = "Copy code",
-                            )
-                        }
+                    val mermaid = remember(block) {
+                        block.text.takeIf { block.language.equals("mermaid", ignoreCase = true) }?.let(MermaidDiagram::parse)
+                    }
+                    if (mermaid != null) {
+                        MermaidDiagramCard(
+                            source = block.text,
+                            diagram = mermaid,
+                            sunlight = sunlight,
+                            modifier = Modifier.pin(base, piece.length),
+                        ) { outer -> CodeBlock(block, base, piece.length, outer, "mermaid-code") }
+                    } else {
+                        CodeBlock(block, base, piece.length)
                     }
                 }
                 is MdBlock.Table -> ChatTable(
