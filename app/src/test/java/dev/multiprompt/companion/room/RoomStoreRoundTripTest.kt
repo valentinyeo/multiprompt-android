@@ -39,14 +39,14 @@ class RoomStoreRoundTripTest {
 
         val deliveries = deliveries(roomId)
         assertEquals(1, deliveries.size)
-        val delivery = deliveries.single()
-        client.agentReply(roomId, delivery.eventId, delivery.memberId, java.util.UUID.randomUUID().toString(), "on it")
+        val (_, eventId, memberId) = deliveries.single()
+        postAgentReply(roomId, eventId, memberId, java.util.UUID.randomUUID().toString(), "on it")
 
         val after = client.events(roomId)
         assertEquals(3, after.events.size)
         val reply = after.events.single { it.type == "agent_reply" }
         assertEquals("on it", reply.text)
-        assertEquals(delivery.memberId, reply.memberId)
+        assertEquals(memberId, reply.memberId)
 
         val lines = dev.multiprompt.companion.ui.roomLines(
             after.events.map { it.toEvent() },
@@ -95,6 +95,20 @@ class RoomStoreRoundTripTest {
         .put("provider", "claude")
         .put("provider_sid", sid)
         .put("session_identity", sid)
+
+    private suspend fun postAgentReply(roomId: String, parentEventId: String, memberId: String, responseId: String, text: String) {
+        val result = store.wire.call(
+            JSONObject()
+                .put("op", "agent_reply")
+                .put("command_id", java.util.UUID.randomUUID().toString())
+                .put("room_id", roomId)
+                .put("parent_event_id", parentEventId)
+                .put("member_id", memberId)
+                .put("response_id", responseId)
+                .put("text", text),
+        )
+        assertTrue("agent_reply failed: $result", result.optBoolean("ok"))
+    }
 
     private suspend fun deliveries(roomId: String): List<Triple<Long, String, String>> {
         val result = store.wire.call(
