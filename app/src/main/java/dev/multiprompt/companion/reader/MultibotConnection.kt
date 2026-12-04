@@ -142,6 +142,8 @@ class MultibotConnection internal constructor(
             is MultibotProtocol.Event.HistoryAppend -> deliver(event.sessionId, event)
             is MultibotProtocol.Event.PromptStatus -> deliver(event.sessionId, event)
             is MultibotProtocol.Event.PromptQueueSnapshot -> deliver(event.sessionId, event)
+            is MultibotProtocol.Event.PermissionRequest -> deliver(event.prompt.sessionId, event)
+            is MultibotProtocol.Event.PermissionResolved -> deliver(event.sessionId, event)
             is MultibotProtocol.Event.SessionUpdated, is MultibotProtocol.Event.SessionArchived, is MultibotProtocol.Event.Sessions,
             is MultibotProtocol.Event.SessionSpawned, is MultibotProtocol.Event.HarnessSwitched -> _directory.emit(event)
             else -> Unit
@@ -328,6 +330,18 @@ class MultibotConnection internal constructor(
         return request(MultibotProtocol.Request.SendCrossSession(fromSessionId, targetSessionId, text)) {
             it is MultibotProtocol.Event.SendAccepted && it.sessionId == targetSessionId
         } as MultibotProtocol.Event.SendAccepted
+    }
+
+    suspend fun respondPermission(
+        session: TmuxSession,
+        requestId: String,
+        decision: MultibotPermissionDecision,
+    ): MultibotProtocol.Event.PermissionResolved {
+        require(session.hostId == hostId && session.isMultibot)
+        require(requestId.isNotBlank()) { "Approval request is missing its id" }
+        return request(MultibotProtocol.Request.RespondPermission(session.multibotSessionId, requestId, decision)) {
+            it is MultibotProtocol.Event.PermissionResolved && it.sessionId == session.multibotSessionId && it.requestId == requestId
+        } as MultibotProtocol.Event.PermissionResolved
     }
 
     suspend fun disconnect() {

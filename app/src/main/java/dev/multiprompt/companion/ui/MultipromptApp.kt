@@ -3093,6 +3093,9 @@ private fun SessionCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (dueReminder) KitDuePill()
+                        if (session.multibotWaitingForPermission) {
+                            KitApprovalPill("Approval", Modifier.testTag("session-approval-pill"))
+                        }
                         if (session.multibotSubworkers.isNotEmpty()) {
                             Row(
                                 Modifier.testTag("Session workers"),
@@ -5149,6 +5152,13 @@ internal fun ReaderScreen(
                             multibotOptionsOpen = false
                             workersOpen = true
                         },
+                    )
+                }
+                reader.pendingPermissions.firstOrNull()?.let { prompt ->
+                    PermissionApprovalCard(
+                        prompt = prompt,
+                        sending = reader.respondingPermissionId != null,
+                        onRespond = { decision -> connection.respondPermission(prompt, decision) },
                     )
                 }
                 val fills = composerFills()
