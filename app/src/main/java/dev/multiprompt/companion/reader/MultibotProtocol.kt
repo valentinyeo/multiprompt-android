@@ -45,6 +45,12 @@ object MultibotProtocol {
             val context: MultibotHandoverContext) : Request
         data class SendCrossSession(val fromSessionId: String, val targetSessionId: String, val text: String) : Request
         data class RespondPermission(val sessionId: String, val requestId: String, val decision: MultibotPermissionDecision) : Request
+        data object ListRooms : Request
+        data class CreateRoom(val name: String, val memberSessionIds: List<String>) : Request
+        data class UpdateRoomMembers(val roomId: String, val name: String? = null, val memberSessionIds: List<String>) : Request
+        data class DeleteRoom(val roomId: String) : Request
+        data class GetRoomHistory(val roomId: String, val limit: Int? = null) : Request
+        data class SendRoomMessage(val roomId: String, val text: String) : Request
     }
 
     sealed interface Event {
@@ -73,6 +79,12 @@ object MultibotProtocol {
         data class HarnessSwitched(val previous: MultibotSessionSummary, val session: MultibotSessionSummary) : Event
         data class PermissionRequest(val prompt: MultibotPermissionPrompt) : Event
         data class PermissionResolved(val sessionId: String, val requestId: String) : Event
+        data class Rooms(val rooms: List<RoomSummary>) : Event
+        data class RoomCreated(val room: RoomSummary) : Event
+        data class RoomUpdated(val room: RoomSummary) : Event
+        data class RoomDeleted(val roomId: String) : Event
+        data class RoomHistory(val roomId: String, val messages: List<RoomMessage>) : Event
+        data class RoomMessageAppend(val roomId: String, val message: RoomMessage) : Event
         data class Error(val code: String, val message: String) : Event
         data class Unknown(val event: String) : Event
     }
@@ -150,6 +162,24 @@ object MultibotProtocol {
                 op("respond_permission")
                 json.put("session_id", request.sessionId).put("request_id", request.requestId).put("decision", request.decision.json())
             }
+            Request.ListRooms -> op("list_rooms")
+            is Request.CreateRoom -> {
+                op("create_room")
+                json.put("name", request.name).put("member_session_ids", JSONArray(request.memberSessionIds))
+            }
+            is Request.UpdateRoomMembers -> {
+                op("update_room_members")
+                json.put("room_id", request.roomId)
+                request.name?.let { json.put("name", it) }
+                json.put("member_session_ids", JSONArray(request.memberSessionIds))
+            }
+            is Request.DeleteRoom -> { op("delete_room"); json.put("room_id", request.roomId) }
+            is Request.GetRoomHistory -> {
+                op("get_room_history")
+                json.put("room_id", request.roomId)
+                request.limit?.let { json.put("limit", it) }
+            }
+            is Request.SendRoomMessage -> { op("send_room_message"); json.put("room_id", request.roomId).put("text", request.text) }
         }
         return json.toString() + "\n"
     }
@@ -181,6 +211,12 @@ object MultibotProtocol {
             "harness_switched" -> Event.HarnessSwitched(summary(json.getJSONObject("previous")), summary(json.getJSONObject("session")))
             "permission_request" -> Event.PermissionRequest(permissionPrompt(json.getJSONObject("prompt")))
             "permission_resolved" -> Event.PermissionResolved(json.getString("session_id"), json.getString("request_id"))
+            "rooms" -> Event.Rooms(json.objects("rooms", ::roomSummary))
+            "room_created" -> Event.RoomCreated(roomSummary(json.getJSONObject("room")))
+            "room_updated" -> Event.RoomUpdated(roomSummary(json.getJSONObject("room")))
+            "room_deleted" -> Event.RoomDeleted(json.getString("room_id"))
+            "room_history" -> Event.RoomHistory(json.getString("room_id"), json.objects("messages", ::roomMessage))
+            "room_message_append" -> Event.RoomMessageAppend(json.getString("room_id"), roomMessage(json.getJSONObject("message")))
             "error" -> Event.Error(json.getString("code"), json.getString("message"))
             else -> Event.Unknown(event)
         }
@@ -242,6 +278,24 @@ object MultibotProtocol {
     }
 
     private fun todo(j: JSONObject) = MultibotTodoItem(j.getString("content"), j.optString("status", "pending"))
+
+    private fun roomMember(j: JSONObject) = RoomMember(
+        sessionId = j.getString("session_id"), alias = j.getString("alias"),
+        displayName = j.getString("display_name"), agent = j.getString("agent"),
+    )
+
+    private fun roomSummary(j: JSONObject) = RoomSummary(
+        id = j.getString("id"), name = j.getString("name"), members = j.objects("members", ::roomMember),
+        updatedAtMs = j.getLong("updated_at_ms"), lastPreview = j.string("last_preview"),
+        messageCount = j.optInt("message_count"),
+    )
+
+    private fun roomMessage(j: JSONObject) = RoomMessage(
+        id = j.getString("id"), roomId = j.getString("room_id"), seq = j.getLong("seq"),
+        senderKind = j.getString("sender_kind"), senderSessionId = j.string("sender_session_id"),
+        senderName = j.getString("sender_name"), senderAgent = j.string("sender_agent"),
+        text = j.getString("text"), targets = j.strings("targets"), timestampMs = j.getLong("timestamp_ms"),
+    )
 
     private fun MultibotSessionSummary.wire(): JSONObject = JSONObject()
         .put("id", id).put("agent", agent).put("title", title).put("cwd", cwd ?: JSONObject.NULL)
@@ -395,6 +449,32 @@ data class MultibotHandoverContext(val turns: List<MultibotHandoverTurn>) {
             return MultibotHandoverContext(turns.toList())
         }
     }
+}
+
+data class RoomMember(val sessionId: String, val alias: String, val displayName: String, val agent: String)
+
+data class RoomSummary(
+    val id: String,
+    val name: String,
+    val members: List<RoomMember>,
+    val updatedAtMs: Long,
+    val lastPreview: String? = null,
+    val messageCount: Int = 0,
+)
+
+data class RoomMessage(
+    val id: String,
+    val roomId: String,
+    val seq: Long,
+    val senderKind: String,
+    val senderSessionId: String?,
+    val senderName: String,
+    val senderAgent: String?,
+    val text: String,
+    val targets: List<String> = emptyList(),
+    val timestampMs: Long,
+) {
+    val fromHuman: Boolean get() = senderKind == "human"
 }
 
 data class MultibotSubworker(val pid: Long, val label: String, val ticket: String?, val cwd: String?, val runtime: String?, val model: String?, val startedAtMs: Long?)

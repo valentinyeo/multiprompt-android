@@ -31,7 +31,6 @@ import dev.multiprompt.companion.model.RemoteDirectory
 import dev.multiprompt.companion.model.RefreshMerge
 import dev.multiprompt.companion.model.SessionWake
 import dev.multiprompt.companion.data.UnreadCount
-import dev.multiprompt.companion.room.roomRecipients
 import dev.multiprompt.companion.room.RoomHosts
 import dev.multiprompt.companion.room.RoomLoadPolicy
 import dev.multiprompt.companion.room.RoomLoadTrigger
@@ -183,6 +182,7 @@ data class AppUiState(
     val accountHosts: Map<Int, HostProfile> = emptyMap(),
     val rooms: List<dev.multiprompt.companion.room.RoomEntry> = emptyList(),
     val roomId: String? = null,
+    val roomHostId: String? = null,
     val roomEvents: List<dev.multiprompt.companion.room.RoomEvent> = emptyList(),
     val roomEventsNextAfter: Long = 0L,
     val roomEventsLoading: Boolean = false,
@@ -190,6 +190,9 @@ data class AppUiState(
     val roomEventsError: String? = null,
     val roomSending: Boolean = false,
     val roomSent: Int = 0,
+    val roomEditor: dev.multiprompt.companion.room.RoomEditorTarget? = null,
+    val roomEditorError: String? = null,
+    val roomEditorSaving: Boolean = false,
     val pendingDevice: PendingDevice? = null,
     val deviceApprovalBusy: Boolean = false,
     val deviceApprovalError: String? = null,
@@ -311,7 +314,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val crashReportStore = app.crashReportStore
     private val workspaceStore = app.workspaceStore
     private val ssh = app.sshRepository
-    private val roomService = dev.multiprompt.companion.room.RoomService(app, ssh)
+    internal var roomAccess: dev.multiprompt.companion.room.RoomAccess =
+        dev.multiprompt.companion.room.RoomService(app, ssh) { host -> multibotConnection(host) }
     val dictation: DeepgramDictation = app.deepgramDictation
     val updates: UpdateManager = app.updateManager
     val screencast: ScreencastUploader = app.screencastUploader
@@ -531,13 +535,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                     val failures = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                                         connection.failures.collect { throw it }
                                     }
+                                    val rooms = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                                        connection.rooms.collect { applyRoomEvent(host.id, it) }
+                                    }
                                     try {
                                         connection.watchDirectory()
                                         _state.update { current ->
                                             if (host.id in current.hostErrors) current.copy(hostErrors = current.hostErrors - host.id) else current
                                         }
+                                        refreshRoomsOn(host)
                                         kotlinx.coroutines.awaitCancellation()
-                                    } finally { directory.cancel(); failures.cancel() }
+                                    } finally { directory.cancel(); failures.cancel(); rooms.cancel() }
                                 }
                             } catch (cancelled: CancellationException) { throw cancelled }
                             catch (failure: Exception) {
@@ -985,6 +993,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 cachedHostIds = it.cachedHostIds - host.id,
                 updatingHostIds = it.updatingHostIds - host.id,
                 dissolvedSessions = it.dissolvedSessions.filterNot { session -> session.hostId == host.id },
+                rooms = it.rooms.filterNot { room -> room.hostId == host.id },
                 pendingHostKeys = it.pendingHostKeys - host.id,
             ).let { next ->
                 next.copy(selectedWorkspaceId = if (it.selectedWorkspaceId in next.visibleWorkspaceSplitIds) it.selectedWorkspaceId else next.visibleWorkspaceSplitIds.first())
@@ -1034,7 +1043,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val loaded = hosts.map { host ->
-                    async { runCatching { roomService.load(host, accountId) }.getOrNull()?.let { host.id to it } }
+                    async { runCatching { roomAccess.load(host, accountId) }.getOrNull()?.let { host.id to it } }
                 }.awaitAll().filterNotNull()
                 if (loaded.isEmpty()) return@launch
                 _state.update { it.copy(rooms = RoomHosts.merge(loaded)) }
@@ -1044,10 +1053,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun roomHost(roomId: String?): HostProfile? =
+        RoomHosts.hostFor(_state.value.rooms.firstOrNull { it.id == roomId }, _state.value.accountHosts.values, _state.value.hosts)
+
+    private fun refreshRoomsOn(host: HostProfile) {
+        val accountId = syncAuth.accountId() ?: return
+        viewModelScope.launch {
+            val rooms = runCatching { roomAccess.load(host, accountId) }.getOrNull() ?: return@launch
+            _state.update { current ->
+                current.copy(rooms = RoomHosts.merge(listOf(host.id to (current.rooms.filterNot { it.hostId == host.id } + rooms))))
+            }
+        }
+    }
+
     fun openRoom(roomId: String) {
         _state.update {
             it.copy(
                 roomId = roomId,
+                roomHostId = roomHost(roomId)?.id,
                 roomEvents = emptyList(),
                 roomEventsNextAfter = 0L,
                 roomEventsExhausted = false,
@@ -1069,14 +1092,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun pollRoomEvents(roomId: String) {
         val current = _state.value
-        if (current.roomEventsLoading || current.roomSending) return
+        val host = roomHost(roomId) ?: return
+        if (current.roomEventsLoading || current.roomSending || roomAccess.native(host)) return
         val accountId = syncAuth.accountId() ?: return
-        val host = RoomHosts.hostFor(current.rooms.firstOrNull { it.id == roomId }, current.accountHosts.values, current.hosts) ?: return
-        val page = runCatching { roomService.page(host, accountId, roomId, current.roomEventsNextAfter) }.getOrNull() ?: return
+        val page = runCatching { roomAccess.page(host, accountId, roomId) }.getOrNull() ?: return
         _state.update { state ->
             if (state.roomId != roomId || page.events.isEmpty()) return@update state
             state.copy(
-                roomEvents = (state.roomEvents + page.events).distinctBy { it.seq }.sortedBy { it.seq },
+                roomEvents = dev.multiprompt.companion.room.RoomMapping.merged(state.roomEvents, page.events),
                 roomEventsNextAfter = maxOf(state.roomEventsNextAfter, page.nextAfter),
             )
         }
@@ -1086,20 +1109,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val current = _state.value
         val roomId = current.roomId ?: return
         if (current.roomEventsLoading || current.roomSending) return
-        val room = current.rooms.firstOrNull { it.id == roomId } ?: return
+        val host = roomHost(roomId) ?: return
         val accountId = syncAuth.accountId() ?: return
-        val host = RoomHosts.hostFor(room, current.accountHosts.values, current.hosts) ?: return
-        val recipients = roomRecipients(text, room.members.map { it.alias })
-        val commandId = java.util.UUID.randomUUID().toString()
         _state.update { it.copy(roomEventsError = null, roomSending = true) }
         viewModelScope.launch {
-            runCatching { roomService.post(host, accountId, roomId, text, recipients, commandId) }
+            runCatching { roomAccess.post(host, accountId, roomId, text) }
                 .onFailure { failure ->
                     val code = (failure as? dev.multiprompt.companion.room.RoomFailure)?.code
                     _state.update { it.copy(roomSending = false, roomEventsError = roomSendError(code)) }
                     return@launch
                 }
             _state.update { it.copy(roomSending = false, roomSent = it.roomSent + 1) }
+            if (roomAccess.native(host)) return@launch
             pollRoomEvents(roomId)
         }
     }
@@ -1108,7 +1129,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         roomPoll?.cancel()
         roomPoll = null
         _state.update {
-            it.copy(roomId = null, roomEvents = emptyList(), roomEventsNextAfter = 0L, roomEventsExhausted = false, roomEventsError = null)
+            it.copy(roomId = null, roomHostId = null, roomEvents = emptyList(), roomEventsNextAfter = 0L, roomEventsExhausted = false, roomEventsError = null)
         }
     }
 
@@ -1118,24 +1139,159 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val current = _state.value
         val roomId = current.roomId ?: return
         if (current.roomEventsLoading) return
-        if (older && current.roomEventsExhausted) return
+        val host = roomHost(roomId) ?: return
+        if (older && (current.roomEventsExhausted || roomAccess.native(host))) return
         val accountId = syncAuth.accountId() ?: return
-        val host = RoomHosts.hostFor(current.rooms.firstOrNull { it.id == roomId }, current.accountHosts.values, current.hosts) ?: return
-        val after = if (older) current.roomEventsNextAfter else 0L
         _state.update { it.copy(roomEventsLoading = true, roomEventsError = null) }
         viewModelScope.launch {
-            val page = runCatching { roomService.page(host, accountId, roomId, after) }.getOrElse { failure ->
+            val page = runCatching { roomAccess.page(host, accountId, roomId) }.getOrElse { failure ->
                 _state.update { it.copy(roomEventsLoading = false, roomEventsError = failure.message ?: "Could not load room messages") }
                 return@launch
             }
             _state.update { state ->
-                val merged = (state.roomEvents + page.events).distinctBy { it.seq }.sortedBy { it.seq }
                 state.copy(
-                    roomEvents = merged,
+                    roomEvents = dev.multiprompt.companion.room.RoomMapping.merged(state.roomEvents, page.events),
                     roomEventsNextAfter = page.nextAfter,
                     roomEventsLoading = false,
-                    roomEventsExhausted = page.events.isEmpty(),
+                    roomEventsExhausted = roomAccess.native(host) || page.events.isEmpty(),
                 )
+            }
+        }
+    }
+
+    fun openRoomEditor(roomId: String? = null) {
+        val current = _state.value
+        val room = current.rooms.firstOrNull { it.id == roomId }
+        val host = roomHost(roomId)?.takeIf { roomAccess.native(it) }
+            ?: RoomHosts.candidates(current.accountHosts.values, current.hosts).firstOrNull { roomAccess.native(it) }
+            ?: return
+        val candidates = roomEditorCandidates(host)
+        _state.update {
+            it.copy(
+                roomEditor = dev.multiprompt.companion.room.RoomEditorTarget(
+                    hostId = host.id,
+                    hostLabel = host.label,
+                    roomId = room?.id,
+                    name = room?.name.orEmpty(),
+                    members = room?.members?.map { member -> member.id }.orEmpty(),
+                    candidates = candidates,
+                ),
+                roomEditorError = null,
+                roomEditorSaving = false,
+            )
+        }
+    }
+
+    fun dismissRoomEditor() {
+        _state.update { it.copy(roomEditor = null, roomEditorError = null, roomEditorSaving = false) }
+    }
+
+    private fun roomEditorCandidates(host: HostProfile): List<dev.multiprompt.companion.room.RoomCandidate> {
+        val live = _state.value.sessions.filter { session ->
+            session.hostId == host.id && session.isMultibot && !session.multibotArchived && session.multibotAgent != "shell"
+        }
+        return live.mapIndexed { index, session ->
+            dev.multiprompt.companion.room.RoomCandidate(
+                sessionId = session.multibotSessionId,
+                name = session.displayName,
+                agent = session.multibotAgent,
+                color = index,
+            )
+        }
+    }
+
+    fun createRoom(name: String, memberSessionIds: List<String>) {
+        val editor = _state.value.roomEditor ?: return
+        val host = _state.value.hosts.firstOrNull { it.id == editor.hostId } ?: return
+        if (!dev.multiprompt.companion.room.RoomDraft.valid(name, memberSessionIds)) {
+            _state.update { it.copy(roomEditorError = dev.multiprompt.companion.room.RoomDraft.nameError(name) ?: dev.multiprompt.companion.room.RoomDraft.MEMBERS_REQUIRED) }
+            return
+        }
+        _state.update { it.copy(roomEditorSaving = true, roomEditorError = null) }
+        viewModelScope.launch {
+            runCatching { roomAccess.create(host, name, memberSessionIds) }
+                .onSuccess { created ->
+                    _state.update { current ->
+                        current.copy(
+                            rooms = RoomHosts.merge(listOf(host.id to (current.rooms.filter { it.id != created.id } + created))),
+                            roomEditor = null,
+                            roomEditorSaving = false,
+                            roomEditorError = null,
+                        )
+                    }
+                    openRoom(created.id)
+                }
+                .onFailure { failure ->
+                    _state.update { it.copy(roomEditorSaving = false, roomEditorError = failure.message ?: "Could not create the room") }
+                }
+        }
+    }
+
+    fun updateRoom(name: String, memberSessionIds: List<String>) {
+        val editor = _state.value.roomEditor ?: return
+        val roomId = editor.roomId ?: return
+        val host = _state.value.hosts.firstOrNull { it.id == editor.hostId } ?: return
+        val renamed = dev.multiprompt.companion.room.RoomDraft.renamed(name, memberSessionIds)
+        if (renamed == null) {
+            _state.update { it.copy(roomEditorError = dev.multiprompt.companion.room.RoomDraft.nameError(name) ?: dev.multiprompt.companion.room.RoomDraft.MEMBERS_REQUIRED) }
+            return
+        }
+        _state.update { it.copy(roomEditorSaving = true, roomEditorError = null) }
+        viewModelScope.launch {
+            runCatching { roomAccess.update(host, roomId, renamed, memberSessionIds) }
+                .onSuccess { updated ->
+                    _state.update { current ->
+                        current.copy(
+                            rooms = RoomHosts.merge(listOf(host.id to (current.rooms.filter { it.id != updated.id } + updated))),
+                            roomEditor = null,
+                            roomEditorSaving = false,
+                            roomEditorError = null,
+                        )
+                    }
+                }
+                .onFailure { failure ->
+                    _state.update { it.copy(roomEditorSaving = false, roomEditorError = failure.message ?: "Could not save the room") }
+                }
+        }
+    }
+
+    fun deleteRoom() {
+        val editor = _state.value.roomEditor ?: return
+        val roomId = editor.roomId ?: return
+        val host = _state.value.hosts.firstOrNull { it.id == editor.hostId } ?: return
+        _state.update { it.copy(roomEditorSaving = true, roomEditorError = null) }
+        viewModelScope.launch {
+            runCatching { roomAccess.delete(host, roomId) }
+                .onSuccess {
+                    if (_state.value.roomId == roomId) closeRoom()
+                    _state.update { current ->
+                        current.copy(
+                            rooms = current.rooms.filterNot { it.id == roomId && it.hostId == host.id },
+                            roomEditor = null,
+                            roomEditorSaving = false,
+                            roomEditorError = null,
+                        )
+                    }
+                }
+                .onFailure { failure ->
+                    _state.update { it.copy(roomEditorSaving = false, roomEditorError = failure.message ?: "Could not delete the room") }
+                }
+        }
+    }
+
+    private fun applyRoomEvent(hostId: String, event: MultibotProtocol.Event) {
+        _state.update { current ->
+            val rooms = dev.multiprompt.companion.room.RoomMapping.apply(current.rooms, event, hostId) ?: return@update current
+            val thread = if (event is MultibotProtocol.Event.RoomMessageAppend && event.roomId == current.roomId) {
+                val mapped = dev.multiprompt.companion.room.RoomMapping.event(event.message)
+                if (current.roomEvents.any { it.id == mapped.id }) current.roomEvents
+                else dev.multiprompt.companion.room.RoomMapping.merged(current.roomEvents, listOf(mapped))
+            } else current.roomEvents
+            if (event is MultibotProtocol.Event.RoomDeleted && event.roomId == current.roomId) {
+                roomPoll?.cancel()
+                current.copy(rooms = rooms, roomId = null, roomHostId = null, roomEvents = emptyList())
+            } else {
+                current.copy(rooms = rooms, roomEvents = thread)
             }
         }
     }

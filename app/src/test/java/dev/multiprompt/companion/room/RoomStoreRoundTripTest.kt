@@ -4,8 +4,6 @@ import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
-import dev.multiprompt.companion.ui.RoomMember as RoomMemberUi
-import dev.multiprompt.companion.ui.roomLines
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -25,7 +23,7 @@ class RoomStoreRoundTripTest {
 
     @Test
     fun aPhoneSendReachesTheStoreAndItsRepliesComeBack() = runBlocking {
-        val client = RoomClient(store.wire)
+        val client = LegacyRoomClient(store.wire)
         val host = client.hostUuid()
         val roomId = createRoom(client, host)
         val room = client.members(roomId)
@@ -39,7 +37,7 @@ class RoomStoreRoundTripTest {
         assertEquals("ship it @sf-design-lead", human.text)
         assertNull(human.memberId)
 
-        val deliveries = client.deliveries(roomId)
+        val deliveries = deliveries(roomId)
         assertEquals(1, deliveries.size)
         val delivery = deliveries.single()
         client.agentReply(roomId, delivery.eventId, delivery.memberId, java.util.UUID.randomUUID().toString(), "on it")
@@ -50,7 +48,10 @@ class RoomStoreRoundTripTest {
         assertEquals("on it", reply.text)
         assertEquals(delivery.memberId, reply.memberId)
 
-        val lines = roomLines(after.events, client.members(roomId).members.map { RoomMemberUi(it.id, it.alias, it.displayName, 0) })
+        val lines = dev.multiprompt.companion.ui.roomLines(
+            after.events.map { it.toEvent() },
+            client.members(roomId).members.map { dev.multiprompt.companion.ui.RoomMember(it.id, it.alias, it.displayName, 0) },
+        )
         assertEquals(2, lines.size)
         assertNull(lines[0].author)
         assertEquals("SF Design Lead", lines[1].author?.name)
@@ -59,7 +60,7 @@ class RoomStoreRoundTripTest {
 
     @Test
     fun readingAgainNeverStoresTheSameMessageTwice() = runBlocking {
-        val client = RoomClient(store.wire)
+        val client = LegacyRoomClient(store.wire)
         val host = client.hostUuid()
         val roomId = createRoom(client, host)
         client.postHuman(roomId, client.revision(roomId), "hello room", emptyList(), java.util.UUID.randomUUID().toString())
@@ -72,7 +73,7 @@ class RoomStoreRoundTripTest {
         assertEquals(first.events.size, merged.size)
     }
 
-    private suspend fun createRoom(client: RoomClient, host: String): String {
+    private suspend fun createRoom(client: LegacyRoomClient, host: String): String {
         val members = JSONArray()
             .put(member(host, "ht-product-lead", "HT Product Lead", "sid-1"))
             .put(member(host, "sf-design-lead", "SF Design Lead", "sid-2"))
@@ -94,6 +95,18 @@ class RoomStoreRoundTripTest {
         .put("provider", "claude")
         .put("provider_sid", sid)
         .put("session_identity", sid)
+
+    private suspend fun deliveries(roomId: String): List<Triple<Long, String, String>> {
+        val result = store.wire.call(
+            JSONObject().put("op", "deliveries").put("room_id", roomId)
+                .put("after", 0).put("through", JSONObject.NULL).put("limit", 40),
+        )
+        val rows = result.getJSONObject("result").getJSONArray("deliveries")
+        return (0 until rows.length()).map { index ->
+            val row = rows.getJSONObject(index)
+            Triple(row.getLong("delivery_seq"), row.getString("event_id"), row.getString("member_id"))
+        }
+    }
 
     private class Store(val process: Process, val wire: RoomWire)
 
