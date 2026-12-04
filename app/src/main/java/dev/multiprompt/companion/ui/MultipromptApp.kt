@@ -300,6 +300,9 @@ import dev.multiprompt.companion.update.UpdateState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import dev.multiprompt.companion.reader.MultibotTodoItem
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import dev.multiprompt.companion.upload.DeviceFile
@@ -2144,13 +2147,13 @@ internal fun SessionsScreen(
         onRefresh()
         onRefreshRooms()
     }
-    val doneWorkingCount = state.inboxSessions.count {
-        it.multibotWorking && SessionBucketFilter.inBucket(
-            it, SessionBucket.WAITING, state.archivedSessionKeys, state.syncedHibernatedSessionKeys, dissolvedKeys,
-            lifecycle = state.sessionLifecycles[SessionReadStore.key(it.hostId, it.name)],
+    val doneWorkingCount = DoneWorkingCount.count(state.inboxSessions) { session ->
+        SessionBucketFilter.inBucket(
+            session, SessionBucket.WAITING, state.archivedSessionKeys, state.syncedHibernatedSessionKeys, dissolvedKeys,
+            lifecycle = state.sessionLifecycles[SessionReadStore.key(session.hostId, session.name)],
         )
     }
-    val doneTitle = if (doneWorkingCount > 0) "Done · $doneWorkingCount working" else "Done"
+    val doneTitle = doneWorkingTitle(doneWorkingCount)
     LaunchedEffect(state.sessionBucket, state.selectedWorkspaceId, state.readerSession != null, state.terminalSession != null, inboxVisible) {
         movedToDone = null
     }
@@ -3674,6 +3677,31 @@ internal fun ReaderScreen(
     val aiStopped = AiStopped.stopped(connection.agent, session.paneCommand, reader.aiRestartRequestedAtMillis, aiClockMillis)
     var workersOpen by remember(session.hostId, session.name) { mutableStateOf(false) }
     if (workersOpen) ActiveWorkersSheet(session.multibotSubworkers, session.multibotWorking) { workersOpen = false }
+    var chatInfoOpen by remember(session.hostId, session.name) { mutableStateOf(false) }
+    if (chatInfoOpen) ChatInfoSheet(
+        session = session,
+        hostLabel = hostLabel,
+        onDismiss = { chatInfoOpen = false },
+        optionsModel = reader.multibotOptions.model,
+        optionsEffort = reader.multibotOptions.effort,
+    )
+    var todoDrawerOpen by remember(session.hostId, session.name) { mutableStateOf(false) }
+    var sessionTodos by remember(session.hostId, session.name) { mutableStateOf(emptyList<MultibotTodoItem>()) }
+    LaunchedEffect(connection) {
+        connection.chatHistorySource.collectLatest { source ->
+            if (source == null) {
+                sessionTodos = emptyList()
+            } else {
+                source.state.map { it.history.multibotTodos }.distinctUntilChanged().collect { sessionTodos = it }
+            }
+        }
+    }
+    if (todoDrawerOpen) TodoDrawerSheet(
+        todos = sessionTodos,
+        onDismiss = { todoDrawerOpen = false },
+        doneTotal = session.multibotTodosDone,
+        totalTotal = session.multibotTodosTotal,
+    )
     var terminalCommandNotice by remember(session.hostId, session.name) { mutableStateOf<String?>(null) }
     val transcript = reader.transcript.takeUnless { technicalMode }
     val historyAgent = session.isMultibot || ChatHistoryProtocol.supports(session.agent, session.hostSessionId)
@@ -4715,6 +4743,23 @@ internal fun ReaderScreen(
                                 }
                                 KitDivider()
                                 KitSectionLabel("Session")
+                                if (session.isMultibot) {
+                                    KitMenuRow(
+                                        label = "Chat info",
+                                        modifier = Modifier.testTag("reader-chat-info"),
+                                        onClick = { menuExpanded = false; chatInfoOpen = true },
+                                    )
+                                }
+                                if (session.isMultibot && (sessionTodos.isNotEmpty() || session.multibotTodosTotal > 0)) {
+                                    KitMenuRow(
+                                        label = todoMenuLabel(
+                                            done = if (sessionTodos.isEmpty()) session.multibotTodosDone else sessionTodos.count { it.status == "completed" },
+                                            total = if (sessionTodos.isEmpty()) session.multibotTodosTotal else sessionTodos.size,
+                                        ),
+                                        modifier = Modifier.testTag("reader-todo-drawer"),
+                                        onClick = { menuExpanded = false; todoDrawerOpen = true },
+                                    )
+                                }
                                 if (session.multibotSubworkers.isNotEmpty()) {
                                     KitMenuRow(label = "Active workers", onClick = { menuExpanded = false; workersOpen = true })
                                 }
