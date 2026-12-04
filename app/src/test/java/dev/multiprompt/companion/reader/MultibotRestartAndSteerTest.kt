@@ -156,15 +156,16 @@ class MultibotRestartAndSteerTest {
             val steered = async { reader.steerPrompt("Steer me") }
             transport.next("steer_session")
             transport.emit("""{"event":"prompt_status","session_id":"s","message_id":"steer-3","status":"not_found"}""")
-            assertEquals(PromptAdmission.Rejected(SessionReaderConnection.STEER_UNCONFIRMED), steered.await())
-            assertEquals(SessionReaderConnection.STEER_UNCONFIRMED, reader.state.value.actionError)
+            val unconfirmed = "Steer sent, but the server did not confirm it"
+            assertEquals(PromptAdmission.Rejected(unconfirmed), steered.await())
+            assertEquals(unconfirmed, reader.state.value.actionError)
             assertEquals(1L, reader.state.value.failedActions)
         } finally { reader.close(); connection.close() }
     }
 
     private fun reader(
         transport: Transport,
-        connection: MultibotConnection = MultibotConnection("h", { transport }, 5_000),
+        connection: MultibotConnection? = null,
         active: dev.multiprompt.companion.model.TmuxSession = session,
     ) = SessionReaderConnection(
         SshRepository(object : SecretStorage {
