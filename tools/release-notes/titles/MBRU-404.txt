@@ -1,0 +1,1 @@
+Enable message reactions across all agents with double-tap thumbs up and instant toggle
