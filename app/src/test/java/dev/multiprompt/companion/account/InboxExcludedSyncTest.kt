@@ -296,8 +296,8 @@ class InboxExcludedSyncTest {
     fun anExcludedChatLosesItsUnreadBadgeUntilTheTombstoneArrives() {
         val excluded = applied(SyncSnapshot(inboxExcluded = mapOf(work to live(work))), listOf(chat("work")))
         val unread = setOf(key("work"), key("other"))
-        assertEquals(setOf(key("other")), unread.filterNot { it in excluded.inboxExcludedSessionKeys })
+        assertEquals(setOf(key("other")), unread.filterNot { it in excluded.inboxExcludedSessionKeys }.toSet())
         val restored = applied(SyncSnapshot(inboxExcluded = mapOf(work to tombstone(work))), listOf(chat("work")))
-        assertEquals(unread, unread.filterNot { it in restored.inboxExcludedSessionKeys })
+        assertEquals(unread, unread.filterNot { it in restored.inboxExcludedSessionKeys }.toSet())
     }
 }
