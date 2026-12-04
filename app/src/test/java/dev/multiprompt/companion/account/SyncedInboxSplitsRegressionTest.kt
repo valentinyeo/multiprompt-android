@@ -88,7 +88,7 @@ class SyncedInboxSplitsRegressionTest {
         val snapshot = SyncSnapshot(
             workspaces = mapOf(workspace("ws-app", "App")),
             sessionMeta = mapOf(sessionMeta("hetzner vps:claude:work", "ws-app", lastInputMs = now - 1_000)),
-            favorites = mapOf("hetzner vps:claude:work" to entity("hetzner vps:claude:work", 10L, null, true)),
+            favorites = mapOf("hetzner vps:claude:work" to SyncEntity("hetzner vps:claude:work", 10L, null, true)),
         )
         val sessions = listOf(chat("work"))
         val result = applied(snapshot, sessions)
@@ -104,7 +104,7 @@ class SyncedInboxSplitsRegressionTest {
         val snapshot = SyncSnapshot(
             workspaces = mapOf(workspace("ws-app", "App")),
             sessionMeta = mapOf(sessionMeta("hetzner vps:claude:work", "ws-app", lastInputMs = now - 1_000)),
-            favorites = mapOf("hetzner vps:claude:work" to entity("hetzner vps:claude:work", 10L, null, true)),
+            favorites = mapOf("hetzner vps:claude:work" to SyncEntity("hetzner vps:claude:work", 10L, null, true)),
         )
         val cold = applied(snapshot, emptyList())
         assertTrue(cold.sessionWorkspaces.isEmpty())
@@ -181,7 +181,7 @@ class SyncedInboxSplitsRegressionTest {
             hosts = mapOf("VPS" to entity("VPS", desktopHost.json())),
             workspaces = mapOf(workspace("ws-app", "App")),
             sessionMeta = mapOf(sessionMeta("vps:claude:work", "ws-app", muted = true, lastInputMs = now - 1_000)),
-            favorites = mapOf("vps:claude:work" to entity("vps:claude:work", 10L, null, true)),
+            favorites = mapOf("vps:claude:work" to SyncEntity("vps:claude:work", 10L, null, true)),
         )
         val result = applied(snapshot, listOf(chat("work")))
         assertEquals(mapOf(key("work") to "App"), result.sessionWorkspaces)
@@ -197,7 +197,7 @@ class SyncedInboxSplitsRegressionTest {
         val snapshot = SyncSnapshot(
             workspaces = mapOf(workspace("ws-app", "App")),
             sessionMeta = mapOf(sessionMeta("local:claude:session-work", "ws-app", lastInputMs = now - 1_000)),
-            favorites = mapOf("local:claude:session-work" to entity("local:claude:session-work", 10L, null, true)),
+            favorites = mapOf("local:claude:session-work" to SyncEntity("local:claude:session-work", 10L, null, true)),
             unreadBoundaries = mapOf(
                 "local:claude:session-work" to entity(
                     "desktop box:claude:session-work",
@@ -309,7 +309,7 @@ class SyncedInboxSplitsRegressionTest {
                     JSONObject().put("favicon", "desktop-icon.png").put("color", "#fff").put("group_id", "g-desktop"),
                 ),
             ),
-            favorites = mapOf("hetzner vps:claude:work" to entity("hetzner vps:claude:work", 10L, null, true)),
+            favorites = mapOf("hetzner vps:claude:work" to SyncEntity("hetzner vps:claude:work", 10L, null, true)),
         )
         val local = MultibotLocalState.build(
             layout = null,
