@@ -562,6 +562,7 @@ private fun AppScreens(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
             onReattach = { viewModel.reattachReader(readerSession) },
             onSwitchAi = { to -> viewModel.switchAi(readerSession, to) },
             onSwitchMultibotHarness = { target -> viewModel.switchMultibotHarness(readerSession, target) },
+            onRestartMultibotSession = { session -> viewModel.restartMultibotSession(session) },
             onSendCrossSession = { targets, text -> viewModel.sendCrossSession(readerSession, targets, text) },
             onRestartNewest = { viewModel.restartNewest(readerSession) },
             onSessionInteraction = { viewModel.noteSessionInteraction(readerSession) },
@@ -3624,6 +3625,7 @@ internal fun ReaderScreen(
     onReattach: () -> Unit = {},
     onSwitchAi: (String) -> Unit = {},
     onSwitchMultibotHarness: (MultibotHarnessChoice) -> Unit = {},
+    onRestartMultibotSession: (TmuxSession) -> Unit = {},
     onSendCrossSession: (List<MultibotMentions.Target>, String) -> Unit = { _, _ -> },
     onRestartNewest: () -> Unit = {},
     onSessionInteraction: () -> Unit,
@@ -4123,6 +4125,7 @@ internal fun ReaderScreen(
             }
         }
     }
+    val steerShown = steerOffered(session.isMultibot, session.multibotAgent, working, promptField.value.text)
     val loadSkills = { connection.loadSkills(context.assets.open("native_skills.py").use { it.readBytes() }, session.workingDirectory) }
     val loadCommands = { connection.loadMultibotCommands() }
     val reloadSkills = if (session.isMultibot) loadCommands else loadSkills
@@ -4279,6 +4282,35 @@ internal fun ReaderScreen(
                     if (error == null) setPrompt("")
                     else android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_SHORT).show()
                 }
+            }
+        }
+    }
+    val submitSteer: () -> Unit = {
+        val draftText = promptField.value.text
+        if (draftText.isNotBlank() && !reader.sending && pendingPromptAction == null && !recordingPrompt) {
+            recordingPrompt = true
+            val actionCount = reader.completedActions
+            readerScope.launch {
+                val steered = connection.steerPrompt(ChatMention.annotate(draftText, mentionPicks, mentionChats))
+                when (steered) {
+                    is dev.multiprompt.companion.reader.PromptAdmission.Rejected ->
+                        android.widget.Toast.makeText(context, steered.reason, android.widget.Toast.LENGTH_SHORT).show()
+                    else -> {
+                        followRequest++
+                        if (promptField.value.text == draftText) {
+                            setPrompt("")
+                            mentionPicks = emptyList()
+                            imageAttachments = emptyList()
+                            replyTo = null
+                        }
+                        if (reader.completedActions == actionCount) {
+                            sendMarkPending = true
+                        }
+                        onSessionInteraction()
+                        onSessionInput()
+                    }
+                }
+                recordingPrompt = false
             }
         }
     }
@@ -4684,6 +4716,21 @@ internal fun ReaderScreen(
                                         onClick = {
                                             menuPage = ReaderMenuPage.SWITCH_AI
                                             connection.loadHarnesses()
+                                        },
+                                    )
+                                }
+                                if (session.isMultibot && session.multibotAgent != "shell") {
+                                    KitMenuRow(
+                                        label = "Restart session",
+                                        modifier = Modifier.testTag("reader-restart-session"),
+                                        enabled = !reader.sending && !working,
+                                        onClick = {
+                                            if (reader.sending || working) {
+                                                android.widget.Toast.makeText(context, "Wait for the current turn before restarting.", android.widget.Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                menuExpanded = false
+                                                onRestartMultibotSession(session)
+                                            }
                                         },
                                     )
                                 }
@@ -5105,6 +5152,13 @@ internal fun ReaderScreen(
                     )
                 }
                 val fills = composerFills()
+                ComposerSteer(
+                    visible = steerShown,
+                    label = "Steer",
+                    hint = "Steer sends now and interrupts the running turn.",
+                    enabled = !reader.sending && pendingPromptAction == null && !recordingPrompt,
+                    onSteer = submitSteer,
+                )
                 KitComposerPill(Modifier.testTag("composer-pill"), fill = MaterialTheme.colorScheme.surfaceContainer) {
                     Box {
                         if (imageUploading) {

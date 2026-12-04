@@ -498,6 +498,47 @@ class SessionReaderConnection(
         }
     }
 
+    suspend fun steerPrompt(text: String): PromptAdmission {
+        if (!multibotWritable) return PromptAdmission.Rejected(MultibotProtocol.READ_ONLY)
+        val connection = multibotConnection ?: return PromptAdmission.Rejected(MultibotProtocol.READ_ONLY)
+        val session = multibotSession ?: return PromptAdmission.Rejected(MultibotProtocol.READ_ONLY)
+        if (session.multibotAgent == "shell") return PromptAdmission.Rejected(MultibotProtocol.READ_ONLY)
+        val body = ChatMention.visible(text)
+        if (body.isBlank() || '\u0000' in body) return PromptAdmission.Rejected("Message is empty or invalid")
+        val options = MultibotOptions.sendable(_state.value.multibotOptions, session)
+        _state.update { it.copy(actionError = null) }
+        return try {
+            admitSteer(connection.steerSession(session, body, options))
+        } catch (rejected: MultibotProtocol.DaemonError) {
+            _state.update { it.copy(failedActions = it.failedActions + 1, actionError = rejected.message) }
+            PromptAdmission.Rejected(rejected.message)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (timeout: TimeoutCancellationException) {
+            _state.update { it.copy(failedActions = it.failedActions + 1, actionError = MultibotProtocol.UNKNOWN_DELIVERY) }
+            PromptAdmission.Rejected(MultibotProtocol.UNKNOWN_DELIVERY)
+        } catch (failure: Exception) {
+            _state.update { it.copy(failedActions = it.failedActions + 1, actionError = MultibotProtocol.UNKNOWN_DELIVERY) }
+            PromptAdmission.Rejected(MultibotProtocol.UNKNOWN_DELIVERY)
+        }
+    }
+
+    private fun admitSteer(status: MultibotProtocol.Event.PromptStatus): PromptAdmission = when (status.status) {
+        "failed" -> {
+            val message = status.detail.ifBlank { STEER_UNCONFIRMED }
+            _state.update { it.copy(failedActions = it.failedActions + 1, actionError = message) }
+            PromptAdmission.Rejected(message)
+        }
+        "sent", "forcing", "queued", "canceled", "cancelled" -> {
+            _state.update { it.copy(completedActions = it.completedActions + 1) }
+            PromptAdmission.Recorded(status.messageId)
+        }
+        else -> {
+            _state.update { it.copy(failedActions = it.failedActions + 1, actionError = STEER_UNCONFIRMED) }
+            PromptAdmission.Rejected(STEER_UNCONFIRMED)
+        }
+    }
+
     suspend fun editWaiting(messageId: String, text: String): QueuedEdit.Outcome =
         if (multibot) scope.async { editMultibotQueued(messageId, text) }.await()
         else historyConnection?.editWaiting(messageId, text) ?: QueuedEdit.Outcome.TooLate
@@ -1165,5 +1206,6 @@ class SessionReaderConnection(
         const val HISTORY_PAGE_WAIT_MS = 4_000L
         const val HISTORY_RETURN_MS = 1_200L
         const val LEGACY_FORCE_SEND_CODE = "bad_request"
+        const val STEER_UNCONFIRMED = "Steer sent, but the server did not confirm it"
     }
 }

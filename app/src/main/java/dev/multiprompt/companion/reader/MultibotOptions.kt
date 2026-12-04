@@ -119,6 +119,16 @@ object MultibotOptions {
         Choice("Full access", FULL_ACCESS),
     )
 
+    fun agentLabel(agent: String): String = when (agent) {
+        "claude" -> "Claude"
+        "codex" -> "Codex"
+        "antigravity" -> "Antigravity"
+        "pi" -> "Pi"
+        "cursor" -> "Cursor"
+        "shell" -> "Shell"
+        else -> agent
+    }
+
     val composerPermissionChoices: List<Choice<String>> = listOf(
         Choice("Ask", "ask"),
         Choice("Auto", "auto"),
