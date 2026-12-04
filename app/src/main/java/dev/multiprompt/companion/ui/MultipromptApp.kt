@@ -229,6 +229,7 @@ import dev.multiprompt.companion.account.frequentSessions
 import dev.multiprompt.companion.account.FAVORITES_SPLIT_ID
 import dev.multiprompt.companion.account.isFavoriteSession
 import dev.multiprompt.companion.account.isHiddenAsMuted
+import dev.multiprompt.companion.account.isHiddenFromInbox
 import dev.multiprompt.companion.account.isMutedSession
 import dev.multiprompt.companion.AppSection
 import dev.multiprompt.companion.computer.ComputerState
@@ -516,6 +517,12 @@ private fun AppScreens(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
             pinned = PinnedChats.isPinned(state.pinnedSessionKeys, readerSession),
             pinEnabled = PinnedChats.isPinned(state.pinnedSessionKeys, readerSession) ||
                 state.sessionBucket != SessionBucket.ARCHIVE,
+            inboxExcluded = SessionReadStore.key(readerSession.hostId, readerSession.name) in
+                state.syncedInboxExcludedSessionKeys,
+            onToggleInboxExcluded = {
+                val key = SessionReadStore.key(readerSession.hostId, readerSession.name)
+                viewModel.setSessionInboxExcluded(readerSession, key !in state.syncedInboxExcludedSessionKeys)
+            },
             onTogglePin = {
                 viewModel.setSessionPinned(readerSession, !PinnedChats.isPinned(state.pinnedSessionKeys, readerSession))
             },
@@ -565,6 +572,7 @@ private fun AppScreens(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
             onReattach = { viewModel.reattachReader(readerSession) },
             onSwitchAi = { to -> viewModel.switchAi(readerSession, to) },
             onSwitchMultibotHarness = { target -> viewModel.switchMultibotHarness(readerSession, target) },
+            onRestartMultibotSession = { session -> viewModel.restartMultibotSession(session) },
             onSendCrossSession = { targets, text -> viewModel.sendCrossSession(readerSession, targets, text) },
             onRestartNewest = { viewModel.restartNewest(readerSession) },
             onSessionInteraction = { viewModel.noteSessionInteraction(readerSession) },
@@ -689,6 +697,7 @@ private fun AppScreens(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
                     onSetFavorite = { session, _, value -> viewModel.setSessionFavorite(session, value) },
                     onSetPinned = viewModel::setSessionPinned,
                     onSetMuted = { session, _, value -> viewModel.setSessionMuted(session, value) },
+                    onSetInboxExcluded = viewModel::setSessionInboxExcluded,
                     onRefresh = viewModel::refresh,
                     onRefreshRooms = { viewModel.refreshRooms() },
                     onInboxVisibilityChanged = viewModel::setInboxVisible,
@@ -1438,6 +1447,7 @@ internal fun SessionsScreen(
     onSelectSection: (AppSection) -> Unit,
     onReleaseNotes: () -> Unit = { onSelectSection(AppSection.UPDATE) },
     onSetMuted: (TmuxSession, AccountTab?, Boolean) -> Unit = { _, _, _ -> },
+    onSetInboxExcluded: (TmuxSession, Boolean) -> Unit = { _, _ -> },
     onArchiveWorkspace: (String) -> Unit = {},
     onRestoreWorkspace: (String) -> Unit = {},
     onOpenRoom: (String) -> Unit = {},
@@ -2009,6 +2019,7 @@ internal fun SessionsScreen(
                         hibernatedKeys = state.syncedHibernatedSessionKeys,
                         dissolvedKeys = dissolvedKeys,
                         lifecycle = { session -> state.sessionLifecycles[SessionReadStore.key(session.hostId, session.name)] },
+                        isExcluded = { isHiddenFromInbox(it, state) },
                     )
                     Row(
                         Modifier.fillMaxWidth(),
@@ -2111,6 +2122,7 @@ internal fun SessionsScreen(
         lifecycle = { session -> state.sessionLifecycles[SessionReadStore.key(session.hostId, session.name)] },
     )
         .filterNot { isHiddenAsMuted(it, state) }
+        .filterNot { isHiddenFromInbox(it, state) }
         .filter { session ->
             InboxSplitFilter.accepts(
                 selectedWorkspaceId = state.selectedWorkspaceId,
@@ -2254,6 +2266,7 @@ internal fun SessionsScreen(
     val listSyncedUnfavorited = remember(state.syncedUnfavoritedSessionKeys) { state.syncedUnfavoritedSessionKeys }
     val listSyncedMuted = remember(state.syncedMutedSessionKeys) { state.syncedMutedSessionKeys }
     val listSyncedUnmuted = remember(state.syncedUnmutedSessionKeys) { state.syncedUnmutedSessionKeys }
+    val listSyncedInboxExcluded = remember(state.syncedInboxExcludedSessionKeys) { state.syncedInboxExcludedSessionKeys }
     val listWorkspaces = remember(state.workspaces, state.archivedWorkspaceIds) { state.activeWorkspaces }
     val listUnreadKeys = remember(state.unreadSessionKeys) { state.unreadSessionKeys }
     val listUnreadCounts = remember(state.unreadCounts) { state.unreadCounts }
@@ -2657,6 +2670,10 @@ internal fun SessionsScreen(
                                 onToggleMute = if (listSignedIn) {
                                     { onSetMuted(session, tab, !muted) }
                                 } else null,
+                                inboxExcluded = key in listSyncedInboxExcluded,
+                                onToggleInboxExcluded = if (listSignedIn) {
+                                    { onSetInboxExcluded(session, key !in listSyncedInboxExcluded) }
+                                } else null,
                                 onClick = { movedToDone = null; onOpen(session) },
                                 onOpenTerminal = { movedToDone = null; onOpenTerminal(session) },
                                 onArchive = {
@@ -3018,6 +3035,8 @@ private fun SessionCard(
     pinEnabled: Boolean = false,
     onTogglePin: (() -> Unit)? = null,
     searchCue: String? = null,
+    inboxExcluded: Boolean = false,
+    onToggleInboxExcluded: (() -> Unit)? = null,
 ) {
     var menuExpanded by remember(session.hostId, session.name) { mutableStateOf(false) }
     val dismissState = rememberSwipeToDismissBoxState(
@@ -3233,6 +3252,16 @@ private fun SessionCard(
                     onToggleMute?.let { toggle ->
                         KitMenuRow(
                             label = if (muted) "Unmute" else "Mute",
+                            onClick = {
+                                menuExpanded = false
+                                toggle()
+                            },
+                        )
+                    }
+                    onToggleInboxExcluded?.let { toggle ->
+                        KitMenuRow(
+                            label = if (inboxExcluded) "Show in Inbox" else "Never show in Inbox",
+                            modifier = Modifier.testTag("session-inbox-exclude"),
                             onClick = {
                                 menuExpanded = false
                                 toggle()
@@ -3649,6 +3678,7 @@ internal fun ReaderScreen(
     onReattach: () -> Unit = {},
     onSwitchAi: (String) -> Unit = {},
     onSwitchMultibotHarness: (MultibotHarnessChoice) -> Unit = {},
+    onRestartMultibotSession: (TmuxSession) -> Unit = {},
     onSendCrossSession: (List<MultibotMentions.Target>, String) -> Unit = { _, _ -> },
     onRestartNewest: () -> Unit = {},
     onSessionInteraction: () -> Unit,
@@ -3674,6 +3704,8 @@ internal fun ReaderScreen(
     pinned: Boolean = false,
     pinEnabled: Boolean = false,
     onTogglePin: (() -> Unit)? = null,
+    inboxExcluded: Boolean = false,
+    onToggleInboxExcluded: (() -> Unit)? = null,
     onRestore: () -> Unit = {},
     remoteImageLoader: (suspend (String) -> java.io.File?)? = null,
 ) = key(connection) {
@@ -4173,6 +4205,11 @@ internal fun ReaderScreen(
             }
         }
     }
+    val steerShown = remember(promptField, session.isMultibot, session.multibotAgent, working) {
+        derivedStateOf {
+            steerOffered(session.isMultibot, session.multibotAgent, working, promptField.value.text)
+        }
+    }
     val loadSkills = { connection.loadSkills(context.assets.open("native_skills.py").use { it.readBytes() }, session.workingDirectory) }
     val loadCommands = { connection.loadMultibotCommands() }
     val reloadSkills = if (session.isMultibot) loadCommands else loadSkills
@@ -4329,6 +4366,35 @@ internal fun ReaderScreen(
                     if (error == null) setPrompt("")
                     else android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_SHORT).show()
                 }
+            }
+        }
+    }
+    val submitSteer: () -> Unit = {
+        val draftText = promptField.value.text
+        if (draftText.isNotBlank() && !reader.sending && pendingPromptAction == null && !recordingPrompt) {
+            recordingPrompt = true
+            val actionCount = reader.completedActions
+            readerScope.launch {
+                val steered = connection.steerPrompt(ChatMention.annotate(draftText, mentionPicks, mentionChats))
+                when (steered) {
+                    is dev.multiprompt.companion.reader.PromptAdmission.Rejected ->
+                        android.widget.Toast.makeText(context, steered.reason, android.widget.Toast.LENGTH_SHORT).show()
+                    else -> {
+                        followRequest++
+                        if (promptField.value.text == draftText) {
+                            setPrompt("")
+                            mentionPicks = emptyList()
+                            imageAttachments = emptyList()
+                            replyTo = null
+                        }
+                        if (reader.completedActions == actionCount) {
+                            sendMarkPending = true
+                        }
+                        onSessionInteraction()
+                        onSessionInput()
+                    }
+                }
+                recordingPrompt = false
             }
         }
     }
@@ -4737,6 +4803,21 @@ internal fun ReaderScreen(
                                         },
                                     )
                                 }
+                                if (session.isMultibot && session.multibotAgent != "shell") {
+                                    KitMenuRow(
+                                        label = "Restart session",
+                                        modifier = Modifier.testTag("reader-restart-session"),
+                                        enabled = !reader.sending && !working,
+                                        onClick = {
+                                            if (reader.sending || working) {
+                                                android.widget.Toast.makeText(context, "Wait for the current turn before restarting.", android.widget.Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                menuExpanded = false
+                                                onRestartMultibotSession(session)
+                                            }
+                                        },
+                                    )
+                                }
                                 if (dev.multiprompt.companion.reader.FreshStart.supported(ChatHistoryProtocol.hostedProvider(session.agent, session.hostSessionId), session.hostSessionId)) {
                                     KitMenuRow(
                                         label = dev.multiprompt.companion.reader.FreshStart.LABEL,
@@ -4828,6 +4909,16 @@ internal fun ReaderScreen(
                                         if (hibernated) onWake() else hibernateDialogVisible = true
                                     },
                                 )
+                                onToggleInboxExcluded?.let { toggle ->
+                                    KitMenuRow(
+                                        label = if (inboxExcluded) "Show in Inbox" else "Never show in Inbox",
+                                        modifier = Modifier.testTag("session-inbox-exclude"),
+                                        onClick = {
+                                            menuExpanded = false
+                                            toggle()
+                                        },
+                                    )
+                                }
                                 KitMenuRow(
                                     label = if (archived) "Return to Inbox" else "Done",
                                     onClick = { menuExpanded = false; onArchiveToggle() },
@@ -5179,6 +5270,13 @@ internal fun ReaderScreen(
                     )
                 }
                 val fills = composerFills()
+                ComposerSteer(
+                    visible = steerShown,
+                    label = "Steer",
+                    hint = "Steer sends now and interrupts the running turn.",
+                    enabled = !reader.sending && pendingPromptAction == null && !recordingPrompt,
+                    onSteer = submitSteer,
+                )
                 KitComposerPill(Modifier.testTag("composer-pill"), fill = MaterialTheme.colorScheme.surfaceContainer) {
                     Box {
                         if (imageUploading) {
