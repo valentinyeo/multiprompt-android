@@ -32,6 +32,14 @@ object MultibotSyncExport {
             workspaceIds[workspace.name] = id
             val entity = entity(id, previous.workspaces[id], JSONObject().put("id", id).put("name", workspace.name), now) { value ->
                 value.put("name", workspace.name).put("position", workspace.position)
+                when (workspace.archived) {
+                    null -> Unit
+                    true -> value.put("archived", true)
+                    false -> {
+                        value.put("archived", false).put("snoozed", false)
+                        if (value.has("snoozed_until_ms")) value.remove("snoozed_until_ms")
+                    }
+                }
             }
             workspaces[entity.id] = entity
         }

@@ -231,7 +231,7 @@ data class SyncLocalRead(
     val waitingForPermission: Boolean = false,
 )
 
-data class SyncLocalWorkspace(val name: String, val position: Long)
+data class SyncLocalWorkspace(val name: String, val position: Long, val archived: Boolean? = null)
 
 data class SyncLocalGroup(val name: String, val workspaceName: String)
 

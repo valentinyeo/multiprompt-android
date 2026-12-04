@@ -1999,11 +1999,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val archived = workspaceStore.archive(workspaceId)
         _state.update { it.withArchivedWorkspaceIds(archived) }
         workspaceStore.saveSelectedSplitId(_state.value.selectedWorkspaceId)
+        noteWorkspaceArchiveChoice(workspaceId, archived = true)
     }
 
     fun restoreWorkspace(workspaceId: String) {
         val archived = workspaceStore.restore(workspaceId)
         _state.update { it.withArchivedWorkspaceIds(archived) }
+        noteWorkspaceArchiveChoice(workspaceId, archived = false)
+    }
+
+    private fun noteWorkspaceArchiveChoice(workspaceId: String, archived: Boolean) {
+        if (_state.value.syncedWorkspaces.none { it == workspaceId }) return
+        workspaceStore.setArchiveOverride(workspaceId, archived)
+        stageSyncedLocalChanges()
+        if (_state.value.signedIn) syncMultibot(accountGeneration)
     }
 
     fun noteSessionInteraction(session: TmuxSession) {
@@ -3574,6 +3583,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             syncedUnmuted = state.syncedUnmutedSessionKeys,
             syncedFrequentActivity = state.syncedFrequentActivity,
             syncedInboxSplits = state.syncedInboxSplits,
+            workspaceArchiveChoices = workspaceStore.archiveOverrides(),
             syncedInboxExcluded = state.syncedInboxExcludedSessionKeys,
             syncedInboxIncluded = state.syncedInboxIncludedSessionKeys,
         )
@@ -3629,7 +3639,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val iconPaths = applied.favicons.mapNotNull { (android, basename) ->
             run.iconFiles[basename]?.let { android to it }
         }.toMap()
-        if (iconPaths.isNotEmpty()) sessionReads.applySyncedFavicons(iconPaths)
+        val resolvedIcons = if (run.merged.sessionMeta.isNotEmpty() || run.merged.workspaces.isNotEmpty()) {
+            state.sessions.filter { it.isMultibot }.associate { session ->
+                val key = SessionReadStore.key(session.hostId, session.name)
+                val synced = applied.favicons[key]?.let(run.iconFiles::get) ?: sessionReads.syncedFavicon(session)
+                key to synced.takeIf { key in applied.favicons }
+            }
+        } else {
+            iconPaths
+        }
+        sessionReads.applySyncedFavicons(resolvedIcons)
+        val clearedFavicons = resolvedIcons.filterValues { it == null }.keys
         val pins = if (applied.pins.isEmpty()) state.pinnedSessionKeys else pinnedChats.applySynced(applied.pins)
         if (layout != null) publishAccountLayout()
         val collapsed = applied.sectionCollapse?.applyTo(state.collapsedSectionKeys)
@@ -3653,6 +3673,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .mapTo(mutableSetOf()) { it.first }
         val archived = plans.filterValues { it.archive != null }.keys
         val restored = plans.filterValues { it.restore }.keys
+        finishedWorkspaceArchiveChoices(applied)
         val archivedWorkspaces = applied.syncedWorkspaceNames.takeIf { it.isNotEmpty() }
             ?.let { workspaceStore.syncHidden(applied.hiddenWorkspaces) } ?: state.archivedWorkspaceIds
         _state.update { current ->
@@ -3663,7 +3684,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             ).copy(
                 hosts = hosts.load(),
                 pinnedSessionKeys = pins,
-                sessionFavicons = current.sessionFavicons + iconPaths,
+                sessionFavicons = (current.sessionFavicons - clearedFavicons) + iconPaths,
                 collapsedSectionKeys = collapsed ?: current.collapsedSectionKeys,
                 unreadSessionKeys = current.unreadSessionKeys - plans.keys + nowUnread,
                 unreadCounts = current.unreadCounts - (plans.keys - nowUnread),
@@ -3686,6 +3707,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (archivedWorkspaces != state.archivedWorkspaceIds || _state.value.selectedWorkspaceId != state.selectedWorkspaceId) {
             workspaceStore.saveSelectedSplitId(_state.value.selectedWorkspaceId)
         }
+    }
+
+    private fun finishedWorkspaceArchiveChoices(applied: SyncApplied) {
+        val overrides = workspaceStore.archiveOverrides()
+        if (overrides.isEmpty()) return
+        val hidden = applied.hiddenWorkspaces
+        val converged = overrides.filter { (name, archived) -> name in applied.syncedWorkspaceNames && (name in hidden) == archived }
+        if (converged.isNotEmpty()) workspaceStore.clearArchiveOverrides(converged.keys)
     }
 
     private fun loadCachedMultibotSnapshot(generation: Int) {
