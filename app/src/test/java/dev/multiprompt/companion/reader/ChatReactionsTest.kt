@@ -23,7 +23,7 @@ class ChatReactionsTest {
             assertEquals(row.getString("expected"), actual)
             assertEquals(emoji, ChatReactions.parse(actual!!)!!.emoji)
         }
-        assertNull(ChatReactions.parse("👍 to: Same first words"))
+        assertEquals(ChatReactions.Reaction(ChatReactions.Emoji.LIKE, null, "Same first words"), ChatReactions.parse("👍 to: Same first words"))
         assertNull(ChatReactions.parse("ordinary message"))
         assertNull(ChatReactions.format(ChatReactions.Emoji.LIKE, "id", " \n "))
     }
@@ -52,7 +52,7 @@ class ChatReactionsTest {
         val reply = message("msg_first", "Same first words")
         val unknown = ChatReactions.format(ChatReactions.Emoji.HEART, "not-loaded", reply.text)!!
         val wrong = ChatReactions.format(ChatReactions.Emoji.DISLIKE, reply.requestId, "Wrong quote")!!
-        for (line in listOf(unknown, wrong, "ordinary message", "👍 to: Same first words")) {
+        for (line in listOf(unknown, wrong, "ordinary message", "👍 to: Unmatched words")) {
             val raw = listOf(reply, message("user", line, "user"))
             val shown = ChatReactions.present(raw)
             assertEquals(raw, shown.messages)
@@ -64,7 +64,9 @@ class ChatReactionsTest {
         val before = listOf(message("user", line, "user"), reply)
         assertEquals(before, ChatReactions.present(before).messages)
         val ambiguous = listOf(reply, reply.copy(key = "other"), message("user", line, "user"))
-        assertEquals(ambiguous, ChatReactions.present(ambiguous).messages)
+        val ambiguousShown = ChatReactions.present(ambiguous)
+        assertEquals(listOf(reply, reply.copy(key = "other")), ambiguousShown.messages)
+        assertEquals(setOf(ChatReactions.Emoji.LIKE), ambiguousShown.badges["other"])
         val pending = listOf(reply, message("pending", line, "user").copy(pending = true))
         val failed = ChatReactions.present(pending, collapsePending = false)
         assertEquals(pending, failed.messages)
@@ -138,7 +140,7 @@ class ChatReactionsTest {
     fun quotesStayShortWithoutSplittingAnEmoji() {
         val line = ChatReactions.format(ChatReactions.Emoji.HEART, "id", "a".repeat(79) + "🙂 later")!!
         val quote = ChatReactions.parse(line)!!.quote
-        assertEquals("a".repeat(79), quote)
+        assertEquals("a".repeat(79) + "…", quote)
     }
 
     @Test
@@ -191,9 +193,9 @@ class ChatReactionsTest {
 
     @Test
     fun quotesNeverSplitASurrogatePairAndCollapseWhitespace() {
-        val text = "x ".repeat(38) + "🙂" + " end"
+        val text = "x ".repeat(39) + "🙂" + " end"
         val quote = ChatReactions.parse(ChatReactions.format(ChatReactions.Emoji.HEART, "id", text)!!)!!.quote
-        assertEquals("x ".repeat(38).trimEnd() + "…", quote)
+        assertEquals("x ".repeat(39).trimEnd() + "…", quote)
         assertTrue(quote, quote.endsWith("…"))
         assertTrue(quote, quote.length <= 80)
         val tight = ChatReactions.parse(ChatReactions.format(ChatReactions.Emoji.HEART, "id", "a".repeat(78) + "🙂 tail")!!)!!.quote
@@ -315,6 +317,14 @@ class ChatReactionsTest {
         val spoken = message("spoken", "👍 to: A reply that keeps its badge", "user")
         val later = message("later", "A later reply that starts the same", "assistant")
         val chained = listOf(reply, spoken, later)
-        assertEquals(chained, ChatReactions.present(chained).messages)
+        val chainedShown = ChatReactions.present(chained)
+        assertEquals(listOf(reply), chainedShown.messages)
+        assertEquals(setOf(ChatReactions.Emoji.LIKE), chainedShown.badges[reply.key])
+        val chainedSpoken = message("spoken2", "👍 to: 👍 to: A reply", "user")
+        val doubly = listOf(reply, spoken, chainedSpoken)
+        val doublyShown = ChatReactions.present(doubly)
+        assertEquals(listOf(reply, chainedSpoken), doublyShown.messages)
+        assertEquals(setOf(ChatReactions.Emoji.LIKE), doublyShown.badges[reply.key])
+        assertFalse(doublyShown.badges.containsKey(spoken.key))
     }
 }

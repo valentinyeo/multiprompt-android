@@ -168,8 +168,10 @@ object ChatReactions {
             message.copy(text = kept.joinToString("\n").trim('\n'))
         }
         val merged = linkedMapOf<String, Set<Emoji>>()
-        for ((index, has) in badges) {
+        for (index in messages.indices) {
+            if (hidden[index] || index in silent) continue
             val message = messages[index]
+            val has = badges[index].orEmpty()
             val requestId = message.requestId
             val adds = localAdds[message.key].orEmpty() + if (requestId.isEmpty()) emptySet() else localAdds[requestId].orEmpty()
             val removals = localRemovals[message.key].orEmpty() + if (requestId.isEmpty()) emptySet() else localRemovals[requestId].orEmpty()
