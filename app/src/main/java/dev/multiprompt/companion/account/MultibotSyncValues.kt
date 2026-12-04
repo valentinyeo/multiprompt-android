@@ -211,6 +211,7 @@ data class SyncLocalSession(
     val lastInputMs: Long?,
     val visits: List<Long>,
     val layoutOwned: Boolean = true,
+    val mutedExplicit: Boolean = layoutOwned,
 )
 
 data class SyncLocalState(

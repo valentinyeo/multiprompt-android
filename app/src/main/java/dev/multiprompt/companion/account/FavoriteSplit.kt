@@ -1,12 +1,34 @@
 package dev.multiprompt.companion.account
 
+import dev.multiprompt.companion.AppUiState
+import dev.multiprompt.companion.data.SessionReadStore
 import dev.multiprompt.companion.model.HostProfile
 import dev.multiprompt.companion.model.TmuxSession
 
 const val FAVORITES_SPLIT_ID = "\u0000favorites"
 
-fun isFavoriteSession(session: TmuxSession, layout: AccountLayout?, mapping: Map<Int, HostProfile>): Boolean =
-    layout?.let { AccountHostMap.tabFor(session, it, mapping) }?.favorite == true
+fun isFavoriteSession(
+    session: TmuxSession,
+    layout: AccountLayout?,
+    mapping: Map<Int, HostProfile>,
+    syncedFavorites: Set<String> = emptySet(),
+    syncedUnfavorited: Set<String> = emptySet(),
+): Boolean {
+    val key = SessionReadStore.key(session.hostId, session.name)
+    return when {
+        key in syncedFavorites -> true
+        key in syncedUnfavorited -> false
+        else -> layout?.let { AccountHostMap.tabFor(session, it, mapping) }?.favorite == true
+    }
+}
+
+fun isFavoriteSession(session: TmuxSession, state: AppUiState): Boolean = isFavoriteSession(
+    session,
+    state.accountLayout,
+    state.accountHosts,
+    state.syncedFavoriteSessionKeys,
+    state.syncedUnfavoritedSessionKeys,
+)
 
 fun inboxSplitIds(
     workspaceSplitIds: List<String?>,

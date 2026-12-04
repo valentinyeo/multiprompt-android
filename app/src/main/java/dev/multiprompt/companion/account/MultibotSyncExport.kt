@@ -51,17 +51,21 @@ object MultibotSyncExport {
         val sessionMeta = LinkedHashMap(previous.sessionMeta)
         local.sessions.forEach { session ->
             val defaults = JSONObject()
+            val activityOwned = session.lastInputMs != null || session.visits.isNotEmpty()
+            val timingsOwned = session.layoutOwned || activityOwned
             val entity = entity(session.key, previous.sessionMeta[session.key], defaults, now) { value ->
                 session.workspaceName?.let { name -> workspaceIds[name]?.let { value.put("workspace_id", it) } }
                 session.groupName?.let { name ->
                     groups.values.firstOrNull { !it.deleted && (it.liveObject()?.opt("name") as? String) == name }
                         ?.id?.let { value.put("group_id", it) }
                 }
+                if (session.layoutOwned && session.pinned) value.put("pinned", true)
+                if (session.layoutOwned || session.mutedExplicit) value.put("muted", session.muted)
                 if (session.layoutOwned) {
-                    if (session.pinned) value.put("pinned", true)
-                    value.put("muted", session.muted)
-                        .put("last_used_ms", session.lastUsedMs)
+                    value.put("last_used_ms", session.lastUsedMs)
                     session.face?.let { value.put("face", it) } ?: value.remove("face")
+                }
+                if (timingsOwned) {
                     session.lastInputMs?.let { value.put("last_input_ms", it) } ?: value.remove("last_input_ms")
                     if (session.visits.isEmpty()) value.remove("frequent_visits_ms")
                     else value.put("frequent_visits_ms", JSONArray(session.visits))

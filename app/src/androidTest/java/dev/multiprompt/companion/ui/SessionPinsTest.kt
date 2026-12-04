@@ -95,8 +95,8 @@ class SessionPinsTest {
                     onMarkUnread = {}, onToggleArchived = {}, onSelectSessionBucket = {}, onSelectWorkspace = {},
                     onSwitchWorkspace = {}, onMoveWorkspaceSplit = { _, _ -> }, onResetWorkspaceSplitOrder = {},
                     onCreateWorkspace = { null }, onMoveSession = { _, _ -> }, onRenameSession = { _, _ -> null },
-                    onSetFavorite = { tab, value ->
-                        state.value = state.value.copy(
+                    onSetFavorite = { _, tab, value ->
+                        if (tab != null) state.value = state.value.copy(
                             accountLayout = state.value.accountLayout!!.setFavorite(tab.identity, value)
                         )
                     }, onRefresh = {}, onSelectSection = {}, onForgetSession = {},
