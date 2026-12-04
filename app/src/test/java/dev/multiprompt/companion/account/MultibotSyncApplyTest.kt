@@ -338,7 +338,7 @@ class MultibotSyncApplyTest {
         val merged = SyncSnapshot(
             workspaces = mapOf(
                 "ws-gone" to SyncEntity("ws-gone", 20, 20, null),
-                workspace("ws-long", "x".repeat(40)) { put("snoozed", true) },
+                workspace("ws-long", "x".repeat(129)) { put("snoozed", true) },
             ),
         )
         val applied = MultibotSyncApply.apply(merged, listOf(profile), layout, mapping, listOf(session), now)
