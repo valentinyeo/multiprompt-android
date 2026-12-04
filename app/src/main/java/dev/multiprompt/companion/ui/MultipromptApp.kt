@@ -301,6 +301,9 @@ import dev.multiprompt.companion.update.UpdateState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import dev.multiprompt.companion.reader.MultibotTodoItem
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import dev.multiprompt.companion.upload.DeviceFile
@@ -569,6 +572,7 @@ private fun AppScreens(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
             onReattach = { viewModel.reattachReader(readerSession) },
             onSwitchAi = { to -> viewModel.switchAi(readerSession, to) },
             onSwitchMultibotHarness = { target -> viewModel.switchMultibotHarness(readerSession, target) },
+            onRestartMultibotSession = { session -> viewModel.restartMultibotSession(session) },
             onSendCrossSession = { targets, text -> viewModel.sendCrossSession(readerSession, targets, text) },
             onRestartNewest = { viewModel.restartNewest(readerSession) },
             onSessionInteraction = { viewModel.noteSessionInteraction(readerSession) },
@@ -2155,13 +2159,13 @@ internal fun SessionsScreen(
         onRefresh()
         onRefreshRooms()
     }
-    val doneWorkingCount = state.inboxSessions.count {
-        it.multibotWorking && SessionBucketFilter.inBucket(
-            it, SessionBucket.WAITING, state.archivedSessionKeys, state.syncedHibernatedSessionKeys, dissolvedKeys,
-            lifecycle = state.sessionLifecycles[SessionReadStore.key(it.hostId, it.name)],
+    val doneWorkingCount = DoneWorkingCount.count(state.inboxSessions) { session ->
+        SessionBucketFilter.inBucket(
+            session, SessionBucket.WAITING, state.archivedSessionKeys, state.syncedHibernatedSessionKeys, dissolvedKeys,
+            lifecycle = state.sessionLifecycles[SessionReadStore.key(session.hostId, session.name)],
         )
     }
-    val doneTitle = if (doneWorkingCount > 0) "Done · $doneWorkingCount working" else "Done"
+    val doneTitle = doneWorkingTitle(doneWorkingCount)
     LaunchedEffect(state.sessionBucket, state.selectedWorkspaceId, state.readerSession != null, state.terminalSession != null, inboxVisible) {
         movedToDone = null
     }
@@ -3655,6 +3659,7 @@ internal fun ReaderScreen(
     onReattach: () -> Unit = {},
     onSwitchAi: (String) -> Unit = {},
     onSwitchMultibotHarness: (MultibotHarnessChoice) -> Unit = {},
+    onRestartMultibotSession: (TmuxSession) -> Unit = {},
     onSendCrossSession: (List<MultibotMentions.Target>, String) -> Unit = { _, _ -> },
     onRestartNewest: () -> Unit = {},
     onSessionInteraction: () -> Unit,
@@ -3704,6 +3709,31 @@ internal fun ReaderScreen(
     val aiStopped = AiStopped.stopped(connection.agent, session.paneCommand, reader.aiRestartRequestedAtMillis, aiClockMillis)
     var workersOpen by remember(session.hostId, session.name) { mutableStateOf(false) }
     if (workersOpen) ActiveWorkersSheet(session.multibotSubworkers, session.multibotWorking) { workersOpen = false }
+    var chatInfoOpen by remember(session.hostId, session.name) { mutableStateOf(false) }
+    if (chatInfoOpen) ChatInfoSheet(
+        session = session,
+        hostLabel = hostLabel,
+        onDismiss = { chatInfoOpen = false },
+        optionsModel = reader.multibotOptions.model,
+        optionsEffort = reader.multibotOptions.effort,
+    )
+    var todoDrawerOpen by remember(session.hostId, session.name) { mutableStateOf(false) }
+    var sessionTodos by remember(session.hostId, session.name) { mutableStateOf(emptyList<MultibotTodoItem>()) }
+    LaunchedEffect(connection) {
+        connection.chatHistorySource.collectLatest { source ->
+            if (source == null) {
+                sessionTodos = emptyList()
+            } else {
+                source.state.map { it.history.multibotTodos }.distinctUntilChanged().collect { sessionTodos = it }
+            }
+        }
+    }
+    if (todoDrawerOpen) TodoDrawerSheet(
+        todos = sessionTodos,
+        onDismiss = { todoDrawerOpen = false },
+        doneTotal = session.multibotTodosDone,
+        totalTotal = session.multibotTodosTotal,
+    )
     var terminalCommandNotice by remember(session.hostId, session.name) { mutableStateOf<String?>(null) }
     val transcript = reader.transcript.takeUnless { technicalMode }
     val historyAgent = session.isMultibot || ChatHistoryProtocol.supports(session.agent, session.hostSessionId)
@@ -4156,6 +4186,11 @@ internal fun ReaderScreen(
             }
         }
     }
+    val steerShown = remember(promptField, session.isMultibot, session.multibotAgent, working) {
+        derivedStateOf {
+            steerOffered(session.isMultibot, session.multibotAgent, working, promptField.value.text)
+        }
+    }
     val loadSkills = { connection.loadSkills(context.assets.open("native_skills.py").use { it.readBytes() }, session.workingDirectory) }
     val loadCommands = { connection.loadMultibotCommands() }
     val reloadSkills = if (session.isMultibot) loadCommands else loadSkills
@@ -4312,6 +4347,35 @@ internal fun ReaderScreen(
                     if (error == null) setPrompt("")
                     else android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_SHORT).show()
                 }
+            }
+        }
+    }
+    val submitSteer: () -> Unit = {
+        val draftText = promptField.value.text
+        if (draftText.isNotBlank() && !reader.sending && pendingPromptAction == null && !recordingPrompt) {
+            recordingPrompt = true
+            val actionCount = reader.completedActions
+            readerScope.launch {
+                val steered = connection.steerPrompt(ChatMention.annotate(draftText, mentionPicks, mentionChats))
+                when (steered) {
+                    is dev.multiprompt.companion.reader.PromptAdmission.Rejected ->
+                        android.widget.Toast.makeText(context, steered.reason, android.widget.Toast.LENGTH_SHORT).show()
+                    else -> {
+                        followRequest++
+                        if (promptField.value.text == draftText) {
+                            setPrompt("")
+                            mentionPicks = emptyList()
+                            imageAttachments = emptyList()
+                            replyTo = null
+                        }
+                        if (reader.completedActions == actionCount) {
+                            sendMarkPending = true
+                        }
+                        onSessionInteraction()
+                        onSessionInput()
+                    }
+                }
+                recordingPrompt = false
             }
         }
     }
@@ -4720,6 +4784,21 @@ internal fun ReaderScreen(
                                         },
                                     )
                                 }
+                                if (session.isMultibot && session.multibotAgent != "shell") {
+                                    KitMenuRow(
+                                        label = "Restart session",
+                                        modifier = Modifier.testTag("reader-restart-session"),
+                                        enabled = !reader.sending && !working,
+                                        onClick = {
+                                            if (reader.sending || working) {
+                                                android.widget.Toast.makeText(context, "Wait for the current turn before restarting.", android.widget.Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                menuExpanded = false
+                                                onRestartMultibotSession(session)
+                                            }
+                                        },
+                                    )
+                                }
                                 if (dev.multiprompt.companion.reader.FreshStart.supported(ChatHistoryProtocol.hostedProvider(session.agent, session.hostSessionId), session.hostSessionId)) {
                                     KitMenuRow(
                                         label = dev.multiprompt.companion.reader.FreshStart.LABEL,
@@ -4745,6 +4824,23 @@ internal fun ReaderScreen(
                                 }
                                 KitDivider()
                                 KitSectionLabel("Session")
+                                if (session.isMultibot) {
+                                    KitMenuRow(
+                                        label = "Chat info",
+                                        modifier = Modifier.testTag("reader-chat-info"),
+                                        onClick = { menuExpanded = false; chatInfoOpen = true },
+                                    )
+                                }
+                                if (session.isMultibot && (sessionTodos.isNotEmpty() || session.multibotTodosTotal > 0)) {
+                                    KitMenuRow(
+                                        label = todoMenuLabel(
+                                            done = if (sessionTodos.isEmpty()) session.multibotTodosDone else sessionTodos.count { it.status == "completed" },
+                                            total = if (sessionTodos.isEmpty()) session.multibotTodosTotal else sessionTodos.size,
+                                        ),
+                                        modifier = Modifier.testTag("reader-todo-drawer"),
+                                        onClick = { menuExpanded = false; todoDrawerOpen = true },
+                                    )
+                                }
                                 if (session.multibotSubworkers.isNotEmpty()) {
                                     KitMenuRow(label = "Active workers", onClick = { menuExpanded = false; workersOpen = true })
                                 }
@@ -5155,6 +5251,13 @@ internal fun ReaderScreen(
                     )
                 }
                 val fills = composerFills()
+                ComposerSteer(
+                    visible = steerShown,
+                    label = "Steer",
+                    hint = "Steer sends now and interrupts the running turn.",
+                    enabled = !reader.sending && pendingPromptAction == null && !recordingPrompt,
+                    onSteer = submitSteer,
+                )
                 KitComposerPill(Modifier.testTag("composer-pill"), fill = MaterialTheme.colorScheme.surfaceContainer) {
                     Box {
                         if (imageUploading) {

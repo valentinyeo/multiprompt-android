@@ -72,6 +72,10 @@ internal object SessionCacheCodec {
                         multibotArchiveKillProcess = item.optBoolean("multibotArchiveKillProcess"),
                         multibotUpdatedAtMs = item.optLong("multibotUpdatedAtMs"),
                         multibotRepoFaviconHash = item.optString("multibotRepoFaviconHash").takeIf { it.isNotEmpty() },
+                        multibotContextTokens = if (item.isNull("multibotContextTokens")) null else item.getLong("multibotContextTokens"),
+                        multibotContextLimit = if (item.isNull("multibotContextLimit")) null else item.getLong("multibotContextLimit"),
+                        multibotTodosDone = item.optInt("multibotTodosDone"),
+                        multibotTodosTotal = item.optInt("multibotTodosTotal"),
                         multibotSubworkers = item.optJSONArray("multibotSubworkers")?.let { workers ->
                             (0 until workers.length()).map { workerIndex ->
                                 val worker = workers.getJSONObject(workerIndex)
@@ -130,6 +134,10 @@ internal object SessionCacheCodec {
                     .put("multibotArchiveKillProcess", session.multibotArchiveKillProcess)
                     .put("multibotUpdatedAtMs", session.multibotUpdatedAtMs)
                     .put("multibotRepoFaviconHash", session.multibotRepoFaviconHash)
+                    .put("multibotContextTokens", session.multibotContextTokens)
+                    .put("multibotContextLimit", session.multibotContextLimit)
+                    .put("multibotTodosDone", session.multibotTodosDone)
+                    .put("multibotTodosTotal", session.multibotTodosTotal)
                     .put("multibotSubworkers", JSONArray().apply {
                         session.multibotSubworkers.forEach { worker ->
                             put(JSONObject().put("pid", worker.pid).put("label", worker.label)
