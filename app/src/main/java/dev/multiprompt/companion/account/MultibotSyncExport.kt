@@ -152,13 +152,12 @@ object MultibotSyncExport {
             local == null -> previous?.takeIf { leftWaiting(read, it) }?.let { tombstone(read.key, it, now) }
             local.snoozed -> null
             else -> {
-                val earlier = previous?.liveObject()
                 val fresh = JSONObject().put("archived_at_ms", local.archivedAtMs)
                     .put("last_activity_ms", local.lastActivitySeconds.coerceAtLeast(0L) * 1000)
                     .put("last_assistant_id", local.lastAssistantId ?: JSONObject.NULL)
-                    .put("was_unread", earlier?.opt("was_unread") == true)
-                    .put("quiet_at_archive", earlier?.opt("quiet_at_archive") == true)
-                    .put("approval_at_archive", read.waitingForPermission || earlier?.opt("approval_at_archive") == true)
+                    .put("was_unread", false)
+                    .put("quiet_at_archive", false)
+                    .put("approval_at_archive", read.waitingForPermission)
                 val clock = if (previous == null || previous.deleted) local.archivedAtMs else now
                 entity(read.key, previous, fresh, clock) { value ->
                     if (safeClock(value.opt("archived_at_ms")) != local.archivedAtMs) {

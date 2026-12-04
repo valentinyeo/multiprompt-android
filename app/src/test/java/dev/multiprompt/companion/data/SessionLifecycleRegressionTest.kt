@@ -413,8 +413,8 @@ class SessionLifecycleRegressionTest {
         val remote = chat()
         val snapshot = SyncSnapshot(
             sessionMeta = mapOf(
-                "v:claude:work" to SyncEntity(
-                    "v:claude:work",
+                canonical to SyncEntity(
+                    canonical,
                     now,
                     null,
                     JSONObject()
@@ -442,8 +442,8 @@ class SessionLifecycleRegressionTest {
         val remote = chat()
         val snapshot = SyncSnapshot(
             sessionMeta = mapOf(
-                "v:claude:work" to SyncEntity(
-                    "v:claude:work",
+                canonical to SyncEntity(
+                    canonical,
                     now,
                     null,
                     JSONObject().put("hibernated_indefinitely", true).put("dissolved_at_ms", now),
