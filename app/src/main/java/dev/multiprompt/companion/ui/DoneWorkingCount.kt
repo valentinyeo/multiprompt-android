@@ -1,6 +1,6 @@
 package dev.multiprompt.companion.ui
 
-import dev.multiprompt.companion.data.SessionBucket
+import dev.multiprompt.companion.SessionBucket
 import dev.multiprompt.companion.data.SessionBucketFilter
 import dev.multiprompt.companion.model.TmuxSession
 
