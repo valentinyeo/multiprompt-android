@@ -26,6 +26,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -294,9 +295,42 @@ internal fun ChatHistoryList(
     showToolCalls: Boolean = false,
 ) {
     if (TypingProbe.enabled) SideEffect { TypingProbe.composed("ChatHistoryList") }
-    val presentation = remember(messages, agent, collapsePendingReactions) {
-        if (agent == AgentKind.CLAUDE) ChatReactions.present(messages, collapsePendingReactions)
-        else ChatReactions.Presentation(messages, emptyMap())
+    val reactionAdds = remember(sessionName) { mutableStateMapOf<String, Set<ChatReactions.Emoji>>() }
+    val reactionRemovals = remember(sessionName) { mutableStateMapOf<String, Set<ChatReactions.Emoji>>() }
+    val localAdds = reactionAdds.toMap()
+    val localRemovals = reactionRemovals.toMap()
+    val serverBadges = remember(messages, collapsePendingReactions) {
+        ChatReactions.present(messages, collapsePendingReactions).badges
+    }
+    val presentation = remember(messages, collapsePendingReactions, localAdds, localRemovals) {
+        ChatReactions.present(messages, collapsePendingReactions, localAdds, localRemovals)
+    }
+    val react: ((ChatHistoryMessage, ChatReactions.Emoji) -> Unit)? = onReaction?.let { send ->
+        { message, emoji ->
+            val requestId = message.requestId
+            val server = serverBadges[message.key].orEmpty() + if (requestId.isEmpty()) emptySet() else serverBadges[requestId].orEmpty()
+            val (adds, removals) = ChatReactions.toggle(
+                currentShown = presentation.badges[message.key].orEmpty(),
+                serverHas = server,
+                localAdds = localAdds[message.key].orEmpty(),
+                localRemovals = localRemovals[message.key].orEmpty(),
+                emoji = emoji,
+            )
+            if (adds.isEmpty()) reactionAdds.remove(message.key) else reactionAdds[message.key] = adds
+            if (removals.isEmpty()) reactionRemovals.remove(message.key) else reactionRemovals[message.key] = removals
+            send(message, emoji)
+        }
+    }
+    LaunchedEffect(serverBadges) {
+        reactionAdds.keys.toList().forEach { key ->
+            val server = serverBadges[key].orEmpty()
+            val kept = reactionAdds[key].orEmpty() - server
+            if (kept.isEmpty()) reactionAdds.remove(key) else if (kept != reactionAdds[key].orEmpty()) reactionAdds[key] = kept
+        }
+        reactionRemovals.keys.toList().forEach { key ->
+            val kept = reactionRemovals[key].orEmpty() intersect serverBadges[key].orEmpty()
+            if (kept.isEmpty()) reactionRemovals.remove(key) else if (kept != reactionRemovals[key].orEmpty()) reactionRemovals[key] = kept
+        }
     }
     val visible = remember(presentation.messages, showToolCalls) { MultibotToolVisibility.project(presentation.messages, showToolCalls) }
     val liveTools = remember(presentation.messages, showToolCalls) {
@@ -461,8 +495,8 @@ internal fun ChatHistoryList(
                     key = message.key, highlighted = highlightedKey == message.key,
                     onJump = { pendingJump = ReplyJump(message, it) },
                     reactions = presentation.badges[message.key].orEmpty(),
-                    onReaction = if (agent == AgentKind.CLAUDE && message.role == "assistant" && onReaction != null) {
-                        { emoji -> onReaction(message, emoji) }
+                    onReaction = if (react != null && !message.pending && message.text.isNotBlank() && message.delivery != ChatHistory.NOT_SENT) {
+                        { emoji -> react(message, emoji) }
                     } else null,
                     delivery = message.delivery?.takeIf { it in FAILURE_LABELS || it == PendingPrompts.WAITING_LABEL },
                     notSentDetail = message.notSentDetail?.takeIf { message.delivery == ChatHistory.NOT_SENT },
