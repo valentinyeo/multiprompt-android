@@ -137,7 +137,6 @@ internal fun RoomEditorSheet(
                     showError = true
                 }
             },
-            enabled = canSubmit,
             modifier = Modifier.fillMaxWidth(),
         )
         KitSecondaryButton("Cancel", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
