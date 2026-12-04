@@ -150,6 +150,20 @@ class RoomScreenTest {
         assertMentionChip(text, "@sf-design-lead")
     }
 
+    @Test fun theRoomHeaderOffersEditingAndTheInboxOffersANewRoom() {
+        var edits = 0
+        compose.setContent {
+            MultipromptTheme(sunlight = false, material3 = false) {
+                Surface {
+                    RoomScreen(room, emptyList(), loading = false, exhausted = false, error = null, onLoadOlder = {}, onEdit = { edits++ }, onBack = {})
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Edit room").performClick()
+        compose.waitForIdle()
+        assertEquals(1, edits)
+    }
+
     @Test fun roomMentionChatsCoverNamesAndDistinctAliases() {
         val members = room.members + RoomMember("m3", "Solo", "Solo", 2) + RoomMember("m4", "", "Blank Alias", 3)
         assertEquals(

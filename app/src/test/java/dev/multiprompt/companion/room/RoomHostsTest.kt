@@ -9,7 +9,7 @@ class RoomHostsTest {
     private val hetzner = HostProfile("h", "Hetzner", "hetzner.example", username = "valentin", keySecretId = "key")
     private val contabo = HostProfile("c", "Contabo", "contabo.example", username = "valentin", keySecretId = "key")
 
-    private fun room(id: String) = RoomEntry(id, id, 1, emptyList())
+    private fun room(id: String, updatedAt: Long = 1) = RoomEntry(id, id, updatedAt, emptyList())
 
     @Test
     fun everyServerIsAskedForRoomsOnce() {

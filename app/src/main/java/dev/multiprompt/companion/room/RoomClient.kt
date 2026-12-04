@@ -1,11 +1,25 @@
 package dev.multiprompt.companion.room
 
-import org.json.JSONArray
-import org.json.JSONObject
+import dev.multiprompt.companion.reader.MultibotProtocol
+import dev.multiprompt.companion.reader.RoomMessage
+import dev.multiprompt.companion.reader.RoomSummary
 
-data class RoomMemberEntry(val id: String, val alias: String, val displayName: String, val sessionIdentity: String)
+data class RoomMemberEntry(
+    val id: String,
+    val alias: String,
+    val displayName: String,
+    val agent: String,
+)
 
-data class RoomEntry(val id: String, val name: String, val revision: Int, val members: List<RoomMemberEntry>, val hostId: String = "")
+data class RoomEntry(
+    val id: String,
+    val name: String,
+    val updatedAtMs: Long,
+    val members: List<RoomMemberEntry>,
+    val lastPreview: String? = null,
+    val messageCount: Int = 0,
+    val hostId: String = "",
+)
 
 data class RoomEvent(
     val seq: Long,
@@ -16,131 +30,75 @@ data class RoomEvent(
     val parentEventId: String? = null,
 )
 
-data class RoomCapabilities(val hostUuid: String, val liveSend: Boolean)
-
 data class RoomPage(val events: List<RoomEvent>, val nextAfter: Long)
 
-data class RoomDelivery(val deliverySeq: Long, val eventId: String, val memberId: String, val status: String)
+data class RoomCandidate(val sessionId: String, val name: String, val agent: String, val color: Int = 0)
 
-class RoomClient(private val wire: RoomWire) : AutoCloseable {
-    private var host: String? = null
+data class RoomEditorTarget(
+    val hostId: String,
+    val hostLabel: String,
+    val roomId: String?,
+    val name: String,
+    val members: List<String>,
+    val candidates: List<RoomCandidate>,
+) {
+    val editing: Boolean get() = roomId != null
+}
 
-    suspend fun capabilities(): RoomCapabilities {
-        val result = call(JSONObject().put("op", "capabilities").put("room_messages", 1))
-        val uuid = result.optString("host_uuid").takeIf { it.isNotBlank() }
-            ?: throw RoomFailure("missing_host_uuid")
-        host = uuid
-        val live = result.optBoolean("live_send", false) && result.optInt("room_reply_protocol", 0) == 1
-        return RoomCapabilities(uuid, live)
-    }
+object RoomMapping {
+    const val HUMAN = "human"
+    const val REPLY = "agent_reply"
 
-    suspend fun hostUuid(): String = capabilities().hostUuid
+    fun summary(source: RoomSummary, hostId: String = ""): RoomEntry = RoomEntry(
+        id = source.id,
+        name = source.name,
+        updatedAtMs = source.updatedAtMs,
+        members = source.members.map { RoomMemberEntry(it.sessionId, it.alias, it.displayName, it.agent) },
+        lastPreview = source.lastPreview,
+        messageCount = source.messageCount,
+        hostId = hostId,
+    )
 
-    suspend fun rooms(limit: Int = 100): List<RoomEntry> {
-        val result = call(JSONObject().put("op", "list").put("after", 0).put("through", JSONObject.NULL).put("limit", limit))
-        val rows = result.optJSONArray("rooms") ?: throw RoomFailure("missing_rooms")
-        return (0 until rows.length()).mapNotNull { index ->
-            val row = rows.optJSONObject(index) ?: return@mapNotNull null
-            val id = row.optString("id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val name = row.optString("name").takeIf { it.isNotBlank() } ?: id
-            RoomEntry(id, name, row.optInt("revision"), emptyList())
-        }
-    }
+    fun event(source: RoomMessage): RoomEvent = RoomEvent(
+        seq = source.seq,
+        type = if (source.fromHuman) HUMAN else REPLY,
+        text = source.text,
+        memberId = source.senderSessionId,
+        id = source.id,
+    )
 
-    suspend fun members(roomId: String): RoomEntry {
-        val result = call(JSONObject().put("op", "snapshot").put("room_id", roomId))
-        val room = result.optJSONObject("room") ?: result
-        val rows = room.optJSONArray("members")
-        val members = (0 until (rows?.length() ?: 0)).mapNotNull { index ->
-            val member = rows?.optJSONObject(index) ?: return@mapNotNull null
-            val alias = member.optString("alias").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val name = member.optString("display_name").takeIf { it.isNotBlank() } ?: alias
-            RoomMemberEntry(member.optString("id"), alias, name, member.optString("session_identity"))
-        }
-        return RoomEntry(
-            room.optString("id", roomId),
-            room.optString("name", roomId),
-            room.optInt("revision"),
-            members,
-        )
-    }
+    fun merged(existing: List<RoomEvent>, incoming: List<RoomEvent>): List<RoomEvent> =
+        (existing + incoming).distinctBy { it.id ?: "seq:${it.seq}" }.sortedBy { it.seq }
 
-    suspend fun events(roomId: String, after: Long = 0L, limit: Int = 40): RoomPage {
-        val result = call(JSONObject().put("op", "events").put("room_id", roomId).put("after", after).put("limit", limit))
-        val rows = result.optJSONArray("events") ?: throw RoomFailure("missing_events")
-        val events = (0 until rows.length()).mapNotNull { index ->
-            val row = rows.optJSONObject(index) ?: return@mapNotNull null
-            val type = row.optString("type").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            RoomEvent(
-                seq = row.optLong("seq"),
-                type = type,
-                text = row.optString("text"),
-                memberId = row.optString("member_id").takeIf { it.isNotBlank() },
-                id = row.optString("id").takeIf { it.isNotBlank() },
-                parentEventId = row.optString("parent_event_id").takeIf { it.isNotBlank() },
+    fun apply(rooms: List<RoomEntry>, event: MultibotProtocol.Event, hostId: String): List<RoomEntry>? = when (event) {
+        is MultibotProtocol.Event.Rooms ->
+            event.rooms.map { summary(it, hostId) }.sortedByDescending { it.updatedAtMs }
+        is MultibotProtocol.Event.RoomCreated -> rooms.upsert(summary(event.room, hostId))
+        is MultibotProtocol.Event.RoomUpdated -> rooms.upsert(summary(event.room, hostId))
+        is MultibotProtocol.Event.RoomDeleted -> rooms.filterNot { it.id == event.roomId }
+        is MultibotProtocol.Event.RoomMessageAppend -> rooms.map { room ->
+            if (room.id != event.roomId) room else room.copy(
+                updatedAtMs = maxOf(room.updatedAtMs, event.message.timestampMs),
+                messageCount = room.messageCount + 1,
+                lastPreview = event.message.text.trim().take(140).ifBlank { room.lastPreview },
             )
-        }
-        return RoomPage(events, result.optLong("next_after", after))
+        }.sortedByDescending { it.updatedAtMs }
+        else -> null
     }
 
-    suspend fun revision(roomId: String): Int = members(roomId).revision
+    private fun List<RoomEntry>.upsert(room: RoomEntry): List<RoomEntry> =
+        (filterNot { it.id == room.id && it.hostId == room.hostId } + room).sortedByDescending { it.updatedAtMs }
+}
 
-    suspend fun postHuman(roomId: String, expectedRevision: Int, text: String, recipients: List<String>, commandId: String): Long {
-        val result = call(
-            JSONObject()
-                .put("op", "post_human")
-                .put("command_id", commandId)
-                .put("room_id", roomId)
-                .put("expected_revision", expectedRevision)
-                .put("text", text)
-                .put("recipients", JSONArray(recipients)),
-        )
-        return result.optJSONObject("event")?.optLong("seq") ?: 0L
-    }
+object RoomDraft {
+    const val NAME_REQUIRED = "Enter a room name"
+    const val MEMBERS_REQUIRED = "Pick at least one chat"
 
-    suspend fun deliveries(roomId: String, after: Long = 0L, limit: Int = 40): List<RoomDelivery> {
-        val result = call(
-            JSONObject()
-                .put("op", "deliveries")
-                .put("room_id", roomId)
-                .put("after", after)
-                .put("through", JSONObject.NULL)
-                .put("limit", limit),
-        )
-        val rows = result.optJSONArray("deliveries") ?: throw RoomFailure("missing_deliveries")
-        return (0 until rows.length()).mapNotNull { index ->
-            val row = rows.optJSONObject(index) ?: return@mapNotNull null
-            RoomDelivery(
-                deliverySeq = row.optLong("delivery_seq"),
-                eventId = row.optString("event_id"),
-                memberId = row.optString("member_id"),
-                status = row.optString("status"),
-            )
-        }
-    }
+    fun nameError(name: String): String? = if (name.isBlank()) NAME_REQUIRED else null
 
-    suspend fun agentReply(roomId: String, parentEventId: String, memberId: String, responseId: String, text: String): Long {
-        val result = call(
-            JSONObject()
-                .put("op", "agent_reply")
-                .put("command_id", java.util.UUID.randomUUID().toString())
-                .put("room_id", roomId)
-                .put("parent_event_id", parentEventId)
-                .put("member_id", memberId)
-                .put("response_id", responseId)
-                .put("text", text),
-        )
-        return result.optJSONObject("event")?.optLong("seq") ?: 0L
-    }
+    fun membersError(selected: Collection<String>): String? = if (selected.isEmpty()) MEMBERS_REQUIRED else null
 
-    private suspend fun call(request: JSONObject): JSONObject {
-        host?.let { if (request.optString("op") != "capabilities") request.put("host_uuid", it) }
-        val response = wire.call(request)
-        if (!response.optBoolean("ok", false)) {
-            throw RoomFailure(response.optString("error").ifBlank { "unknown" })
-        }
-        return response.optJSONObject("result") ?: JSONObject()
-    }
+    fun valid(name: String, selected: Collection<String>): Boolean = name.isNotBlank() && selected.isNotEmpty()
 
-    override fun close() = wire.close()
+    fun renamed(name: String, members: List<String>): String? = name.trim().takeIf { it.isNotEmpty() && members.isNotEmpty() }
 }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -40,6 +41,12 @@ internal data class RoomMember(val id: String, val alias: String, val name: Stri
 internal data class RoomSummary(val id: String, val name: String, val members: List<RoomMember>)
 
 internal data class RoomLine(val seq: Long, val author: RoomMember?, val text: String)
+
+internal fun roomSummary(entry: dev.multiprompt.companion.room.RoomEntry): RoomSummary = RoomSummary(
+    entry.id,
+    entry.name,
+    entry.members.mapIndexed { index, member -> RoomMember(member.id, member.alias, member.displayName, index) },
+)
 
 internal fun roomLines(events: List<dev.multiprompt.companion.room.RoomEvent>, members: List<RoomMember>): List<RoomLine> {
     val shown = events.filter { it.text.isNotBlank() }.distinctBy { it.id ?: "seq:${it.seq}" }.sortedBy { it.seq }
@@ -135,6 +142,7 @@ internal fun RoomScreen(
     onSend: (String) -> Unit = {},
     sending: Boolean = false,
     sent: Int = 0,
+    onEdit: (() -> Unit)? = null,
     onBack: () -> Unit,
 ) {
     var draft by remember { mutableStateOf(TextFieldValue("")) }
@@ -162,6 +170,9 @@ internal fun RoomScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            if (onEdit != null) {
+                KitRoundButton(onClick = onEdit, icon = Icons.Default.Edit, description = "Edit room", modifier = Modifier.minimumInteractiveComponentSize())
             }
         }
         Row(

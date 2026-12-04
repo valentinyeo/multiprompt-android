@@ -12,7 +12,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
-class RoomClientTest {
+class LegacyRoomClientTest {
     private class FakeWire(private val answers: MutableList<JSONObject>) : RoomWire {
         val requests = mutableListOf<JSONObject>()
         var closed = false
@@ -27,10 +27,15 @@ class RoomClientTest {
 
     private fun ok(result: JSONObject) = JSONObject().put("ok", true).put("result", result)
 
+    private fun capabilities(live: Boolean = false, storeOnly: Boolean = true) = ok(
+        JSONObject().put("host_uuid", "u-1").put("store_only", storeOnly)
+            .put("live_send", live).put("room_reply_protocol", if (live) 1 else 0),
+    )
+
     @Test fun roomsComeBackWithTheirMembers() {
         val wire = FakeWire(
             mutableListOf(
-                ok(JSONObject().put("room_protocol", 1).put("host_uuid", "u-1").put("store_only", true)),
+                capabilities(),
                 ok(
                     JSONObject().put("through", 4).put("next_after", 2)
                         .put(
@@ -49,7 +54,7 @@ class RoomClientTest {
                 ok(JSONObject().put("room", JSONObject().put("id", "r-2").put("name", "Money").put("revision", 2).put("members", org.json.JSONArray()))),
             ),
         )
-        val client = RoomClient(wire)
+        val client = LegacyRoomClient(wire)
         assertEquals("u-1", runBlocking { client.hostUuid() })
         val rooms = runBlocking { client.rooms() }
         assertEquals(listOf("r-1", "r-2"), rooms.map { it.id })
@@ -65,7 +70,7 @@ class RoomClientTest {
     @Test fun theClientOptsIntoRoomRepliesAndNamesItsHostOnEveryCall() {
         val wire = FakeWire(
             mutableListOf(
-                ok(JSONObject().put("host_uuid", "u-1").put("store_only", false).put("live_send", true).put("room_reply_protocol", 1)),
+                capabilities(live = true, storeOnly = false),
                 ok(
                     JSONObject().put("next_after", 3).put(
                         "events",
@@ -76,7 +81,7 @@ class RoomClientTest {
                 ),
             ),
         )
-        val client = RoomClient(wire)
+        val client = LegacyRoomClient(wire)
         val capabilities = runBlocking { client.capabilities() }
         assertTrue(capabilities.liveSend)
         assertEquals(1, wire.requests[0].getInt("room_messages"))
@@ -89,12 +94,12 @@ class RoomClientTest {
 
     @Test fun anOldStoreWithoutReplyCollectionCannotSend() {
         val wire = FakeWire(mutableListOf(ok(JSONObject().put("host_uuid", "u-1").put("store_only", true).put("live_send", false))))
-        assertTrue(!runBlocking { RoomClient(wire).capabilities() }.liveSend)
+        assertTrue(!runBlocking { LegacyRoomClient(wire).capabilities() }.liveSend)
     }
 
     @Test fun aStoreThatRefusesTheRequestSaysWhy() {
         val wire = FakeWire(mutableListOf(JSONObject().put("ok", false).put("error", "different_host")))
-        val failure = runCatching { runBlocking { RoomClient(wire).hostUuid() } }.exceptionOrNull()
+        val failure = runCatching { runBlocking { LegacyRoomClient(wire).hostUuid() } }.exceptionOrNull()
         assertTrue(failure is RoomFailure)
         assertEquals("different_host", (failure as RoomFailure).code)
     }

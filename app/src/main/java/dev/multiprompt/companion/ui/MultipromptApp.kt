@@ -708,6 +708,11 @@ private fun AppScreens(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
                     onCloseRoom = viewModel::closeRoom,
                     onLoadOlderRoomEvents = viewModel::loadOlderRoomEvents,
                     onSendRoomMessage = viewModel::sendRoomMessage,
+                    onOpenRoomEditor = viewModel::openRoomEditor,
+                    onDismissRoomEditor = viewModel::dismissRoomEditor,
+                    onCreateRoom = viewModel::createRoom,
+                    onUpdateRoom = viewModel::updateRoom,
+                    onDeleteRoom = viewModel::deleteRoom,
                     onForgetSession = viewModel::forgetSession,
                     onStartNewSession = viewModel::startNewSession,
                     onSetNewestSessionsAtBottom = viewModel::setNewestSessionsAtBottom,
@@ -1449,6 +1454,11 @@ internal fun SessionsScreen(
     onCloseRoom: () -> Unit = {},
     onLoadOlderRoomEvents: () -> Unit = {},
     onSendRoomMessage: (String) -> Unit = {},
+    onOpenRoomEditor: (String?) -> Unit = {},
+    onDismissRoomEditor: () -> Unit = {},
+    onCreateRoom: (String, List<String>) -> Unit = { _, _ -> },
+    onUpdateRoom: (String, List<String>) -> Unit = { _, _ -> },
+    onDeleteRoom: () -> Unit = {},
     onForgetSession: (TmuxSession) -> Unit,
     onStartNewSession: () -> Unit,
     onSetNewestSessionsAtBottom: (Boolean) -> Unit,
@@ -1518,6 +1528,12 @@ internal fun SessionsScreen(
     var deepgramKeyOpen by remember { mutableStateOf(false) }
     var crashReportVisible by remember { mutableStateOf(false) }
     var openRoom by remember { mutableStateOf<RoomSummary?>(null) }
+    LaunchedEffect(state.roomId) {
+        if (state.roomId == null) openRoom = null else {
+            val known = state.rooms.firstOrNull { it.id == state.roomId }
+            if (known != null) openRoom = roomSummary(known)
+        }
+    }
     val inboxVisible = settingsPage == SettingsPage.HIDDEN && openRoom == null && !state.editorVisible
     val dissolvedKeys = state.sessionLifecycles.filterValues { it.dissolved }.keys
     DisposableEffect(inboxVisible) {
@@ -1904,6 +1920,15 @@ internal fun SessionsScreen(
         HostMappingDialog(state, onMapAccountHost, onDismiss = { settingsPage = SettingsPage.PREFERENCES })
     }
     if (settingsPage != SettingsPage.HIDDEN) return@MultipromptTheme
+    state.roomEditor?.let { editor ->
+        RoomEditorSheet(
+            target = editor,
+            onDismiss = onDismissRoomEditor,
+            onCreate = onCreateRoom,
+            onSave = onUpdateRoom,
+            onDelete = onDeleteRoom,
+        )
+    }
     openRoom?.let { room ->
         Scaffold(modifier = Modifier.fillMaxSize().imePadding(), containerColor = MaterialTheme.colorScheme.background) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
@@ -1917,6 +1942,7 @@ internal fun SessionsScreen(
                     onSend = onSendRoomMessage,
                     sending = state.roomSending,
                     sent = state.roomSent,
+                    onEdit = { onOpenRoomEditor(room.id) },
                     onBack = {
                         openRoom = null
                         onCloseRoom()
@@ -2187,15 +2213,7 @@ internal fun SessionsScreen(
         val stopObserving = drafts.observeDrafts { draftKeys = drafts.draftKeys() }
         onDispose { stopObserving() }
     }
-    val rooms = remember(state.rooms) {
-        state.rooms.map { room ->
-            RoomSummary(
-                room.id,
-                room.name,
-                room.members.mapIndexed { index, member -> RoomMember(member.id, member.alias, member.displayName, index) },
-            )
-        }
-    }
+    val rooms = remember(state.rooms) { state.rooms.map(::roomSummary) }
     val roomStrip: @Composable () -> Unit = {
         rooms.forEach { room ->
             RoomRow(room) {
@@ -2203,6 +2221,7 @@ internal fun SessionsScreen(
                 onOpenRoom(room.id)
             }
         }
+        KitListRow("New Room", onClick = { onOpenRoomEditor(null) })
     }
     val pinnedSessions = if (state.pinnedSessionKeys.isEmpty()) emptyList() else visibleSessions.filter {
         SessionReadStore.key(it.hostId, it.name) in state.pinnedSessionKeys
