@@ -1369,7 +1369,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
                 if (key !in favoriteReplyKeys(current, setOf(key)) || (current.unreadCounts[key] ?: 0) <= 0) return@launch
-                val reply = ReplyNotificationPolicy.text(history) ?: return@launch
+                val reply = history?.let(ReplyNotificationPolicy::text) ?: return@launch
                 ReplyNotifier.show(app, session.hostId, session.name, session.displayName, reply)
             }
         }
