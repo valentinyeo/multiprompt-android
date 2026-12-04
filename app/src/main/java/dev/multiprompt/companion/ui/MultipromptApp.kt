@@ -229,6 +229,7 @@ import dev.multiprompt.companion.account.frequentSessions
 import dev.multiprompt.companion.account.FAVORITES_SPLIT_ID
 import dev.multiprompt.companion.account.isFavoriteSession
 import dev.multiprompt.companion.account.isHiddenAsMuted
+import dev.multiprompt.companion.account.isHiddenFromInbox
 import dev.multiprompt.companion.account.isMutedSession
 import dev.multiprompt.companion.AppSection
 import dev.multiprompt.companion.computer.ComputerState
@@ -513,6 +514,12 @@ private fun AppScreens(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
             pinned = PinnedChats.isPinned(state.pinnedSessionKeys, readerSession),
             pinEnabled = PinnedChats.isPinned(state.pinnedSessionKeys, readerSession) ||
                 state.sessionBucket != SessionBucket.ARCHIVE,
+            inboxExcluded = SessionReadStore.key(readerSession.hostId, readerSession.name) in
+                state.syncedInboxExcludedSessionKeys,
+            onToggleInboxExcluded = {
+                val key = SessionReadStore.key(readerSession.hostId, readerSession.name)
+                viewModel.setSessionInboxExcluded(readerSession, key !in state.syncedInboxExcludedSessionKeys)
+            },
             onTogglePin = {
                 viewModel.setSessionPinned(readerSession, !PinnedChats.isPinned(state.pinnedSessionKeys, readerSession))
             },
@@ -686,6 +693,7 @@ private fun AppScreens(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
                     onSetFavorite = { session, _, value -> viewModel.setSessionFavorite(session, value) },
                     onSetPinned = viewModel::setSessionPinned,
                     onSetMuted = { session, _, value -> viewModel.setSessionMuted(session, value) },
+                    onSetInboxExcluded = viewModel::setSessionInboxExcluded,
                     onRefresh = viewModel::refresh,
                     onRefreshRooms = { viewModel.refreshRooms() },
                     onInboxVisibilityChanged = viewModel::setInboxVisible,
@@ -1430,6 +1438,7 @@ internal fun SessionsScreen(
     onSelectSection: (AppSection) -> Unit,
     onReleaseNotes: () -> Unit = { onSelectSection(AppSection.UPDATE) },
     onSetMuted: (TmuxSession, AccountTab?, Boolean) -> Unit = { _, _, _ -> },
+    onSetInboxExcluded: (TmuxSession, Boolean) -> Unit = { _, _ -> },
     onArchiveWorkspace: (String) -> Unit = {},
     onRestoreWorkspace: (String) -> Unit = {},
     onOpenRoom: (String) -> Unit = {},
@@ -1980,6 +1989,7 @@ internal fun SessionsScreen(
                         hibernatedKeys = state.syncedHibernatedSessionKeys,
                         dissolvedKeys = dissolvedKeys,
                         lifecycle = { session -> state.sessionLifecycles[SessionReadStore.key(session.hostId, session.name)] },
+                        isExcluded = { isHiddenFromInbox(it, state) },
                     )
                     Row(
                         Modifier.fillMaxWidth(),
@@ -2082,6 +2092,7 @@ internal fun SessionsScreen(
         lifecycle = { session -> state.sessionLifecycles[SessionReadStore.key(session.hostId, session.name)] },
     )
         .filterNot { isHiddenAsMuted(it, state) }
+        .filterNot { isHiddenFromInbox(it, state) }
         .filter { session ->
             InboxSplitFilter.accepts(
                 selectedWorkspaceId = state.selectedWorkspaceId,
@@ -2232,6 +2243,7 @@ internal fun SessionsScreen(
     val listSyncedUnfavorited = remember(state.syncedUnfavoritedSessionKeys) { state.syncedUnfavoritedSessionKeys }
     val listSyncedMuted = remember(state.syncedMutedSessionKeys) { state.syncedMutedSessionKeys }
     val listSyncedUnmuted = remember(state.syncedUnmutedSessionKeys) { state.syncedUnmutedSessionKeys }
+    val listSyncedInboxExcluded = remember(state.syncedInboxExcludedSessionKeys) { state.syncedInboxExcludedSessionKeys }
     val listWorkspaces = remember(state.workspaces, state.archivedWorkspaceIds) { state.activeWorkspaces }
     val listUnreadKeys = remember(state.unreadSessionKeys) { state.unreadSessionKeys }
     val listUnreadCounts = remember(state.unreadCounts) { state.unreadCounts }
@@ -2635,6 +2647,10 @@ internal fun SessionsScreen(
                                 onToggleMute = if (listSignedIn) {
                                     { onSetMuted(session, tab, !muted) }
                                 } else null,
+                                inboxExcluded = key in listSyncedInboxExcluded,
+                                onToggleInboxExcluded = if (listSignedIn) {
+                                    { onSetInboxExcluded(session, key !in listSyncedInboxExcluded) }
+                                } else null,
                                 onClick = { movedToDone = null; onOpen(session) },
                                 onOpenTerminal = { movedToDone = null; onOpenTerminal(session) },
                                 onArchive = {
@@ -2996,6 +3012,8 @@ private fun SessionCard(
     pinEnabled: Boolean = false,
     onTogglePin: (() -> Unit)? = null,
     searchCue: String? = null,
+    inboxExcluded: Boolean = false,
+    onToggleInboxExcluded: (() -> Unit)? = null,
 ) {
     var menuExpanded by remember(session.hostId, session.name) { mutableStateOf(false) }
     val dismissState = rememberSwipeToDismissBoxState(
@@ -3211,6 +3229,16 @@ private fun SessionCard(
                     onToggleMute?.let { toggle ->
                         KitMenuRow(
                             label = if (muted) "Unmute" else "Mute",
+                            onClick = {
+                                menuExpanded = false
+                                toggle()
+                            },
+                        )
+                    }
+                    onToggleInboxExcluded?.let { toggle ->
+                        KitMenuRow(
+                            label = if (inboxExcluded) "Show in Inbox" else "Never show in Inbox",
+                            modifier = Modifier.testTag("session-inbox-exclude"),
                             onClick = {
                                 menuExpanded = false
                                 toggle()
@@ -3652,6 +3680,8 @@ internal fun ReaderScreen(
     pinned: Boolean = false,
     pinEnabled: Boolean = false,
     onTogglePin: (() -> Unit)? = null,
+    inboxExcluded: Boolean = false,
+    onToggleInboxExcluded: (() -> Unit)? = null,
     onRestore: () -> Unit = {},
     remoteImageLoader: (suspend (String) -> java.io.File?)? = null,
 ) = key(connection) {
@@ -4764,6 +4794,16 @@ internal fun ReaderScreen(
                                         if (hibernated) onWake() else hibernateDialogVisible = true
                                     },
                                 )
+                                onToggleInboxExcluded?.let { toggle ->
+                                    KitMenuRow(
+                                        label = if (inboxExcluded) "Show in Inbox" else "Never show in Inbox",
+                                        modifier = Modifier.testTag("session-inbox-exclude"),
+                                        onClick = {
+                                            menuExpanded = false
+                                            toggle()
+                                        },
+                                    )
+                                }
                                 KitMenuRow(
                                     label = if (archived) "Return to Inbox" else "Done",
                                     onClick = { menuExpanded = false; onArchiveToggle() },
