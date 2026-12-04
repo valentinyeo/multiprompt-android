@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
 import dev.multiprompt.companion.BuildConfig
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.sp
@@ -102,6 +103,8 @@ internal fun ReplyableBubble(
     var dragX by remember { mutableFloatStateOf(0f) }
     val owner = remember { Any() }
     val currentReply by rememberUpdatedState { onReply(text) }
+    val currentReaction by rememberUpdatedState(onReaction)
+    val view = LocalView.current
     val clipboard = LocalClipboardManager.current
     val firstLink = remember(text) { MessageLinks.first(text) }
     val context = LocalContext.current
@@ -144,8 +147,16 @@ internal fun ReplyableBubble(
             }
         }
     }.then(
-        if (selectable) Modifier else Modifier.pointerInput(Unit) {
-            detectTapGestures(onLongPress = { menuExpanded = true })
+        if (selectable) Modifier else Modifier.pointerInput(onReaction != null) {
+            detectTapGestures(
+                onDoubleTap = if (onReaction == null) null else {
+                    {
+                        view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                        currentReaction?.invoke(ChatReactions.Emoji.LIKE)
+                    }
+                },
+                onLongPress = { menuExpanded = true },
+            )
         },
     )
     ChatBubble(
@@ -164,13 +175,19 @@ internal fun ReplyableBubble(
                 val shown = ChatReactions.Emoji.entries.filter { it in reactions }
                 Row(
                     Modifier.padding(top = 6.dp).testTag("reaction-badges:$messageId")
-                        .semantics { contentDescription = "Reactions: " + shown.joinToString(" ") { it.text } }
-                        .background(if (sunlight) Color(0xFFE1E1E1) else ChatBubbleUserDark, RoundedCornerShape(12.dp))
-                        .border(1.dp, if (sunlight) Color(0xFF9B9B9B) else ReaderBubbleUserOutline, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        .semantics { contentDescription = "Reactions: " + shown.joinToString(" ") { it.text } },
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    shown.forEach { Text(it.text, fontSize = 16.sp) }
+                    shown.forEach { emoji ->
+                        val pill = Modifier
+                            .background(if (sunlight) Color(0xFFE1E1E1) else ChatBubbleUserDark, RoundedCornerShape(12.dp))
+                            .border(1.dp, if (sunlight) Color(0xFF9B9B9B) else ReaderBubbleUserOutline, RoundedCornerShape(12.dp))
+                            .testTag("reaction-badge:${emoji.name.lowercase()}:$messageId")
+                        val tap = currentReaction
+                        Box((if (tap == null) pill else pill.clickable { tap(emoji) }).padding(horizontal = 8.dp, vertical = 2.dp)) {
+                            Text(emoji.text, fontSize = 16.sp)
+                        }
+                    }
                 }
             }
         }
@@ -190,15 +207,13 @@ internal fun ReplyableBubble(
                 fun action(label: String, icon: ImageVector, run: () -> Unit) {
                     KitMenuRow(label = label, icon = icon, onClick = { menuExpanded = false; run() })
                 }
-                if (!isUser && onReaction != null) {
+                if (onReaction != null) {
                     group {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                             ChatReactions.Emoji.entries.forEach { emoji ->
-                                KitSecondaryButton(
-                                    text = emoji.text,
-                                    onClick = { menuExpanded = false; onReaction(emoji) },
-                                    modifier = Modifier.testTag("reaction-${emoji.name.lowercase()}"),
-                                )
+                                val tap = { menuExpanded = false; onReaction(emoji) }
+                                val tag = Modifier.testTag("reaction-${emoji.name.lowercase()}")
+                                if (emoji in reactions) KitPrimaryButton(emoji.text, tap, tag) else KitSecondaryButton(emoji.text, tap, tag)
                             }
                         }
                     }
