@@ -29,6 +29,8 @@ data class SyncApplied(
     val unfavoritedSessionKeys: Set<String> = emptySet(),
     val mutedSessionKeys: Set<String> = emptySet(),
     val unmutedSessionKeys: Set<String> = emptySet(),
+    val inboxExcludedSessionKeys: Set<String> = emptySet(),
+    val inboxIncludedSessionKeys: Set<String> = emptySet(),
     val frequentActivity: Map<String, SyncFrequentActivity> = emptyMap(),
     val inboxSplits: SyncInboxValue? = null,
 )
@@ -83,6 +85,16 @@ object MultibotSyncApply {
         val workspaceFavicons = liveWorkspaces.mapNotNull { workspace ->
             workspace.favicon?.let { workspace.name to it }
         }.toMap()
+        val inboxExcludedSessionKeys = resolveKeys(
+            merged.inboxExcluded.filterValues { !it.deleted && it.liveValue() == true }.keys,
+            androidByCanonical,
+            sessions,
+        )
+        val inboxIncludedSessionKeys = resolveKeys(
+            merged.inboxExcluded.filterValues { it.deleted }.keys,
+            androidByCanonical,
+            sessions,
+        ) - inboxExcludedSessionKeys
         val favicons = LinkedHashMap<String, String>()
         val pins = LinkedHashMap<String, Boolean>()
         metaByAndroid.forEach { (android, meta) ->
@@ -115,6 +127,8 @@ object MultibotSyncApply {
             unfavoritedSessionKeys = unfavoritedSessionKeys,
             mutedSessionKeys = metaByAndroid.filterValues { it.muted }.keys,
             unmutedSessionKeys = metaByAndroid.filterValues { !it.muted }.keys,
+            inboxExcludedSessionKeys = inboxExcludedSessionKeys,
+            inboxIncludedSessionKeys = inboxIncludedSessionKeys,
             frequentActivity = metaByAndroid.mapNotNull { (android, meta) ->
                 if (meta.lastInputMs != null || meta.visits.isNotEmpty()) {
                     android to SyncFrequentActivity(meta.lastInputMs, meta.visits)

@@ -101,6 +101,16 @@ object MultibotSyncExport {
             }
         }
 
+        val inboxExcluded = LinkedHashMap(previous.inboxExcluded)
+        (local.inboxExcluded + local.removedInboxExcluded).sorted().forEach { key ->
+            val before = previous.inboxExcluded[key]
+            inboxExcluded[key] = when {
+                key in local.removedInboxExcluded -> before?.takeIf { it.deleted } ?: tombstone(key, before, now)
+                before != null && !before.deleted && before.value == true -> before
+                else -> SyncEntity(key, clock(before, now), null, true, before?.extra ?: JSONObject())
+            }
+        }
+
         val inbox = local.inbox?.let { value ->
             val previousEntity = previous.inboxSplits
             entity(SyncInboxValue.ID, previousEntity, value.json(), now) { target ->
@@ -134,7 +144,7 @@ object MultibotSyncExport {
             sectionCollapse = sectionCollapse,
             unreadBoundaries = unreadBoundaries,
             waitingSessions = waitingSessions,
-            inboxExcluded = previous.inboxExcluded,
+            inboxExcluded = inboxExcluded,
             faviconHashes = previous.faviconHashes,
             extra = previous.extra,
         )
