@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -16,6 +17,18 @@ internal const val STEER_HINT_TAG = "composer-steer-hint"
 
 internal fun steerOffered(multibot: Boolean, multibotAgent: String, working: Boolean, draft: String): Boolean =
     multibot && multibotAgent.isNotBlank() && multibotAgent != "shell" && working && draft.isNotBlank()
+
+@Composable
+internal fun ComposerSteer(
+    visible: State<Boolean>,
+    label: String,
+    hint: String,
+    enabled: Boolean,
+    onSteer: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    ComposerSteer(visible.value, label, hint, enabled, onSteer, modifier)
+}
 
 @Composable
 internal fun ComposerSteer(

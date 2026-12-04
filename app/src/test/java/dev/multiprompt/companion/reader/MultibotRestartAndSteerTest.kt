@@ -126,8 +126,8 @@ class MultibotRestartAndSteerTest {
             transport.next("steer_session")
             transport.emit("""{"event":"error","code":"bad_request","message":"Session is not running"}""")
             val admission = steered.await()
-            assertEquals(PromptAdmission.Rejected("Multibot daemon: Session is not running (bad_request)"), admission)
-            assertEquals("Multibot daemon: Session is not running (bad_request)", reader.state.value.actionError)
+            assertEquals(PromptAdmission.Rejected("Session is not running"), admission)
+            assertEquals("Session is not running", reader.state.value.actionError)
             assertEquals(1L, reader.state.value.failedActions)
             assertEquals(0L, reader.state.value.completedActions)
         } finally { reader.close(); connection.close() }

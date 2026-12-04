@@ -4128,7 +4128,11 @@ internal fun ReaderScreen(
             }
         }
     }
-    val steerShown = steerOffered(session.isMultibot, session.multibotAgent, working, promptField.value.text)
+    val steerShown = remember(promptField, session.isMultibot, session.multibotAgent, working) {
+        derivedStateOf {
+            steerOffered(session.isMultibot, session.multibotAgent, working, promptField.value.text)
+        }
+    }
     val loadSkills = { connection.loadSkills(context.assets.open("native_skills.py").use { it.readBytes() }, session.workingDirectory) }
     val loadCommands = { connection.loadMultibotCommands() }
     val reloadSkills = if (session.isMultibot) loadCommands else loadSkills
