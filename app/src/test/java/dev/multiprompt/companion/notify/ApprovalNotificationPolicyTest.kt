@@ -88,7 +88,7 @@ class ApprovalNotificationPolicyTest {
     @Test
     fun urgentTextCoversApprovalsAndEscalation() {
         assertEquals(ReplyNotificationPolicy.APPROVAL, ReplyNotificationPolicy.urgentText(true, null, null))
-        assertTrue(ReplyNotificationPolicy.urgentText(true, null, history("assistant" to "Ran the migration")).startsWith(ReplyNotificationPolicy.APPROVAL))
+        assertTrue(ReplyNotificationPolicy.urgentText(true, null, history("assistant" to "Ran the migration"))?.startsWith(ReplyNotificationPolicy.APPROVAL) == true)
         assertEquals(
             "Ship the release.",
             ReplyNotificationPolicy.urgentText(false, "notify", history("assistant" to "Ship the release. Then tag it.")),
