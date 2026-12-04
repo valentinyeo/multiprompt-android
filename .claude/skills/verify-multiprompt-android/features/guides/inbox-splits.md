@@ -1,0 +1,33 @@
+# Inbox splits and buckets
+
+Dispatch `verify.yml` with `feature=inbox-reminders.md` for bucket switching and reminders, `feature=session-favorites.md` (`pins_scroll=true`) for the signed Favorites split, or `feature=folder-bar.md` for the folder bar. The shared debug fixture seeds 43 inbox sessions with `verify-session` at a known position.
+
+## Sub-features
+
+- Bucket tabs: OPEN, WAITING and ARCHIVE, plus DISSOLVED for sessions the host retired.
+- Splits: Frequent and Favorites, shown as extra tabs in front of the workspace splits.
+- Per-row affordances: Draft label, waiting question, bookmark dot, reminder chip.
+- The inbox menu: Refresh, Session list actions, Settings and the reminder presets.
+
+## How to get to it (user POV)
+
+Open the app and land on Inbox. The bucket tabs sit above the session list; tapping one filters the list to that bucket. The inbox menu opens from the overflow button in the top bar. Settings holds the split switches (`Show Frequent split`, `Frequent as first tab`, `Show Favorites split`), and saving them needs an account, so the debug fixture cannot prove that path.
+
+## Driving it with mpa
+
+```bash
+.claude/skills/verify-multiprompt-android/scripts/mpa launch --wait-text Inbox
+.claude/skills/verify-multiprompt-android/scripts/mpa tap desc 'Session list actions'
+.claude/skills/verify-multiprompt-android/scripts/mpa read --select text --value Archive
+.claude/skills/verify-multiprompt-android/scripts/mpa proof --name inbox-archive --require-text Archive --forbid-text 'No sessions'
+.claude/skills/verify-multiprompt-android/scripts/mpa screenshot inbox-archive
+```
+
+`read --select current` proves the selected tab carries the disabled current row, and `--select visible` with `--before` proves a row appeared only after the bucket switch. Compare the visible rows against a tmux read on the fixture host so the proof is filtered by the app and not by the fixture.
+
+## Gotchas
+
+- Splits are account layout, not debug state. Any split change needs the signed route and a pulled layout; a green debug run proves nothing about them.
+- Bucket membership comes from `SessionBucketFilter`, whose partition the formal verifier checks. A row that shows in two buckets is a product bug, not a fixture quirk.
+- Searching ignores splits, so a search result is never evidence that a split tab lists that session.
+- The seeded session names are not unique across runs. Always find rows by exact name instead of assuming a position.

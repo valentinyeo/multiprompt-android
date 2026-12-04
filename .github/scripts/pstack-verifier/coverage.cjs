@@ -270,13 +270,27 @@ function ratchetErrors(previous, current = baseline) {
   return Object.keys(current).filter(id => !Object.hasOwn(previous, id)).map(id => `FEATURE_COVERAGE_RATCHET: ${id} is not an initial gap. Add its executable journey instead of a baseline exemption.`);
 }
 
+function guideRows() {
+  const folder = path.join(__dirname, '../../..', REGISTRY_PATH, 'guides');
+  let names = [];
+  try {
+    names = fs.readdirSync(folder).filter(name => name.endsWith('.md')).sort();
+  } catch {
+    return [];
+  }
+  return names.map(name => {
+    const title = fs.readFileSync(path.join(folder, name), 'utf8').split('\n').find(line => line.startsWith('# '));
+    return `- [${title ? title.slice(2).trim() : name}](guides/${name})`;
+  });
+}
+
 function renderIndex() {
   const rows = Object.entries(registry.journeys).map(([name, journey]) => {
     const runner = journey.runner;
     return `- [${journey.name}](${name}): ${journey.description}\n  - Outcomes: ${journey.outcomes.map(id => `\`${id}\``).join(', ')}. Runner: \`${runner.workflow}\` (${runner.kind}).${Object.keys(runner.inputs).length ? ` Inputs: \`${JSON.stringify(runner.inputs)}\`.` : ''}${runner.prerequisites.length ? ` Prerequisites: ${runner.prerequisites.join(' ')}` : ''}${journey.evidence ? ` Priority evidence: ${Object.entries(journey.evidence).map(([file, limit]) => `\`${file}\` (${limit} characters)`).join(', ')}.` : ''}`;
   });
   const gaps = Object.entries(baseline).map(([id, gap]) => `| \`${id}\` | ${gap.sourcePr ? `[#${gap.sourcePr}](https://github.com/valentinyeo/multiprompt-android/pull/${gap.sourcePr})` : gap.sourceTicket ?? gap.sourceRecipe} | ${gap.cleanupTicket} |`);
-  return `# multiprompt Android verification map\n\nGenerated from [registry.json](registry.json). Run \`node .github/scripts/pstack-verifier/coverage.cjs generate\` after editing the registry. CI rejects drift.\n\nRead [SKILL.md](../SKILL.md) before dispatching. Use a fresh GitHub-hosted emulator per journey. Never build or run Android locally. Debug SSH fixtures do not prove account OTP, live providers or signed-release behavior.\n\nA product change must name every changed outcome. The second-AI verifier requires the matching successful head journey, exact APK source SHA, action and result citations into the retained artifact, and independent side effects where required. Smoke alone cannot prove a product change. A new behavior needs a new outcome; extending an old recipe does not imply coverage.\n\n## Features\n\n${rows.join('\n')}\n\n## Initial coverage gaps\n\nThese IDs are an inventory, not exemptions for future changes. Untouched gaps do not block this migration. Changing one requires its own journey proof. New uncovered IDs fail the ratchet even if another gap was removed. Signed routes run parent/head candidates with their registered inputs. Dedicated and manual routes remain outside the PR picker.\n\n| Outcome | Existing case | Cleanup ticket |\n|---|---|---|\n${gaps.join('\n')}\n`;
+  return `# multiprompt Android verification map\n\nGenerated from [registry.json](registry.json). Run \`node .github/scripts/pstack-verifier/coverage.cjs generate\` after editing the registry. CI rejects drift.\n\nRead [SKILL.md](../SKILL.md) before dispatching. Use a fresh GitHub-hosted emulator per journey. Never build or run Android locally. Debug SSH fixtures do not prove account OTP, live providers or signed-release behavior.\n\nA product change must name every changed outcome. The second-AI verifier requires the matching successful head journey, exact APK source SHA, action and result citations into the retained artifact, and independent side effects where required. Smoke alone cannot prove a product change. A new behavior needs a new outcome; extending an old recipe does not imply coverage.\n\n## Features\n\n${rows.join('\n')}\n\n## Guide pages\n\nWorked walkthroughs for the areas the skill is used on most. The registry above stays the only source of journeys and outcomes; a guide never registers a journey.\n\n${guideRows().join('\n') || 'No guide pages yet.'}\n\n## Initial coverage gaps\n\nThese IDs are an inventory, not exemptions for future changes. Untouched gaps do not block this migration. Changing one requires its own journey proof. New uncovered IDs fail the ratchet even if another gap was removed. Signed routes run parent/head candidates with their registered inputs. Dedicated and manual routes remain outside the PR picker.\n\n| Outcome | Existing case | Cleanup ticket |\n|---|---|---|\n${gaps.join('\n')}\n`;
 }
 
 function renderWorkflow(source) {
