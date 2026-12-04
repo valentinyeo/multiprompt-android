@@ -153,7 +153,9 @@ class ChatInfoAndTodoTest {
         val busy = session(name = "busy", working = true)
         val withWorker = session(name = "worker", subworkers = listOf(SessionWorker(7, "worker", "MBRU-412", null, null, null, null)))
         val idle = session(name = "idle")
-        val doneBucket = DoneWorkingCount.inDoneBucket(archivedKeys = setOf("h1::${idle.name}"))
+        val doneBucket = DoneWorkingCount.inDoneBucket(
+            archivedKeys = setOf("h1::${busy.name}", "h1::${withWorker.name}", "h1::${idle.name}"),
+        )
         assertEquals(2, DoneWorkingCount.count(listOf(busy, withWorker, idle), doneBucket))
         assertTrue(isWorkingOrHasSubworkers(withWorker))
         assertTrue(isWorkingOrHasSubworkers(busy))
