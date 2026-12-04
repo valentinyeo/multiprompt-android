@@ -231,7 +231,7 @@ data class SyncLocalRead(
     val waitingForPermission: Boolean = false,
 )
 
-data class SyncLocalWorkspace(val name: String, val position: Long)
+data class SyncLocalWorkspace(val name: String, val position: Long, val archived: Boolean? = null)
 
 data class SyncLocalGroup(val name: String, val workspaceName: String)
 
@@ -265,6 +265,9 @@ data class SyncLocalState(
     val favorites: Set<String> = emptySet(),
     val unfavorited: Set<String> = emptySet(),
     val removedFavorites: Set<String> = emptySet(),
+    val inboxExcluded: Set<String> = emptySet(),
+    val inboxIncluded: Set<String> = emptySet(),
+    val removedInboxExcluded: Set<String> = emptySet(),
     val inbox: SyncInboxValue? = null,
     val sectionCollapse: SyncSectionCollapse? = null,
     val reads: List<SyncLocalRead> = emptyList(),

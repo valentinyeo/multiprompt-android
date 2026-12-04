@@ -26,12 +26,14 @@ object InboxSplitFilter {
         hibernatedKeys: Set<String> = emptySet(),
         dissolvedKeys: Set<String> = emptySet(),
         lifecycle: (TmuxSession) -> SessionLifecycle? = { null },
+        isExcluded: (TmuxSession) -> Boolean = { false },
     ): Int = sessions.count { session ->
         SessionBucketFilter.inBucket(
             session, SessionBucket.OPEN, archivedKeys, hibernatedKeys, dissolvedKeys,
             lifecycle = lifecycle(session),
         ) &&
             !isMuted(session) &&
+            !isExcluded(session) &&
             accepts(
                 selectedWorkspaceId = splitId,
                 workspaceId = sessionWorkspaceIds[SessionReadStore.key(session.hostId, session.name)],

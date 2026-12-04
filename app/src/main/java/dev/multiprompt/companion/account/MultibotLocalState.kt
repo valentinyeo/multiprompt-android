@@ -34,6 +34,9 @@ object MultibotLocalState {
         syncedUnmuted: Set<String> = emptySet(),
         syncedFrequentActivity: Map<String, SyncFrequentActivity> = emptyMap(),
         syncedInboxSplits: SyncInboxValue? = null,
+        workspaceArchiveChoices: Map<String, Boolean> = emptyMap(),
+        syncedInboxExcluded: Set<String> = emptySet(),
+        syncedInboxIncluded: Set<String> = emptySet(),
     ): SyncLocalState {
         val androidToCanonical = MultibotSyncApply.canonicalKeys(profiles, mapping, sessions)
             .entries.associate { (canonical, android) -> android to canonical }
@@ -102,7 +105,9 @@ object MultibotLocalState {
                 .distinctBy { it.label }
                 .map { SyncHostValue(it.label, it.hostname, it.username, it.port) },
             workspaces = orderedWorkspaces.withIndex()
-                .map { (index, name) -> SyncLocalWorkspace(name, index.toLong()) },
+                .map { (index, name) ->
+                    SyncLocalWorkspace(name, index.toLong(), workspaceArchiveChoices[name])
+                },
             groups = groups(layout),
             sessions = (local.map { (androidKey, exportable) ->
                 val hibernation = hibernations[androidKey]
@@ -121,6 +126,12 @@ object MultibotLocalState {
             }.mapTo(mutableSetOf()) { it.second },
             unfavorited = sessionFavorites.filter { (android, _) ->
                 if (android in syncedFavorites) false else android in syncedUnfavorited || hasLegacyUnfavorite(tabs, android)
+            }.mapTo(mutableSetOf()) { it.second },
+            inboxExcluded = sessionFavorites.filter { (android, _) ->
+                android !in syncedInboxIncluded && android in syncedInboxExcluded
+            }.mapTo(mutableSetOf()) { it.second },
+            inboxIncluded = sessionFavorites.filter { (android, _) ->
+                android !in syncedInboxExcluded && android in syncedInboxIncluded
             }.mapTo(mutableSetOf()) { it.second },
             inbox = syncedInboxSplits ?: layout?.settings?.let { settings ->
                 SyncInboxValue(

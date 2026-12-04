@@ -24,10 +24,13 @@ data class SyncApplied(
     val syncedWorkspaceNames: Set<String> = emptySet(),
     val syncedWorkspaces: List<String> = emptyList(),
     val sessionWorkspaces: Map<String, String> = emptyMap(),
+    val workspaceFavicons: Map<String, String> = emptyMap(),
     val favoriteSessionKeys: Set<String> = emptySet(),
     val unfavoritedSessionKeys: Set<String> = emptySet(),
     val mutedSessionKeys: Set<String> = emptySet(),
     val unmutedSessionKeys: Set<String> = emptySet(),
+    val inboxExcludedSessionKeys: Set<String> = emptySet(),
+    val inboxIncludedSessionKeys: Set<String> = emptySet(),
     val frequentActivity: Map<String, SyncFrequentActivity> = emptyMap(),
     val inboxSplits: SyncInboxValue? = null,
 )
@@ -69,11 +72,38 @@ object MultibotSyncApply {
             androidByCanonical,
             sessions,
         ) - favoriteSessionKeys
+        val sessionWorkspaces = sessionWorkspaces(
+            sessions = sessions,
+            hosts = mergedHosts + profiles,
+            metaByAndroid = metaByAndroid,
+            workspaces = liveWorkspaces,
+            workspaceNamesById = workspaceNamesById,
+            syncedWorkspaceSet = syncedWorkspaces.toSet(),
+            generalName = generalName,
+            remoteHosts = remoteHosts,
+        )
+        val workspaceFavicons = liveWorkspaces.mapNotNull { workspace ->
+            workspace.favicon?.let { workspace.name to it }
+        }.toMap()
+        val inboxExcludedSessionKeys = resolveKeys(
+            merged.inboxExcluded.filterValues { !it.deleted && it.liveValue() == true }.keys,
+            androidByCanonical,
+            sessions,
+        )
+        val inboxIncludedSessionKeys = resolveKeys(
+            merged.inboxExcluded.filterValues { it.deleted }.keys,
+            androidByCanonical,
+            sessions,
+        ) - inboxExcludedSessionKeys
         val favicons = LinkedHashMap<String, String>()
         val pins = LinkedHashMap<String, Boolean>()
         metaByAndroid.forEach { (android, meta) ->
             meta.favicon?.let { favicons[android] = it }
             pins[android] = meta.pinned
+        }
+        sessionWorkspaces.forEach { (android, workspaceName) ->
+            if (android in favicons) return@forEach
+            workspaceFavicons[workspaceName]?.let { favicons[android] = it }
         }
         return SyncApplied(
             hosts = mergedHosts,
@@ -91,20 +121,14 @@ object MultibotSyncApply {
             hiddenWorkspaces = liveWorkspaces.filter { it.isHiddenAt(nowMs) }.map { it.name }.toSet(),
             syncedWorkspaceNames = syncedWorkspaces.toSet(),
             syncedWorkspaces = syncedWorkspaces,
-            sessionWorkspaces = sessionWorkspaces(
-                sessions = sessions,
-                hosts = mergedHosts + profiles,
-                metaByAndroid = metaByAndroid,
-                workspaces = liveWorkspaces,
-                workspaceNamesById = workspaceNamesById,
-                syncedWorkspaceSet = syncedWorkspaces.toSet(),
-                generalName = generalName,
-                remoteHosts = remoteHosts,
-            ),
+            sessionWorkspaces = sessionWorkspaces,
+            workspaceFavicons = workspaceFavicons,
             favoriteSessionKeys = favoriteSessionKeys,
             unfavoritedSessionKeys = unfavoritedSessionKeys,
             mutedSessionKeys = metaByAndroid.filterValues { it.muted }.keys,
             unmutedSessionKeys = metaByAndroid.filterValues { !it.muted }.keys,
+            inboxExcludedSessionKeys = inboxExcludedSessionKeys,
+            inboxIncludedSessionKeys = inboxIncludedSessionKeys,
             frequentActivity = metaByAndroid.mapNotNull { (android, meta) ->
                 if (meta.lastInputMs != null || meta.visits.isNotEmpty()) {
                     android to SyncFrequentActivity(meta.lastInputMs, meta.visits)

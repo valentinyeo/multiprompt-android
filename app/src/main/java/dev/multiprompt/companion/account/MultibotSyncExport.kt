@@ -32,6 +32,14 @@ object MultibotSyncExport {
             workspaceIds[workspace.name] = id
             val entity = entity(id, previous.workspaces[id], JSONObject().put("id", id).put("name", workspace.name), now) { value ->
                 value.put("name", workspace.name).put("position", workspace.position)
+                when (workspace.archived) {
+                    null -> Unit
+                    true -> value.put("archived", true)
+                    false -> {
+                        value.put("archived", false).put("snoozed", false)
+                        if (value.has("snoozed_until_ms")) value.remove("snoozed_until_ms")
+                    }
+                }
             }
             workspaces[entity.id] = entity
         }
@@ -93,6 +101,16 @@ object MultibotSyncExport {
             }
         }
 
+        val inboxExcluded = LinkedHashMap(previous.inboxExcluded)
+        (local.inboxExcluded + local.removedInboxExcluded).sorted().forEach { key ->
+            val before = previous.inboxExcluded[key]
+            inboxExcluded[key] = when {
+                key in local.removedInboxExcluded -> before?.takeIf { it.deleted } ?: tombstone(key, before, now)
+                before != null && !before.deleted && before.value == true -> before
+                else -> SyncEntity(key, clock(before, now), null, true, before?.extra ?: JSONObject())
+            }
+        }
+
         val inbox = local.inbox?.let { value ->
             val previousEntity = previous.inboxSplits
             entity(SyncInboxValue.ID, previousEntity, value.json(), now) { target ->
@@ -126,7 +144,7 @@ object MultibotSyncExport {
             sectionCollapse = sectionCollapse,
             unreadBoundaries = unreadBoundaries,
             waitingSessions = waitingSessions,
-            inboxExcluded = previous.inboxExcluded,
+            inboxExcluded = inboxExcluded,
             faviconHashes = previous.faviconHashes,
             extra = previous.extra,
         )

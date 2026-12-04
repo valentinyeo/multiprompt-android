@@ -79,6 +79,8 @@ import dev.multiprompt.companion.account.FAVORITES_SPLIT_ID
 import dev.multiprompt.companion.account.inboxSplitIds
 import dev.multiprompt.companion.account.isFavoriteSession
 import dev.multiprompt.companion.account.isHiddenAsMuted
+import dev.multiprompt.companion.account.isHiddenFromInbox
+import dev.multiprompt.companion.account.isInboxExcludedSession
 import dev.multiprompt.companion.account.isMutedSession
 import dev.multiprompt.companion.account.AccountLayoutStore
 import dev.multiprompt.companion.account.AccountTab
@@ -206,6 +208,8 @@ data class AppUiState(
     val syncedUnfavoritedSessionKeys: Set<String> = emptySet(),
     val syncedMutedSessionKeys: Set<String> = emptySet(),
     val syncedUnmutedSessionKeys: Set<String> = emptySet(),
+    val syncedInboxExcludedSessionKeys: Set<String> = emptySet(),
+    val syncedInboxIncludedSessionKeys: Set<String> = emptySet(),
     val syncedFrequentActivity: Map<String, SyncFrequentActivity> = emptyMap(),
     val syncedInboxSplits: SyncInboxValue? = null,
     val sessionInteractionEpochSeconds: Map<String, Long> = emptyMap(),
@@ -1467,6 +1471,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         sessions.filter { SessionReadStore.key(it.hostId, it.name) == frontKey && sessionReads.isUnread(it) }
             .forEach(sessionReads::markRead)
         val unreadKeys = sessions
+            .filterNot { isInboxExcludedSession(it, current.syncedInboxExcludedSessionKeys) }
             .filterNot {
                 isMutedSession(
                     it,
@@ -1492,7 +1497,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             ) else stored
             if (counted != stored) sessionReads.saveUnreadCountState(session, counted)
             if (counted.count > stored.count) replied += key
-            key to UnreadCount.displayed(counted.count, key in unreadKeys)
+            key to UnreadCount.displayed(
+                counted.count,
+                key in unreadKeys && key !in current.syncedInboxExcludedSessionKeys,
+            )
         }
         return reapplySyncedSnapshot(current.copy(
             sessions = sessions,
@@ -1866,11 +1874,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val archived = workspaceStore.archive(workspaceId)
         _state.update { it.withArchivedWorkspaceIds(archived) }
         workspaceStore.saveSelectedSplitId(_state.value.selectedWorkspaceId)
+        noteWorkspaceArchiveChoice(workspaceId, archived = true)
     }
 
     fun restoreWorkspace(workspaceId: String) {
         val archived = workspaceStore.restore(workspaceId)
         _state.update { it.withArchivedWorkspaceIds(archived) }
+        noteWorkspaceArchiveChoice(workspaceId, archived = false)
+    }
+
+    private fun noteWorkspaceArchiveChoice(workspaceId: String, archived: Boolean) {
+        if (_state.value.syncedWorkspaces.none { it == workspaceId }) return
+        workspaceStore.setArchiveOverride(workspaceId, archived)
+        stageSyncedLocalChanges()
+        if (_state.value.signedIn) syncMultibot(accountGeneration)
     }
 
     fun noteSessionInteraction(session: TmuxSession) {
@@ -1967,6 +1984,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: Exception) {
                 _state.update { it.copy(accountError = e.message ?: "Could not save the mute") }
             }
+        }
+        stageSyncedLocalChanges()
+        syncMultibot(accountGeneration)
+    }
+
+    fun setSessionInboxExcluded(session: TmuxSession, excluded: Boolean) {
+        if (!_state.value.signedIn) return
+        val key = SessionReadStore.key(session.hostId, session.name)
+        _state.update { current ->
+            current.copy(
+                syncedInboxExcludedSessionKeys = if (excluded) current.syncedInboxExcludedSessionKeys + key
+                else current.syncedInboxExcludedSessionKeys - key,
+                syncedInboxIncludedSessionKeys = if (excluded) current.syncedInboxIncludedSessionKeys - key
+                else current.syncedInboxIncludedSessionKeys + key,
+            )
         }
         stageSyncedLocalChanges()
         syncMultibot(accountGeneration)
@@ -3049,6 +3081,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             syncedWorkspaces = emptyList(), syncedSessionWorkspaces = emptyMap(),
             syncedFavoriteSessionKeys = emptySet(), syncedUnfavoritedSessionKeys = emptySet(),
             syncedMutedSessionKeys = emptySet(), syncedUnmutedSessionKeys = emptySet(),
+            syncedInboxExcludedSessionKeys = emptySet(), syncedInboxIncludedSessionKeys = emptySet(),
             syncedFrequentActivity = emptyMap(), syncedInboxSplits = null,
             sessionFavicons = emptyMap()) }
         viewModelScope.launch { syncAuth.signOut() }
@@ -3425,6 +3458,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             syncedUnmuted = state.syncedUnmutedSessionKeys,
             syncedFrequentActivity = state.syncedFrequentActivity,
             syncedInboxSplits = state.syncedInboxSplits,
+            workspaceArchiveChoices = workspaceStore.archiveOverrides(),
+            syncedInboxExcluded = state.syncedInboxExcludedSessionKeys,
+            syncedInboxIncluded = state.syncedInboxIncludedSessionKeys,
         )
     }
 
@@ -3433,8 +3469,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val previous = lastSyncedSnapshot ?: SyncSnapshot.EMPTY
         val local = localState(state)
         val live = previous.favorites.filterValues { !it.deleted && it.value == true }.keys
+        val liveExcluded = previous.inboxExcluded.filterValues { !it.deleted && it.value == true }.keys
         val staged = local.copy(
             removedFavorites = (live intersect local.unfavorited) - local.favorites,
+            removedInboxExcluded = (liveExcluded intersect local.inboxIncluded) - local.inboxExcluded,
         )
         lastSyncedSnapshot = MultibotSyncExport.snapshot(previous, staged, System.currentTimeMillis())
         lastSyncedSignature = null
@@ -3476,7 +3514,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val iconPaths = applied.favicons.mapNotNull { (android, basename) ->
             run.iconFiles[basename]?.let { android to it }
         }.toMap()
-        if (iconPaths.isNotEmpty()) sessionReads.applySyncedFavicons(iconPaths)
+        val resolvedIcons = if (run.merged.sessionMeta.isNotEmpty() || run.merged.workspaces.isNotEmpty()) {
+            state.sessions.filter { it.isMultibot }.associate { session ->
+                val key = SessionReadStore.key(session.hostId, session.name)
+                val synced = applied.favicons[key]?.let(run.iconFiles::get) ?: sessionReads.syncedFavicon(session)
+                key to synced.takeIf { key in applied.favicons }
+            }
+        } else {
+            iconPaths
+        }
+        sessionReads.applySyncedFavicons(resolvedIcons)
+        val clearedFavicons = resolvedIcons.filterValues { it == null }.keys
         val pins = if (applied.pins.isEmpty()) state.pinnedSessionKeys else pinnedChats.applySynced(applied.pins)
         if (layout != null) publishAccountLayout()
         val collapsed = applied.sectionCollapse?.applyTo(state.collapsedSectionKeys)
@@ -3500,6 +3548,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .mapTo(mutableSetOf()) { it.first }
         val archived = plans.filterValues { it.archive != null }.keys
         val restored = plans.filterValues { it.restore }.keys
+        finishedWorkspaceArchiveChoices(applied)
         val archivedWorkspaces = applied.syncedWorkspaceNames.takeIf { it.isNotEmpty() }
             ?.let { workspaceStore.syncHidden(applied.hiddenWorkspaces) } ?: state.archivedWorkspaceIds
         _state.update { current ->
@@ -3510,7 +3559,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             ).copy(
                 hosts = hosts.load(),
                 pinnedSessionKeys = pins,
-                sessionFavicons = current.sessionFavicons + iconPaths,
+                sessionFavicons = (current.sessionFavicons - clearedFavicons) + iconPaths,
                 collapsedSectionKeys = collapsed ?: current.collapsedSectionKeys,
                 unreadSessionKeys = current.unreadSessionKeys - plans.keys + nowUnread,
                 unreadCounts = current.unreadCounts - (plans.keys - nowUnread),
@@ -3533,6 +3582,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (archivedWorkspaces != state.archivedWorkspaceIds || _state.value.selectedWorkspaceId != state.selectedWorkspaceId) {
             workspaceStore.saveSelectedSplitId(_state.value.selectedWorkspaceId)
         }
+    }
+
+    private fun finishedWorkspaceArchiveChoices(applied: SyncApplied) {
+        val overrides = workspaceStore.archiveOverrides()
+        if (overrides.isEmpty()) return
+        val hidden = applied.hiddenWorkspaces
+        val converged = overrides.filter { (name, archived) -> name in applied.syncedWorkspaceNames && (name in hidden) == archived }
+        if (converged.isNotEmpty()) workspaceStore.clearArchiveOverrides(converged.keys)
     }
 
     private fun loadCachedMultibotSnapshot(generation: Int) {
@@ -3575,6 +3632,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             syncedUnfavoritedSessionKeys = applied.unfavoritedSessionKeys,
             syncedMutedSessionKeys = applied.mutedSessionKeys,
             syncedUnmutedSessionKeys = applied.unmutedSessionKeys,
+            syncedInboxExcludedSessionKeys = applied.inboxExcludedSessionKeys,
+            syncedInboxIncludedSessionKeys = applied.inboxIncludedSessionKeys,
             syncedFrequentActivity = applied.frequentActivity,
             syncedInboxSplits = applied.inboxSplits ?: syncedInboxSplits,
         )
@@ -3621,6 +3680,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         lifecycle = { state.sessionLifecycles[SessionReadStore.key(it.hostId, it.name)] },
     )
         .filterNot { isHiddenAsMuted(it, state) }
+        .filterNot { isHiddenFromInbox(it, state) }
         .filter { session ->
             val key = SessionReadStore.key(session.hostId, session.name)
             when (state.selectedWorkspaceId) {
