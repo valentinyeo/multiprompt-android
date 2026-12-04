@@ -29,6 +29,13 @@ class MultibotDisconnected(message: String, cause: Throwable? = null) : java.io.
 
 private val DAEMON_MISSING_HINTS = listOf("missing", "not found", "no such file", "cannot execute", "permission denied", "command not", "127")
 
+internal fun isRoomEvent(event: MultibotProtocol.Event): Boolean = when (event) {
+    is MultibotProtocol.Event.Rooms, is MultibotProtocol.Event.RoomCreated, is MultibotProtocol.Event.RoomUpdated,
+    is MultibotProtocol.Event.RoomDeleted, is MultibotProtocol.Event.RoomHistory,
+    is MultibotProtocol.Event.RoomMessageAppend -> true
+    else -> false
+}
+
 internal fun looksLikeMissingDaemon(evidence: String): Boolean {
     val text = evidence.lowercase()
     return DAEMON_MISSING_HINTS.any { text.contains(it) }
@@ -59,6 +66,8 @@ class MultibotConnection internal constructor(
     private val watchers = ConcurrentHashMap<String, Channel<MultibotProtocol.Event>>()
     private val _directory = MutableSharedFlow<MultibotProtocol.Event>(extraBufferCapacity = 32)
     val directory: SharedFlow<MultibotProtocol.Event> = _directory.asSharedFlow()
+    private val _rooms = MutableSharedFlow<MultibotProtocol.Event>(extraBufferCapacity = 32)
+    val rooms: SharedFlow<MultibotProtocol.Event> = _rooms.asSharedFlow()
     private val _failure = MutableSharedFlow<Throwable>(extraBufferCapacity = 1)
     val failures: SharedFlow<Throwable> = _failure.asSharedFlow()
     @Volatile private var closed = false
@@ -135,6 +144,7 @@ class MultibotConnection internal constructor(
             waiter.result.complete(event)
             if (event is MultibotProtocol.Event.SessionSpawned || event is MultibotProtocol.Event.SessionUpdated ||
                 event is MultibotProtocol.Event.SessionArchived || event is MultibotProtocol.Event.HarnessSwitched) _directory.emit(event)
+            if (isRoomEvent(event)) _rooms.emit(event)
             return
         }
         when (event) {
@@ -146,6 +156,9 @@ class MultibotConnection internal constructor(
             is MultibotProtocol.Event.PermissionResolved -> deliver(event.sessionId, event)
             is MultibotProtocol.Event.SessionUpdated, is MultibotProtocol.Event.SessionArchived, is MultibotProtocol.Event.Sessions,
             is MultibotProtocol.Event.SessionSpawned, is MultibotProtocol.Event.HarnessSwitched -> _directory.emit(event)
+            is MultibotProtocol.Event.Rooms, is MultibotProtocol.Event.RoomCreated, is MultibotProtocol.Event.RoomUpdated,
+            is MultibotProtocol.Event.RoomDeleted, is MultibotProtocol.Event.RoomHistory,
+            is MultibotProtocol.Event.RoomMessageAppend -> _rooms.emit(event)
             else -> Unit
         }
     }
@@ -342,6 +355,46 @@ class MultibotConnection internal constructor(
         return request(MultibotProtocol.Request.RespondPermission(session.multibotSessionId, requestId, decision)) {
             it is MultibotProtocol.Event.PermissionResolved && it.sessionId == session.multibotSessionId && it.requestId == requestId
         } as MultibotProtocol.Event.PermissionResolved
+    }
+
+    suspend fun listRooms(): List<RoomSummary> =
+        (request(MultibotProtocol.Request.ListRooms) { it is MultibotProtocol.Event.Rooms } as MultibotProtocol.Event.Rooms).rooms
+
+    suspend fun createRoom(name: String, memberSessionIds: List<String>): RoomSummary {
+        require(name.isNotBlank()) { "Room name is empty or invalid" }
+        require(memberSessionIds.isNotEmpty()) { "Pick at least one chat" }
+        return (request(MultibotProtocol.Request.CreateRoom(name.trim(), memberSessionIds)) {
+            it is MultibotProtocol.Event.RoomCreated
+        } as MultibotProtocol.Event.RoomCreated).room
+    }
+
+    suspend fun updateRoomMembers(roomId: String, name: String? = null, memberSessionIds: List<String>): RoomSummary {
+        require(roomId.isNotBlank() && memberSessionIds.isNotEmpty()) { "Pick at least one chat" }
+        return (request(MultibotProtocol.Request.UpdateRoomMembers(roomId, name?.trim(), memberSessionIds)) {
+            it is MultibotProtocol.Event.RoomUpdated && it.room.id == roomId
+        } as MultibotProtocol.Event.RoomUpdated).room
+    }
+
+    suspend fun deleteRoom(roomId: String): String {
+        require(roomId.isNotBlank())
+        return (request(MultibotProtocol.Request.DeleteRoom(roomId)) {
+            it is MultibotProtocol.Event.RoomDeleted && it.roomId == roomId
+        } as MultibotProtocol.Event.RoomDeleted).roomId
+    }
+
+    suspend fun getRoomHistory(roomId: String, limit: Int? = null): List<RoomMessage> {
+        require(roomId.isNotBlank())
+        return (request(MultibotProtocol.Request.GetRoomHistory(roomId, limit)) {
+            it is MultibotProtocol.Event.RoomHistory && it.roomId == roomId
+        } as MultibotProtocol.Event.RoomHistory).messages
+    }
+
+    suspend fun sendRoomMessage(roomId: String, text: String): RoomMessage {
+        require(roomId.isNotBlank())
+        require(text.isNotBlank()) { "Message is empty or invalid" }
+        return (request(MultibotProtocol.Request.SendRoomMessage(roomId, text)) {
+            it is MultibotProtocol.Event.RoomMessageAppend && it.roomId == roomId
+        } as MultibotProtocol.Event.RoomMessageAppend).message
     }
 
     suspend fun disconnect() {
