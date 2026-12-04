@@ -33,9 +33,30 @@ class WorkspaceStore(context: Context) {
 
     fun restore(id: String): Set<String> = saveArchived(archivedIds() - id)
 
-    fun syncHidden(hidden: Set<String>): Set<String> {
+    fun archiveOverrides(): Map<String, Boolean> = runCatching {
+        val saved = preferences.getString(KEY_ARCHIVE_OVERRIDES, null) ?: return emptyMap()
+        val json = JSONObject(saved)
+        buildMap { json.keys().forEach { name -> put(name, json.optBoolean(name)) } }
+    }.getOrDefault(emptyMap())
+
+    fun setArchiveOverride(name: String, archived: Boolean): Map<String, Boolean> =
+        saveArchiveOverrides(archiveOverrides() + (name to archived))
+
+    fun clearArchiveOverrides(names: Collection<String>): Map<String, Boolean> =
+        saveArchiveOverrides(archiveOverrides() - names.toSet())
+
+    private fun saveArchiveOverrides(overrides: Map<String, Boolean>): Map<String, Boolean> {
+        val kept = overrides.filterKeys { it.isNotEmpty() }
+        val json = JSONObject()
+        kept.forEach { (name, archived) -> json.put(name, archived) }
+        preferences.edit().putString(KEY_ARCHIVE_OVERRIDES, json.toString()).apply()
+        return kept
+    }
+
+    fun syncHidden(hidden: Set<String>, overrides: Map<String, Boolean> = archiveOverrides()): Set<String> {
         val current = archivedIds()
-        val next = current - (idSet(KEY_SYNC_HIDDEN) - hidden) + hidden
+        var next = current - (idSet(KEY_SYNC_HIDDEN) - hidden) + hidden
+        overrides.forEach { (name, archived) -> next = if (archived) next + name else next - name }
         preferences.edit().putString(KEY_SYNC_HIDDEN, encodeIds(hidden.filter { it.isNotEmpty() }.sorted())).apply()
         return if (next == current) current else saveArchived(next)
     }
@@ -261,6 +282,7 @@ class WorkspaceStore(context: Context) {
         private const val KEY_WORKSPACES = "workspaces_json"
         private const val KEY_ARCHIVED = "archived_workspace_ids_json"
         private const val KEY_SYNC_HIDDEN = "sync_hidden_workspace_ids_json"
+        private const val KEY_ARCHIVE_OVERRIDES = "archive_overrides_json"
         private const val KEY_SPLIT_ORDER = "split_order_json"
         private const val KEY_PATH_USAGE = "path_usage_json"
         private const val ASSIGNMENT_PREFIX = "assignment::"

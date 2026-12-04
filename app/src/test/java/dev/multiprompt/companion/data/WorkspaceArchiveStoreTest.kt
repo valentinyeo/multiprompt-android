@@ -62,12 +62,40 @@ class WorkspaceArchiveStoreTest {
         assertEquals(emptySet<String>(), WorkspaceStore(context).archivedIds())
     }
 
-    @Test fun archiveAddsAndRestoreRemoves() {
-        val store = WorkspaceStore(context)
+    @Test fun archiveAddsAndRestoreRemoves() {        val store = WorkspaceStore(context)
         assertEquals(setOf("Work"), store.archive("Work"))
         assertEquals(setOf("Work", "Home"), store.archive("Home"))
         assertEquals(setOf("Home"), store.restore("Work"))
         assertEquals(emptySet<String>(), store.restore("Home"))
+    }
+
+    @Test fun aLocalRestoreIsNotUndoneByTheNextDesktopPull() {
+        val store = WorkspaceStore(context)
+        store.setArchiveOverride("Work", false)
+        assertEquals(emptySet<String>(), store.syncHidden(setOf("Work")))
+        assertEquals(emptySet<String>(), store.syncHidden(setOf("Work")))
+        assertEquals(mapOf("Work" to false), WorkspaceStore(context).archiveOverrides())
+    }
+
+    @Test fun aLocalArchiveSurvivesADesktopPullThatDoesNotKnowItYet() {
+        val store = WorkspaceStore(context)
+        store.setArchiveOverride("Work", true)
+        assertEquals(setOf("Work"), store.syncHidden(emptySet()))
+        assertEquals(mapOf("Work" to true), store.archiveOverrides())
+    }
+
+    @Test fun anOverrideIsDroppedOnceDesktopAgrees() {
+        val store = WorkspaceStore(context)
+        store.setArchiveOverride("Work", true)
+        store.syncHidden(emptySet())
+        assertEquals(emptySet<String>(), store.clearArchiveOverrides(listOf("Work")))
+        assertEquals(emptySet<String>(), store.archiveOverrides())
+        assertEquals(setOf("Work"), store.syncHidden(setOf("Work")))
+    }
+
+    @Test fun archiveOverridesSurviveANewStoreInstance() {
+        WorkspaceStore(context).setArchiveOverride("Home", false)
+        assertEquals(mapOf("Home" to false), WorkspaceStore(context).archiveOverrides())
     }
 
     @Test fun archivingTwiceKeepsOneEntryAndRestoringAnUnknownIdChangesNothing() {

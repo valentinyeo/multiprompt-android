@@ -1,0 +1,1 @@
+Inherit synced workspace favicons and sync workspace archive state
