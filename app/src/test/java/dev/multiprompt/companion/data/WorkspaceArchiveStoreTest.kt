@@ -88,8 +88,8 @@ class WorkspaceArchiveStoreTest {
         val store = WorkspaceStore(context)
         store.setArchiveOverride("Work", true)
         store.syncHidden(emptySet())
-        assertEquals(emptySet<String>(), store.clearArchiveOverrides(listOf("Work")))
-        assertEquals(emptySet<String>(), store.archiveOverrides())
+        assertEquals(emptyMap<String, Boolean>(), store.clearArchiveOverrides(listOf("Work")))
+        assertEquals(emptyMap<String, Boolean>(), store.archiveOverrides())
         assertEquals(setOf("Work"), store.syncHidden(setOf("Work")))
     }
 
