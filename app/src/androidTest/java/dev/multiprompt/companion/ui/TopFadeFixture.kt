@@ -108,7 +108,7 @@ private fun InboxFixture(screen: FadeScreen, material3: Boolean, sunlight: Boole
         onCreateWorkspace = { null },
         onMoveSession = { _, _ -> },
         onRenameSession = { _, _ -> null },
-        onSetFavorite = { _, _ -> },
+        onSetFavorite = { _, _, _ -> },
         onRefresh = {},
         onSelectSection = {},
         onForgetSession = {},
