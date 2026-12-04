@@ -44,6 +44,7 @@ object MultibotProtocol {
         data class SwitchHarness(val session: MultibotSessionSummary, val target: MultibotHarnessChoice,
             val context: MultibotHandoverContext) : Request
         data class SendCrossSession(val fromSessionId: String, val targetSessionId: String, val text: String) : Request
+        data class RespondPermission(val sessionId: String, val requestId: String, val decision: MultibotPermissionDecision) : Request
     }
 
     sealed interface Event {
@@ -70,6 +71,8 @@ object MultibotProtocol {
         data class Commands(val agent: String, val cwd: String?, val items: List<MultibotSlashCommand>) : Event
         data class Harnesses(val choices: List<MultibotHarnessChoice>) : Event
         data class HarnessSwitched(val previous: MultibotSessionSummary, val session: MultibotSessionSummary) : Event
+        data class PermissionRequest(val prompt: MultibotPermissionPrompt) : Event
+        data class PermissionResolved(val sessionId: String, val requestId: String) : Event
         data class Error(val code: String, val message: String) : Event
         data class Unknown(val event: String) : Event
     }
@@ -143,6 +146,10 @@ object MultibotProtocol {
                 op("send_cross_session")
                 json.put("from_session_id", request.fromSessionId).put("target_session_id", request.targetSessionId).put("text", request.text)
             }
+            is Request.RespondPermission -> {
+                op("respond_permission")
+                json.put("session_id", request.sessionId).put("request_id", request.requestId).put("decision", request.decision.json())
+            }
         }
         return json.toString() + "\n"
     }
@@ -172,6 +179,8 @@ object MultibotProtocol {
             "commands" -> Event.Commands(json.getString("agent"), json.string("cwd"), json.objects("items", ::slashCommand))
             "harnesses" -> Event.Harnesses(json.objects("choices", ::harnessChoice))
             "harness_switched" -> Event.HarnessSwitched(summary(json.getJSONObject("previous")), summary(json.getJSONObject("session")))
+            "permission_request" -> Event.PermissionRequest(permissionPrompt(json.getJSONObject("prompt")))
+            "permission_resolved" -> Event.PermissionResolved(json.getString("session_id"), json.getString("request_id"))
             "error" -> Event.Error(json.getString("code"), json.getString("message"))
             else -> Event.Unknown(event)
         }
@@ -189,6 +198,13 @@ object MultibotProtocol {
 
     private fun harnessChoice(j: JSONObject) = MultibotHarnessChoice(
         agent = j.getString("agent"), model = j.string("model"), label = j.getString("label"),
+    )
+
+    private fun permissionPrompt(j: JSONObject) = MultibotPermissionPrompt(
+        sessionId = j.getString("session_id"), requestId = j.getString("request_id"), agent = j.optString("agent"),
+        toolName = j.getString("tool_name"), summary = j.optString("summary"), detail = j.string("detail"),
+        reason = j.string("reason"), canAllowForSession = j.optBoolean("can_allow_for_session"),
+        createdAtMs = j.optLong("created_at_ms"),
     )
 
     private fun summary(j: JSONObject) = MultibotSessionSummary(
@@ -300,6 +316,35 @@ data class MultibotSessionSummary(
         multibotEffectivePermission = effectivePermission, multibotFullAccessDisabled = fullAccessDisabled,
     )
 }
+
+sealed interface MultibotPermissionDecision {
+    fun json(): JSONObject
+
+    data object AllowOnce : MultibotPermissionDecision {
+        override fun json(): JSONObject = JSONObject().put("behavior", "allow_once")
+    }
+
+    data object AllowForSession : MultibotPermissionDecision {
+        override fun json(): JSONObject = JSONObject().put("behavior", "allow_for_session")
+    }
+
+    data class Deny(val message: String? = null) : MultibotPermissionDecision {
+        override fun json(): JSONObject = JSONObject().put("behavior", "deny")
+            .putOpt("message", message?.takeIf { it.isNotBlank() })
+    }
+}
+
+data class MultibotPermissionPrompt(
+    val sessionId: String,
+    val requestId: String,
+    val agent: String,
+    val toolName: String,
+    val summary: String,
+    val detail: String? = null,
+    val reason: String? = null,
+    val canAllowForSession: Boolean = false,
+    val createdAtMs: Long = 0,
+)
 
 data class MultibotSessionOptions(val model: String? = null, val effort: String? = null, val permission: String? = null) {
     val isEmpty: Boolean get() = model == null && effort == null && permission == null
