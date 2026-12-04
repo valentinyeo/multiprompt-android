@@ -6039,13 +6039,13 @@ private fun UpdateScreen(
         }
         KitSecondaryButton("Check now", onClick = onCheck, enabled = state !is UpdateState.Checking && state !is UpdateState.Downloading && state !is UpdateState.Installing)
         val history = when (state) {
+            UpdateState.Idle, UpdateState.Checking -> emptyList()
             is UpdateState.Current -> state.history
             is UpdateState.Available -> state.release.history
             is UpdateState.PermissionRequired -> state.release.history
             is UpdateState.Downloading -> state.release.history
             is UpdateState.Installing -> state.release.history
             is UpdateState.Failed -> state.release?.history.orEmpty()
-            else -> emptyList()
         }
         if (history.isNotEmpty()) {
             HorizontalDivider()
