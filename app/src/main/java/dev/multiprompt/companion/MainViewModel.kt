@@ -3286,7 +3286,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 unreadCounts = current.unreadCounts - (plans.keys - nowUnread),
                 archivedSessionKeys = current.archivedSessionKeys - restored + archived,
                 syncedHibernatedSessionKeys = applied.hibernatedSessionKeys,
-                sessionLifecycles = current.sessionLifecycles + applied.sessionLifecycle,
+                sessionLifecycles = current.sessionLifecycles + applied.sessionLifecycle.mapValues { (_, synced) ->
+                    SessionLifecycle(
+                        hibernatedIndefinitely = synced.hibernatedIndefinitely,
+                        remindAtMs = synced.remindAtMs,
+                        hibernateWakeOnReply = synced.hibernateWakeOnReply,
+                        reminderNote = synced.reminderNote,
+                        wokeAtMs = synced.wokeAtMs,
+                        dissolvedAtMs = synced.dissolvedAtMs,
+                    )
+                },
                 syncedWorkspaces = syncedWorkspaces,
                 syncedSessionWorkspaces = applied.sessionWorkspaces,
             )

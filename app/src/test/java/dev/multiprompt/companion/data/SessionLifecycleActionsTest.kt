@@ -18,10 +18,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/**
- * MBRU-407, through the view model. Each menu action lands in its own bucket and writes
- * the lifecycle record the Desktop sync reads.
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "w390dp-h844dp-mdpi")
 class SessionLifecycleActionsTest {

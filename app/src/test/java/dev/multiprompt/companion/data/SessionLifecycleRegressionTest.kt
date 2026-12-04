@@ -21,10 +21,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * MBRU-407. Three lifecycle actions, three destinations:
- * Done -> WAITING, Hibernate -> ARCHIVE, Dissolve -> DISSOLVED. None may overlap.
- */
 class SessionLifecycleRegressionTest {
     private val now = 1_000_000L
     private val host = HostProfile("v", "Hetzner", "vps", username = "valentin", keySecretId = "key")
@@ -75,7 +71,15 @@ class SessionLifecycleRegressionTest {
 
     private fun hibernatingUntil(atMs: Long) = SessionLifecycle(remindAtMs = atMs)
 
-    // --- Dissolve -----------------------------------------------------------------
+    private fun lifecycleOf(synced: dev.multiprompt.companion.account.SyncSessionLifecycle) = SessionLifecycle(
+        hibernatedIndefinitely = synced.hibernatedIndefinitely,
+        remindAtMs = synced.remindAtMs,
+        hibernateWakeOnReply = synced.hibernateWakeOnReply,
+        reminderNote = synced.reminderNote,
+        wokeAtMs = synced.wokeAtMs,
+        dissolvedAtMs = synced.dissolvedAtMs,
+    )
+
 
     @Test
     fun dissolvingAChatLandsInDissolvedAndNeverInHibernated() {
@@ -165,7 +169,6 @@ class SessionLifecycleRegressionTest {
         assertEquals("from desktop", value.getString("reminder_note"))
     }
 
-    // --- Hibernate ----------------------------------------------------------------
 
     @Test
     fun hibernatingIndefinitelyLandsInHibernatedAndNeverInDone() {
@@ -283,7 +286,6 @@ class SessionLifecycleRegressionTest {
         assertEquals(SessionBucket.OPEN, SessionBucketFilter.bucketOf(session, emptySet(), lifecycle = wokenNow, nowMs = now))
     }
 
-    // --- Restore ------------------------------------------------------------------
 
     @Test
     fun restoringADissolvedChatClearsDissolvedAtAndReturnsItToOpen() {
@@ -330,8 +332,6 @@ class SessionLifecycleRegressionTest {
         assertNull(SessionLifecycle.cleanNote(null))
         assertEquals(200, SessionLifecycle.cleanNote("x".repeat(500))!!.length)
     }
-
-    // --- Four-state partition -----------------------------------------------------
 
     @Test
     fun theFourBucketsPartitionEveryLifecycleCombination() {
@@ -407,7 +407,6 @@ class SessionLifecycleRegressionTest {
         assertEquals(all.size, SessionBucket.entries.sumOf { visible(it).size })
     }
 
-    // --- Desktop sync -------------------------------------------------------------
 
     @Test
     fun desktopLifecycleReachesAndroidThroughApply() {
@@ -461,6 +460,6 @@ class SessionLifecycleRegressionTest {
         )
         assertTrue(applied.hibernatedSessionKeys.isEmpty())
         assertTrue(applied.sessionLifecycle.getValue(key(remote)).dissolved)
-        assertEquals(SessionBucket.DISSOLVED, SessionBucketFilter.bucketOf(remote, emptySet(), lifecycle = applied.sessionLifecycle.getValue(key(remote)), nowMs = now))
+        assertEquals(SessionBucket.DISSOLVED, SessionBucketFilter.bucketOf(remote, emptySet(), lifecycle = lifecycleOf(applied.sessionLifecycle.getValue(key(remote))), nowMs = now))
     }
 }

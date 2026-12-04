@@ -2638,7 +2638,7 @@ internal fun SessionsScreen(
                                 onWake = { onWake(session) },
                                 onSwipeWake = {
                                     movedToDone = null
-                                    if (hibernated) onWake(session) else onHibernate()
+                                    if (hibernated) onWake(session) else hibernatePromptSession = session
                                 },
                                 onArchiveToggle = {
                                     movedToDone = null
@@ -4751,7 +4751,7 @@ internal fun ReaderScreen(
                                     label = if (hibernated) "Wake" else "Hibernate…",
                                     onClick = {
                                         menuExpanded = false
-                                        if (hibernated) onWake() else onHibernate()
+                                        if (hibernated) onWake() else hibernateDialogVisible = true
                                     },
                                 )
                                 KitMenuRow(
