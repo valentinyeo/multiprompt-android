@@ -24,6 +24,7 @@ class MultibotHistoryReader(
     private val onWorking: (Boolean) -> Unit,
     private val onStatus: (ReaderStatus) -> Unit,
     private val onPromptFailed: (String) -> Unit = {},
+    private val onPermission: (MultibotProtocol.Event) -> Unit = {},
 ) : ChatHistorySource, AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _state = MutableStateFlow(ChatHistoryState())
@@ -75,6 +76,7 @@ class MultibotHistoryReader(
                                             }
                                             else -> Unit
                                         }
+                                        is MultibotProtocol.Event.PermissionRequest, is MultibotProtocol.Event.PermissionResolved -> onPermission(event)
                                         else -> Unit
                                     }
                                     onStatus(ReaderStatus.Live)

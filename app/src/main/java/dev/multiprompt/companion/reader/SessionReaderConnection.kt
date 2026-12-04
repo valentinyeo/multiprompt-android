@@ -73,6 +73,8 @@ data class ReaderState(
     val modelSwitchFailure: String? = null,
     val multibotOptions: MultibotSessionOptions = MultibotSessionOptions(),
     val queued: List<MultibotQueuedPrompt> = emptyList(),
+    val pendingPermissions: List<MultibotPermissionPrompt> = emptyList(),
+    val respondingPermissionId: String? = null,
 )
 
 internal fun transcriptAfterUpdate(
@@ -257,6 +259,7 @@ class SessionReaderConnection(
                 onWorking = { working -> _state.update { it.copy(working = working) } },
                 onStatus = { status -> _state.update { it.copy(status = status, lastFailure = (status as? ReaderStatus.Failed)?.message) } },
                 onPromptFailed = { message -> _state.update { it.copy(actionError = message) } },
+                onPermission = ::applyPermissionEvent,
             ).also {
                 multibotHistory = it
                 _chatHistorySource.value = it
@@ -751,9 +754,60 @@ class SessionReaderConnection(
         multibotHistory = null
         _chatHistorySource.value = null
         _harnesses.value = emptyList()
-        _state.update { it.copy(nativeSkills = emptyList(), skillsError = null) }
+        _state.update { it.copy(nativeSkills = emptyList(), skillsError = null, pendingPermissions = emptyList(), respondingPermissionId = null) }
         chatHistory(agent, session.workingDirectory)
         loadMultibotCommands()
+    }
+
+    internal fun applyPermissionEvent(event: MultibotProtocol.Event) {
+        val sessionId = multibotSession?.multibotSessionId ?: return
+        when (event) {
+            is MultibotProtocol.Event.PermissionRequest -> {
+                val prompt = event.prompt
+                if (prompt.sessionId != sessionId) return
+                _state.update { state ->
+                    if (state.pendingPermissions.any { it == prompt }) state
+                    else state.copy(pendingPermissions = state.pendingPermissions.filterNot { it.requestId == prompt.requestId } + prompt)
+                }
+            }
+            is MultibotProtocol.Event.PermissionResolved ->
+                if (event.sessionId == sessionId) dropPermission(event.requestId)
+            else -> Unit
+        }
+    }
+
+    private fun dropPermission(requestId: String) {
+        _state.update { state ->
+            if (state.pendingPermissions.none { it.requestId == requestId } && state.respondingPermissionId != requestId) state
+            else state.copy(
+                pendingPermissions = state.pendingPermissions.filterNot { it.requestId == requestId },
+                respondingPermissionId = state.respondingPermissionId?.takeIf { it != requestId },
+            )
+        }
+    }
+
+    fun respondPermission(prompt: MultibotPermissionPrompt, decision: MultibotPermissionDecision): Boolean {
+        val connection = multibotConnection ?: return false
+        val session = multibotSession ?: return false
+        if (!multibot || !prompt.sessionId.equals(session.multibotSessionId)) return false
+        if (_state.value.pendingPermissions.none { it.requestId == prompt.requestId }) return false
+        if (_state.value.respondingPermissionId != null) return false
+        _state.update { it.copy(respondingPermissionId = prompt.requestId, actionError = null) }
+        scope.launch {
+            try {
+                connection.respondPermission(session, prompt.requestId, decision)
+                dropPermission(prompt.requestId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (rejected: MultibotProtocol.DaemonError) {
+                _state.update { it.copy(failedActions = it.failedActions + 1, actionError = rejected.message) }
+            } catch (failure: Exception) {
+                _state.update { it.copy(failedActions = it.failedActions + 1, actionError = failure.message ?: PERMISSION_NOT_SENT) }
+            } finally {
+                _state.update { it.copy(respondingPermissionId = it.respondingPermissionId?.takeIf { id -> id != prompt.requestId }) }
+            }
+        }
+        return true
     }
 
     private fun interruptMultibot() {
@@ -1165,5 +1219,6 @@ class SessionReaderConnection(
         const val HISTORY_PAGE_WAIT_MS = 4_000L
         const val HISTORY_RETURN_MS = 1_200L
         const val LEGACY_FORCE_SEND_CODE = "bad_request"
+        const val PERMISSION_NOT_SENT = "Not connected. Approval was not sent."
     }
 }

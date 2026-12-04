@@ -360,6 +360,19 @@ internal fun KitDuePill(text: String = "Due", modifier: Modifier = Modifier) {
 }
 
 @Composable
+internal fun KitApprovalPill(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        modifier.background(Kit.AccentQueued.copy(alpha = 0.16f), Kit.PillShape)
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+        style = Kit.Label.copy(fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.sp),
+        color = Kit.AccentQueued,
+        maxLines = 1,
+        softWrap = false,
+    )
+}
+
+@Composable
 internal fun KitSplitPill(
     text: String,
     selected: Boolean,

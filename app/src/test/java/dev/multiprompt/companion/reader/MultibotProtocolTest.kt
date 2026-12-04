@@ -411,6 +411,42 @@ class MultibotProtocolTest {
         assertTrue(MultibotHarness.unsupported(AgentHarness.HAX).startsWith("Hax is not available on a Multibot host"))
     }
 
+    @Test fun permissionRequestParsesBothTheFullAndTheMinimalRustShape() {
+        val full = event(
+            """{"event":"permission_request","prompt":{"session_id":"s","request_id":"r","agent":"claude","tool_name":"Bash","summary":"gh pr merge 42 --squash","detail":"target","reason":"Needs confirmation","can_allow_for_session":true,"created_at_ms":123}}""",
+        ) as MultibotProtocol.Event.PermissionRequest
+        assertEquals(
+            MultibotPermissionPrompt("s", "r", "claude", "Bash", "gh pr merge 42 --squash", "target", "Needs confirmation", true, 123),
+            full.prompt,
+        )
+        val minimal = event(
+            """{"event":"permission_request","prompt":{"session_id":"s","request_id":"r","agent":"codex","tool_name":"Bash","summary":"ls","created_at_ms":9}}""",
+        ) as MultibotProtocol.Event.PermissionRequest
+        assertNull(minimal.prompt.detail)
+        assertNull(minimal.prompt.reason)
+        assertFalse(minimal.prompt.canAllowForSession)
+        assertEquals(MultibotPermissionPrompt("s", "r", "codex", "Bash", "ls", null, null, false, 9), minimal.prompt)
+        assertEquals(
+            MultibotProtocol.Event.PermissionResolved("s", "r"),
+            event("""{"event":"permission_resolved","session_id":"s","request_id":"r"}"""),
+        )
+    }
+
+    @Test fun respondPermissionEncodesTheExactRustDecisionWireShapes() {
+        fun decision(choice: MultibotPermissionDecision): JSONObject =
+            JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.RespondPermission("s", "r", choice)))
+                .getJSONObject("decision")
+        val once = JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.RespondPermission("s", "r", MultibotPermissionDecision.AllowOnce)))
+        assertEquals("respond_permission", once.getString("op"))
+        assertEquals("s", once.getString("session_id"))
+        assertEquals("r", once.getString("request_id"))
+        assertEquals("""{"behavior":"allow_once"}""", once.getJSONObject("decision").toString())
+        assertEquals("""{"behavior":"allow_for_session"}""", decision(MultibotPermissionDecision.AllowForSession).toString())
+        assertEquals("""{"behavior":"deny"}""", decision(MultibotPermissionDecision.Deny()).toString())
+        assertEquals("""{"behavior":"deny"}""", decision(MultibotPermissionDecision.Deny("   ")).toString())
+        assertEquals("""{"behavior":"deny","message":"no rm"}""", decision(MultibotPermissionDecision.Deny("no rm")).toString())
+    }
+
     @Test fun framesBytesNotCharactersAndBoundsIncompleteLines() {
         val bytes = "{\"event\":\"é\"}\r\n{\"event\":\"two\"}\n".toByteArray()
         val framer = LineAccumulator()
