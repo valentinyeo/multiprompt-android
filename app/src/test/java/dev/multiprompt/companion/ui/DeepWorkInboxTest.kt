@@ -52,11 +52,11 @@ class DeepWorkInboxTest {
                     onOpen = {}, onOpenTerminal = {}, onArchive = { session ->
                         doneCalls++
                         state.value = state.value.copy(archivedSessionKeys = state.value.archivedSessionKeys + SessionReadStore.key(session.hostId, session.name))
-                    }, onArchiveUntil = { _, _ -> }, onRestore = { session ->
+                    }, onRestore = { session ->
                         restoreCalls++
                         state.value = state.value.copy(archivedSessionKeys = state.value.archivedSessionKeys - SessionReadStore.key(session.hostId, session.name))
                     }, onDissolve = { destructiveCalls++ }, onEnd = { destructiveCalls++ },
-                    onArchiveMultibot = { destructiveCalls++ }, onRestoreDissolved = {}, onForgetDissolved = {},
+                    onRestoreDissolved = {}, onForgetDissolved = {},
                     onMarkUnread = {}, onToggleArchived = {},
                     onSelectSessionBucket = { state.value = state.value.copy(sessionBucket = it) },
                     onSelectWorkspace = { state.value = state.value.copy(selectedWorkspaceId = it) },

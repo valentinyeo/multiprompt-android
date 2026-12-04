@@ -215,34 +215,10 @@ def check_hashes(merge):
     return failures
 
 
-def in_bucket(flags, bucket):
-    multibot_archived, in_hibernated, in_archived = flags
-    hibernated = multibot_archived or in_hibernated
-    waiting = in_archived
-    if bucket == "OPEN":
-        return not hibernated and not waiting
-    if bucket == "WAITING":
-        return not hibernated and waiting
-    if bucket == "ARCHIVE":
-        return hibernated
-    return False
-
-
-def in_bucket_leaky(flags, bucket):
-    multibot_archived, in_hibernated, in_archived = flags
-    hibernated = multibot_archived or in_hibernated
-    waiting = in_archived
-    if bucket == "OPEN":
-        return not waiting
-    if bucket == "WAITING":
-        return not hibernated and waiting
-    if bucket == "ARCHIVE":
-        return hibernated
-    return False
-
-
-def bucket_of(flags):
-    multibot_archived, in_hibernated, in_archived = flags
+def partition(flags):
+    multibot_archived, kill_process, in_hibernated, in_archived, in_dissolved = flags
+    if in_dissolved or (multibot_archived and kill_process):
+        return "DISSOLVED"
     if multibot_archived or in_hibernated:
         return "ARCHIVE"
     if in_archived:
@@ -250,17 +226,38 @@ def bucket_of(flags):
     return "OPEN"
 
 
+def in_bucket(flags, bucket):
+    return partition(flags) == bucket
+
+
+def in_bucket_leaky(flags, bucket):
+    multibot_archived, kill_process, in_hibernated, in_archived, in_dissolved = flags
+    dissolved = in_dissolved or (multibot_archived and kill_process)
+    if bucket == "OPEN":
+        return not dissolved and not in_archived
+    if bucket == "WAITING":
+        return not dissolved and not (multibot_archived or in_hibernated) and in_archived
+    if bucket == "ARCHIVE":
+        return not dissolved and (multibot_archived or in_hibernated)
+    if bucket == "DISSOLVED":
+        return dissolved
+    return False
+
+
+def bucket_of(flags):
+    return partition(flags)
+
+
 def check_buckets(in_bucket_model):
     failures = []
-    states = list(itertools.product((False, True), repeat=3))
+    states = list(itertools.product((False, True), repeat=5))
     for flags in states:
         matching = [bucket for bucket in BUCKETS if in_bucket_model(flags, bucket)]
         if len(matching) != 1:
             failures.append(("exactly-one-bucket", flags, tuple(matching), 1))
-        if "DISSOLVED" in matching:
-            failures.append(("dissolved-empty", flags, tuple(matching), ()))
+            continue
         reported = bucket_of(flags)
-        if matching and matching[0] != reported:
+        if matching[0] != reported:
             failures.append(("bucket-of-agrees", flags, reported, matching[0]))
     return failures
 
@@ -331,7 +328,7 @@ def run(merge=merge_entity, hash_merge=merge_hashes, bucket_model=in_bucket, sha
         "MultibotSyncMerge algebra": len(sample) + len(sample) ** 2 + len(sample) ** 3,
         "MultibotSyncMerge delete-wins": len(sample) ** 2,
         "Favicon hash semilattice": len(hash_maps()) + len(hash_maps()) ** 2 + len(hash_maps()) ** 3,
-        "SessionBucketFilter partition": 2 ** 3,
+        "SessionBucketFilter partition": 2 ** 5,
         "UpdateApkVerification acceptance": 2 ** 5,
     }
     return [

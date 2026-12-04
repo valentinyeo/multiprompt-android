@@ -1,0 +1,1 @@
+Normalize Done, Hibernate, and Dissolve actions and sync lifecycle state with Desktop

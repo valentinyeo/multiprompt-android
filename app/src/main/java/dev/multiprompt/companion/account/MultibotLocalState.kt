@@ -6,6 +6,15 @@ import dev.multiprompt.companion.data.StoredReadState
 import dev.multiprompt.companion.model.HostProfile
 import dev.multiprompt.companion.model.TmuxSession
 
+data class LocalHibernation(
+    val indefinitely: Boolean = false,
+    val remindAtMs: Long? = null,
+    val note: String? = null,
+    val wakeOnReply: Boolean = false,
+    val dissolvedAtMs: Long? = null,
+    val wokeAtMs: Long? = null,
+)
+
 object MultibotLocalState {
 
     fun build(
@@ -18,6 +27,7 @@ object MultibotLocalState {
         reads: Map<String, StoredReadState> = emptyMap(),
         syncedWorkspaces: List<String> = emptyList(),
         syncedSessionWorkspaces: Map<String, String> = emptyMap(),
+        hibernations: Map<String, LocalHibernation> = emptyMap(),
         syncedFavorites: Set<String> = emptySet(),
         syncedUnfavorited: Set<String> = emptySet(),
         syncedMuted: Set<String> = emptySet(),
@@ -94,7 +104,18 @@ object MultibotLocalState {
             workspaces = orderedWorkspaces.withIndex()
                 .map { (index, name) -> SyncLocalWorkspace(name, index.toLong()) },
             groups = groups(layout),
-            sessions = (local.map { it.second } + moved).distinctBy { it.key },
+            sessions = (local.map { (androidKey, exportable) ->
+                val hibernation = hibernations[androidKey]
+                exportable.copy(
+                    hibernatedIndefinitely = hibernation?.indefinitely == true,
+                    hibernatedRemindAtMs = hibernation?.remindAtMs,
+                    reminderNote = hibernation?.note,
+                    hibernateWakeOnReply = hibernation?.wakeOnReply == true,
+                    wokeAtMs = hibernation?.wokeAtMs,
+                    dissolvedAtMs = hibernation?.dissolvedAtMs,
+                    lifecycleOwned = hibernation != null,
+                )
+            } + moved).distinctBy { it.key },
             favorites = sessionFavorites.filter { (android, _) ->
                 if (android in syncedUnfavorited) false else android in syncedFavorites || hasLegacyFavorite(tabs, android)
             }.mapTo(mutableSetOf()) { it.second },
@@ -119,6 +140,7 @@ object MultibotLocalState {
                     stored = stored,
                     readAssistantId = session.multibotLastAssistantId
                         ?.takeIf { session.replyActivityEpochSeconds <= stored.readAtSeconds },
+                    waitingForPermission = session.multibotWaitingForPermission,
                 )
             }.distinctBy { it.key },
         )

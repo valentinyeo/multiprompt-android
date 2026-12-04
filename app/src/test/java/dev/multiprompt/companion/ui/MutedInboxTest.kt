@@ -39,8 +39,7 @@ class MutedInboxTest {
             MaterialTheme {
                 SessionsScreen(
                     state = state.value, signedIn = true, onSignIn = {}, onSignOut = {},
-                    onOpen = {}, onOpenTerminal = {}, onArchive = {}, onArchiveUntil = { _, _ -> },
-                    onRestore = {}, onDissolve = {}, onEnd = {}, onRestoreDissolved = {}, onForgetDissolved = {},
+                    onOpen = {}, onOpenTerminal = {}, onArchive = {},                     onRestore = {}, onDissolve = {}, onEnd = {}, onRestoreDissolved = {}, onForgetDissolved = {},
                     onMarkUnread = {}, onToggleArchived = {}, onSelectSessionBucket = {},
                     onSelectWorkspace = { state.value = state.value.copy(selectedWorkspaceId = it) },
                     onSwitchWorkspace = {}, onMoveWorkspaceSplit = { _, _ -> }, onResetWorkspaceSplitOrder = {},

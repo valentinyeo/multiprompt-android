@@ -37,6 +37,7 @@ data class TmuxSession(
     val multibotWorking: Boolean = false,
     val multibotNeedsAttention: Boolean = false,
     val multibotArchived: Boolean = false,
+    val multibotArchiveKillProcess: Boolean = false,
     val multibotSubworkers: List<SessionWorker> = emptyList(),
     val multibotModel: String? = null,
     val multibotEffort: String? = null,

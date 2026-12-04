@@ -31,6 +31,8 @@ import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -53,7 +55,7 @@ class ReaderActionsMenuTest {
     private var ends = 0
     private var waits = 0
     private var restarts = 0
-    private val reminders = mutableListOf<Long?>()
+    private val hibernations = mutableListOf<HibernateChoice>()
     private val archived = mutableStateOf(false)
 
     @Before fun setup() {
@@ -86,7 +88,7 @@ class ReaderActionsMenuTest {
                 session = f.session.copy(paneCommand = paneCommand, hostSessionId = hostSessionId, hostProvider = hostProvider),
                 unread = false, archived = archived.value, initialFontScale = 1f,
                 onBack = {}, onMarkRead = {}, onArchiveToggle = { waits++; archived.value = !archived.value },
-                onRemind = { reminders.add(it) }, onOpenTerminal = {},
+                onHibernate = { hibernations.add(it) }, onOpenTerminal = {},
                 onFontScaleChanged = {}, onRename = { null }, onDissolve = { archives++ }, onEnd = { ends++ },
                 onRestartNewest = { restarts++ },
                 onSessionInteraction = {}, onSessionInput = {}, technicalMode = false,
@@ -99,12 +101,12 @@ class ReaderActionsMenuTest {
 
     private fun openMenu() { compose.onNodeWithContentDescription("Session actions").performClick() }
 
-    @Test fun archiveFromOverflowKeepsTheExistingDirectArchiveBehaviour() {
+    @Test fun dissolveFromOverflowKeepsTheExistingDirectDissolveBehaviour() {
         render()
         openMenu()
-        compose.onNodeWithText("Delete").performScrollTo().assertIsDisplayed().performClick()
-        compose.runOnIdle { assertEquals(1, archives); assertEquals(0, waits); assertTrue(reminders.isEmpty()) }
-        compose.onNodeWithText("Delete").assertDoesNotExist()
+        compose.onNodeWithText("Dissolve").performScrollTo().assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, archives); assertEquals(0, waits) }
+        compose.onNodeWithText("Dissolve").assertDoesNotExist()
     }
 
     @Test fun endConfirmationCancelsAndConfirms() {
@@ -127,10 +129,10 @@ class ReaderActionsMenuTest {
         compose.onNodeWithText(title).assertDoesNotExist()
     }
 
-    @Test fun remindFromOverflowOpensTheExistingPickerAndDispatchesItsDueTime() {
+    @Test fun hibernateFromOverflowOpensThePickerAndDispatchesItsDueTime() {
         render(material3 = true)
         openMenu()
-        val remind = compose.onNodeWithText("Remind Me…").performScrollTo().assertIsDisplayed()
+        val remind = compose.onNodeWithText("Hibernate…").performScrollTo().assertIsDisplayed()
         compose.mainClock.autoAdvance = false
         remind.performSemanticsAction(SemanticsActions.OnClick) { it() }
         compose.runOnUiThread { Snapshot.sendApplyNotifications() }
@@ -145,12 +147,43 @@ class ReaderActionsMenuTest {
         compose.mainClock.autoAdvance = true
         compose.onNodeWithText("Tomorrow · 9:00 AM").performScrollTo().assertIsDisplayed().performClick()
         compose.runOnIdle {
-            assertEquals(1, reminders.size)
-            assertEquals(dev.multiprompt.companion.data.ReminderTimeParser.tomorrowMorning(java.time.ZonedDateTime.now()).toEpochSecond(), reminders.single())
+            assertEquals(1, hibernations.size)
+            val choice = hibernations.single()
+            assertEquals(false, choice.indefinitely)
+            assertEquals(
+                dev.multiprompt.companion.data.ReminderTimeParser.tomorrowMorning(java.time.ZonedDateTime.now()).toEpochSecond(),
+                choice.remindAtEpochSeconds,
+            )
             assertEquals(0, archives)
             assertEquals(0, waits)
         }
         compose.onNodeWithText("Tomorrow · 9:00 AM").assertDoesNotExist()
+    }
+
+    @Test fun untilIWakeItHibernatesIndefinitely() {
+        render(material3 = true)
+        openMenu()
+        val hibernate = compose.onNodeWithText("Hibernate…").performScrollTo().assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
+        hibernate.performSemanticsAction(SemanticsActions.OnClick) { it() }
+        compose.runOnUiThread { Snapshot.sendApplyNotifications() }
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeByFrame()
+        scheduler.runCurrent()
+        compose.runOnUiThread {
+            val dialog = checkNotNull(ShadowDialog.getLatestDialog())
+            val viewport = dialog.context.resources.displayMetrics
+            checkNotNull(dialog.window).setLayout(viewport.widthPixels, viewport.heightPixels)
+        }
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithText("Until I wake it").performScrollTo().assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertTrue(hibernations.single().indefinitely)
+            assertNull(hibernations.single().remindAtEpochSeconds)
+            assertFalse(hibernations.single().wakeOnReply)
+            assertEquals(0, archives)
+            assertEquals(0, waits)
+        }
     }
 
     @Test fun doneFromOverflowTogglesBackToInboxEvenWhileSending() {
@@ -186,11 +219,11 @@ class ReaderActionsMenuTest {
 
     @Test fun sessionActionsAreNotDuplicatedAboveTheComposer() {
         render(material3 = true)
-        listOf("Archive", "Remind", "Wait", "Open", "Delete", "Remind Me…", "Done").forEach {
+        listOf("Archive", "Remind", "Wait", "Open", "Delete", "Hibernate…", "Done").forEach {
             compose.onNodeWithText(it).assertDoesNotExist()
         }
         openMenu()
-        listOf("Delete", "Remind Me…", "Done").forEach {
+        listOf("Dissolve", "Hibernate…", "Done").forEach {
             compose.onNodeWithText(it).performScrollTo().assertIsDisplayed()
         }
     }
@@ -206,8 +239,8 @@ class ReaderActionsMenuTest {
         assertEquals(top.sorted(), top)
         val chatRows = listOf("Enter / approve", "Interrupt session", "Read reply", "Voice Mode", "Reset this chat")
         compose.onNodeWithText("Bot look").assertDoesNotExist()
-        val sessionRows = listOf("Rename", "Remind Me…", "Done", "Pin a page…", "Computer", "Open live terminal", "Hide from sidebar")
-        val dangerRows = listOf("End tmux session", "Delete")
+        val sessionRows = listOf("Rename", "Hibernate…", "Done", "Pin a page…", "Computer", "Open live terminal", "Hide from sidebar")
+        val dangerRows = listOf("End tmux session", "Dissolve")
         val y = { text: String -> compose.onNodeWithText(text).fetchSemanticsNode().positionInRoot.y }
         chatRows.forEach { assertTrue(it, y("CHAT") < y(it) && y(it) < y("SESSION")) }
         sessionRows.forEach { assertTrue(it, y("SESSION") < y(it) && y(it) < y("DANGER")) }
@@ -226,8 +259,8 @@ class ReaderActionsMenuTest {
         render(material3 = true)
         openMenu()
         listOf(
-            "Enter / approve", "Interrupt session", "Open live terminal", "Rename", "Remind Me…", "Done",
-            "Delete", "Change ›", "Display", "More", "Reset this chat", "End tmux session", "Hide from sidebar",
+            "Enter / approve", "Interrupt session", "Open live terminal", "Rename", "Hibernate…", "Done",
+            "Dissolve", "Change ›", "Display", "More", "Reset this chat", "End tmux session", "Hide from sidebar",
         ).forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
         listOf(
             "Set effort: low", "Set effort: max", "Use Claude Opus", "Open model picker (/model)", "Day mode on",

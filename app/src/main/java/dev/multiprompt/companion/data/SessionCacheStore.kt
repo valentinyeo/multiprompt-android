@@ -69,6 +69,7 @@ internal object SessionCacheCodec {
                         multibotLastAssistantId = if (item.isNull("multibotLastAssistantId")) null else item.getString("multibotLastAssistantId"),
                         multibotLastAssistantMs = if (item.isNull("multibotLastAssistantMs")) null else item.getLong("multibotLastAssistantMs"),
                         multibotArchived = item.optBoolean("multibotArchived"),
+                        multibotArchiveKillProcess = item.optBoolean("multibotArchiveKillProcess"),
                         multibotUpdatedAtMs = item.optLong("multibotUpdatedAtMs"),
                         multibotRepoFaviconHash = item.optString("multibotRepoFaviconHash").takeIf { it.isNotEmpty() },
                         multibotSubworkers = item.optJSONArray("multibotSubworkers")?.let { workers ->
@@ -126,6 +127,7 @@ internal object SessionCacheCodec {
                     .put("multibotLastAssistantId", session.multibotLastAssistantId)
                     .put("multibotLastAssistantMs", session.multibotLastAssistantMs)
                     .put("multibotArchived", session.multibotArchived)
+                    .put("multibotArchiveKillProcess", session.multibotArchiveKillProcess)
                     .put("multibotUpdatedAtMs", session.multibotUpdatedAtMs)
                     .put("multibotRepoFaviconHash", session.multibotRepoFaviconHash)
                     .put("multibotSubworkers", JSONArray().apply {

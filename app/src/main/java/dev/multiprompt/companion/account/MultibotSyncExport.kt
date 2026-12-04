@@ -68,6 +68,15 @@ object MultibotSyncExport {
                     if (session.visits.isEmpty()) value.remove("frequent_visits_ms")
                     else value.put("frequent_visits_ms", JSONArray(session.visits))
                 }
+                if (session.lifecycleOwned) {
+                    value.put("hibernated_indefinitely", session.hibernatedIndefinitely)
+                    session.hibernatedRemindAtMs?.let { value.put("remind_at_ms", it) } ?: value.remove("remind_at_ms")
+                    value.put("hibernate_wake_on_reply", session.hibernateWakeOnReply)
+                    session.reminderNote?.takeIf { it.isNotBlank() }?.let { value.put("reminder_note", it) }
+                        ?: value.remove("reminder_note")
+                    session.dissolvedAtMs?.let { value.put("dissolved_at_ms", it) } ?: value.remove("dissolved_at_ms")
+                    session.wokeAtMs?.let { value.put("woke_at_ms", it) } ?: value.remove("woke_at_ms")
+                }
             }
             sessionMeta[entity.id] = entity
         }
@@ -150,11 +159,15 @@ object MultibotSyncExport {
                 val fresh = JSONObject().put("archived_at_ms", local.archivedAtMs)
                     .put("last_activity_ms", local.lastActivitySeconds.coerceAtLeast(0L) * 1000)
                     .put("last_assistant_id", local.lastAssistantId ?: JSONObject.NULL)
-                    .put("was_unread", false).put("quiet_at_archive", false).put("approval_at_archive", false)
+                    .put("was_unread", false)
+                    .put("quiet_at_archive", false)
+                    .put("approval_at_archive", read.waitingForPermission)
                 val clock = if (previous == null || previous.deleted) local.archivedAtMs else now
                 entity(read.key, previous, fresh, clock) { value ->
                     if (safeClock(value.opt("archived_at_ms")) != local.archivedAtMs) {
                         fresh.keys().forEach { key -> value.put(key, fresh.get(key)) }
+                    } else {
+                        value.put("approval_at_archive", read.waitingForPermission || value.opt("approval_at_archive") == true)
                     }
                 }
             }

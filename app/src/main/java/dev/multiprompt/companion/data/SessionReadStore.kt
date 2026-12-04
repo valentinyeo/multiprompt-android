@@ -112,6 +112,23 @@ class SessionReadStore(context: Context) {
         editor.apply()
     }
 
+    fun lifecycleRecord(storeKey: String): String? = preferences.getString("$LIFECYCLE_PREFIX$storeKey", null)
+
+    fun lifecycleRecords(): Map<String, String> = preferences.all.mapNotNull { (prefKey, value) ->
+        val record = value as? String ?: return@mapNotNull null
+        prefKey.takeIf { it.startsWith(LIFECYCLE_PREFIX) }
+            ?.removePrefix(LIFECYCLE_PREFIX)
+            ?.let { it to record }
+    }.toMap()
+
+    fun saveLifecycle(storeKey: String, record: String) {
+        preferences.edit().putString("$LIFECYCLE_PREFIX$storeKey", record).apply()
+    }
+
+    fun clearLifecycle(storeKey: String) {
+        preferences.edit().remove("$LIFECYCLE_PREFIX$storeKey").apply()
+    }
+
     fun dueReminderKeys(nowEpochSeconds: Long = System.currentTimeMillis() / 1000): Set<String> =
         dueReminderKeysFrom(preferences.all, nowEpochSeconds)
 
@@ -539,6 +556,7 @@ class SessionReadStore(context: Context) {
         private const val ARCHIVE_PREFIX = "archive::"
         private const val ARCHIVE_UNTIL_PREFIX = "archive_until::"
         private const val REMINDER_PREFIX = "reminder::"
+        private const val LIFECYCLE_PREFIX = "lifecycle::"
         private const val FONT_SCALE_PREFIX = "font_scale::"
         private const val MANUAL_FONT_SCALE_PREFIX = "manual_font_scale::"
         private const val READER_DEFAULT_FONT_SCALE = "reader_default_font_scale"
@@ -579,6 +597,7 @@ class SessionReadStore(context: Context) {
 
         private val SESSION_KEYED_PREFIXES = listOf(
             UNREAD_MESSAGE_PREFIX, MANUAL_UNREAD_PREFIX, WAITING_LEFT_PREFIX, UNREAD_COUNT_PREFIX, ARCHIVE_PREFIX, ARCHIVE_UNTIL_PREFIX, REMINDER_PREFIX,
+            LIFECYCLE_PREFIX,
             WAKE_UNREAD_PREFIX, ARCHIVE_MS_PREFIX, ARCHIVE_ACTIVITY_PREFIX, ARCHIVE_ASSISTANT_ID_PREFIX, ARCHIVE_ASSISTANT_MS_PREFIX,
             MANUAL_FONT_SCALE_PREFIX, DRAFT_PREFIX, BOT_FACE_PREFIX, BOT_COLOR_PREFIX,
             BOT_PICTURE_PREFIX, BOT_SYNCED_PHOTO_PREFIX, FAVICON_PREFIX, PINNED_PAGE_PREFIX, DISPLAY_NAME_PREFIX,

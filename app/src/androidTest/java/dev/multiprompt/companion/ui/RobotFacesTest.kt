@@ -54,7 +54,7 @@ class RobotFacesTest {
                         unreadSessionKeys = setOf(SessionReadStore.key(host.id, sessions[0].name)),
                         unreadCounts = mapOf(SessionReadStore.key(host.id, sessions[0].name) to 1)),
                     signedIn = true, onSignIn = {}, onSignOut = {}, onOpen = { opened = it }, onOpenTerminal = {},
-                    onArchive = {}, onArchiveUntil = { _, _ -> }, onRestore = {}, onDissolve = {}, onEnd = {},
+                    onArchive = {}, onRestore = {}, onDissolve = {}, onEnd = {},
                     onRestoreDissolved = {}, onForgetDissolved = {}, onMarkUnread = { markedUnread = it }, onToggleArchived = {},
                     onSelectSessionBucket = {}, onSelectWorkspace = {}, onSwitchWorkspace = {},
                     onMoveWorkspaceSplit = { _, _ -> }, onResetWorkspaceSplitOrder = {}, onCreateWorkspace = { null },

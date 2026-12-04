@@ -22,6 +22,7 @@ import dev.multiprompt.companion.model.AgentHarness
 import dev.multiprompt.companion.model.AgentKind
 import dev.multiprompt.companion.model.TmuxSession
 import dev.multiprompt.companion.model.createdSession
+import dev.multiprompt.companion.data.SessionLifecycle
 import dev.multiprompt.companion.model.DissolvedSession
 import dev.multiprompt.companion.model.RecentFolder
 import dev.multiprompt.companion.model.RecentFolders
@@ -80,6 +81,7 @@ import dev.multiprompt.companion.account.isHiddenAsMuted
 import dev.multiprompt.companion.account.isMutedSession
 import dev.multiprompt.companion.account.AccountLayoutStore
 import dev.multiprompt.companion.account.AccountTab
+import dev.multiprompt.companion.account.LocalHibernation
 import dev.multiprompt.companion.account.MultibotFaviconStore
 import dev.multiprompt.companion.account.MultibotLocalState
 import dev.multiprompt.companion.account.MultibotSyncApply
@@ -163,6 +165,7 @@ data class AppUiState(
     val repliedSessionKeys: Set<String> = emptySet(),
     val archivedSessionKeys: Set<String> = emptySet(),
     val syncedHibernatedSessionKeys: Set<String> = emptySet(),
+    val sessionLifecycles: Map<String, SessionLifecycle> = emptyMap(),
     val reminderDueSessionKeys: Set<String> = emptySet(),
     val pinnedSessionKeys: List<String> = emptyList(),
     val sessionBucket: SessionBucket = SessionBucket.OPEN,
@@ -407,6 +410,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             sessionBucket = SessionBucket.entries.firstOrNull { it.name == sessionReads.sessionBucket() } ?: SessionBucket.OPEN,
             unreadOnly = sessionReads.unreadOnly(),
             dissolvedSessions = dissolvedStore.load(),
+            sessionLifecycles = sessionReads.lifecycleRecords().mapNotNull { (key, raw) ->
+                SessionLifecycle.parse(raw)?.let { key to it }
+            }.toMap(),
             crashReport = crashReportStore.loadForDisplay(),
         ).let { initial ->
             val saved = workspaceStore.selectedSplitId()
@@ -965,6 +971,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 unreadCounts = it.unreadCounts.filterKeys { key -> !key.startsWith(sessionPrefix) },
                 archivedSessionKeys = it.archivedSessionKeys.filterNot { key -> key.startsWith(sessionPrefix) }.toSet(),
                 syncedHibernatedSessionKeys = it.syncedHibernatedSessionKeys.filterNot { key -> key.startsWith(sessionPrefix) }.toSet(),
+                sessionLifecycles = it.sessionLifecycles.filterKeys { key -> !key.startsWith(sessionPrefix) },
                 pinnedSessionKeys = remainingPins,
                 sessionWorkspaceIds = it.sessionWorkspaceIds.filterKeys { key -> !key.startsWith(sessionPrefix) },
                 syncedSessionWorkspaces = it.syncedSessionWorkspaces.filterKeys { key -> !key.startsWith(sessionPrefix) },
@@ -1641,19 +1648,72 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun archiveSessionUntil(session: TmuxSession, resumeAtEpochSeconds: Long?) {
-        sessionReads.archiveUntil(session, resumeAtEpochSeconds)
+        hibernateSession(
+            session = session,
+            indefinitely = resumeAtEpochSeconds == null,
+            remindAtMs = resumeAtEpochSeconds?.times(1000),
+            note = null,
+            wakeOnReply = false,
+        )
+    }
+
+    fun hibernateSession(
+        session: TmuxSession,
+        indefinitely: Boolean,
+        remindAtMs: Long?,
+        note: String?,
+        wakeOnReply: Boolean,
+    ) {
         val key = SessionReadStore.key(session.hostId, session.name)
-        _state.update {
-            it.copy(
-                archivedSessionKeys = it.archivedSessionKeys + key,
-                unreadSessionKeys = it.unreadSessionKeys - key,
-                unreadCounts = it.unreadCounts - key,
+        sessionReads.restore(session)
+        _state.update { current ->
+            val record = SessionLifecycle(
+                hibernatedIndefinitely = indefinitely,
+                remindAtMs = if (indefinitely) null else remindAtMs,
+                hibernateWakeOnReply = wakeOnReply,
+                reminderNote = SessionLifecycle.cleanNote(note),
+                wokeAtMs = current.sessionLifecycles[key]?.wokeAtMs,
+            )
+            sessionReads.saveLifecycle(key, record.toJson())
+            current.copy(
+                sessionLifecycles = current.sessionLifecycles + (key to record),
+                archivedSessionKeys = current.archivedSessionKeys - key,
+                unreadSessionKeys = current.unreadSessionKeys - key,
+                unreadCounts = current.unreadCounts - key,
             )
         }
     }
 
-    fun archiveMultibotSession(session: TmuxSession) {
-        setMultibotArchived(session, archived = true)
+    fun hibernateSessionIndefinitely(session: TmuxSession, wakeOnReply: Boolean, note: String?) {
+        hibernateSession(session, indefinitely = true, remindAtMs = null, note = note, wakeOnReply = wakeOnReply)
+    }
+
+    fun wakeSession(session: TmuxSession) {
+        val key = SessionReadStore.key(session.hostId, session.name)
+        sessionReads.restore(session)
+        sessionReads.cancelReminder(session)
+        _state.update { current ->
+            val woken = (current.sessionLifecycles[key] ?: SessionLifecycle.NONE).wake(System.currentTimeMillis())
+            sessionReads.saveLifecycle(key, woken.toJson())
+            current.copy(
+                sessionLifecycles = current.sessionLifecycles + (key to woken),
+                archivedSessionKeys = current.archivedSessionKeys - key,
+                syncedHibernatedSessionKeys = current.syncedHibernatedSessionKeys - key,
+                unreadSessionKeys = current.unreadSessionKeys - key,
+                unreadCounts = current.unreadCounts - key,
+            )
+        }
+    }
+
+    fun dissolveMultibotSession(session: TmuxSession) {
+        val key = SessionReadStore.key(session.hostId, session.name)
+        _state.update { current ->
+            val dissolved = (current.sessionLifecycles[key] ?: SessionLifecycle.NONE)
+                .copy(dissolvedAtMs = System.currentTimeMillis())
+            sessionReads.saveLifecycle(key, dissolved.toJson())
+            current.copy(sessionLifecycles = current.sessionLifecycles + (key to dissolved))
+        }
+        setMultibotArchived(session, archived = true, killProcess = true)
     }
 
     private fun setMultibotArchived(session: TmuxSession, archived: Boolean, killProcess: Boolean = false) {
@@ -1669,8 +1729,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val key = SessionReadStore.key(session.hostId, session.name)
                 _state.update { current ->
                     current.copy(
-                        sessions = current.sessions.map { if (it.hostId == session.hostId && it.name == session.name) it.copy(multibotArchived = event.archived) else it },
-                        readerSession = current.readerSession?.let { if (it.hostId == session.hostId && it.name == session.name) it.copy(multibotArchived = event.archived) else it },
+                        sessions = current.sessions.map {
+                            if (it.hostId == session.hostId && it.name == session.name) {
+                                it.copy(multibotArchived = event.archived, multibotArchiveKillProcess = event.archived && killProcess)
+                            } else {
+                                it
+                            }
+                        },
+                        readerSession = current.readerSession?.let {
+                            if (it.hostId == session.hostId && it.name == session.name) {
+                                it.copy(multibotArchived = event.archived, multibotArchiveKillProcess = event.archived && killProcess)
+                            } else {
+                                it
+                            }
+                        },
                         archivedSessionKeys = if (!event.archived) current.archivedSessionKeys - key else current.archivedSessionKeys,
                     )
                 }
@@ -1678,20 +1750,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (killProcess && _state.value.readerSession?.let { it.hostId == session.hostId && it.name == session.name } == true) closeReader()
                 refresh()
             }.onFailure { failure ->
-                _state.update { it.copy(sessionActionError = failure.message ?: "Could not update the archive") }
+                _state.update { it.copy(sessionActionError = failure.message ?: "Could not update the session") }
             }
         }
     }
 
     fun restoreSession(session: TmuxSession) {
         if (session.isMultibot && session.multibotArchived) {
+            clearDissolved(session)
             setMultibotArchived(session, archived = false)
             return
         }
+        clearDissolved(session)
         sessionReads.restore(session)
         sessionReads.cancelReminder(session)
         val key = SessionReadStore.key(session.hostId, session.name)
-        _state.update { it.copy(archivedSessionKeys = it.archivedSessionKeys - key) }
+        _state.update { current ->
+            val kept = current.sessionLifecycles[key]?.takeUnless { it.hasNothingLeft() }
+            if (kept == null) sessionReads.clearLifecycle(key) else sessionReads.saveLifecycle(key, kept.toJson())
+            current.copy(
+                archivedSessionKeys = current.archivedSessionKeys - key,
+                sessionLifecycles = if (kept == null) current.sessionLifecycles - key
+                else current.sessionLifecycles + (key to kept),
+            )
+        }
+    }
+
+    private fun clearDissolved(session: TmuxSession) {
+        val key = SessionReadStore.key(session.hostId, session.name)
+        _state.update { current ->
+            val dissolved = current.sessionLifecycles[key]?.takeIf { it.dissolved } ?: return@update current
+            val cleared = dissolved.copy(dissolvedAtMs = null)
+            if (cleared.hasNothingLeft()) sessionReads.clearLifecycle(key) else sessionReads.saveLifecycle(key, cleared.toJson())
+            current.copy(
+                sessionLifecycles = if (cleared.hasNothingLeft()) current.sessionLifecycles - key
+                else current.sessionLifecycles + (key to cleared),
+            )
+        }
     }
 
     fun setSessionPinned(session: TmuxSession, pinned: Boolean) {
@@ -2036,7 +2131,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dissolveSession(session: TmuxSession) {
         if (session.isMultibot) {
-            setMultibotArchived(session, archived = true, killProcess = true)
+            dissolveMultibotSession(session)
             return
         }
         if (rejectMultibot(session.hostId)) {
@@ -2097,6 +2192,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 unreadSessionKeys = it.unreadSessionKeys - key,
                 unreadCounts = it.unreadCounts - key,
                 archivedSessionKeys = it.archivedSessionKeys - key,
+                sessionLifecycles = it.sessionLifecycles - key,
                 sessionInteractionEpochSeconds = it.sessionInteractionEpochSeconds - key,
                 reader = if (readerWasOpen) null else it.reader,
                 readerSession = if (readerWasOpen) null else it.readerSession,
@@ -3243,6 +3339,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             reads = state.sessions.associate { SessionReadStore.key(it.hostId, it.name) to sessionReads.storedReadState(it) },
             syncedWorkspaces = state.syncedWorkspaces,
             syncedSessionWorkspaces = state.syncedSessionWorkspaces,
+            hibernations = state.sessionLifecycles.mapValues { (_, lifecycle) ->
+                LocalHibernation(
+                    indefinitely = lifecycle.hibernatedIndefinitely,
+                    remindAtMs = lifecycle.remindAtMs,
+                    note = lifecycle.reminderNote,
+                    wakeOnReply = lifecycle.hibernateWakeOnReply,
+                    dissolvedAtMs = lifecycle.dissolvedAtMs,
+                    wokeAtMs = lifecycle.wokeAtMs,
+                )
+            },
             syncedFavorites = state.syncedFavoriteSessionKeys,
             syncedUnfavorited = state.syncedUnfavoritedSessionKeys,
             syncedMuted = state.syncedMutedSessionKeys,
@@ -3340,6 +3446,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 unreadCounts = current.unreadCounts - (plans.keys - nowUnread),
                 archivedSessionKeys = current.archivedSessionKeys - restored + archived,
                 syncedHibernatedSessionKeys = applied.hibernatedSessionKeys,
+                sessionLifecycles = current.sessionLifecycles + applied.sessionLifecycle.mapValues { (_, synced) ->
+                    SessionLifecycle(
+                        hibernatedIndefinitely = synced.hibernatedIndefinitely,
+                        remindAtMs = synced.remindAtMs,
+                        hibernateWakeOnReply = synced.hibernateWakeOnReply,
+                        reminderNote = synced.reminderNote,
+                        wokeAtMs = synced.wokeAtMs,
+                        dissolvedAtMs = synced.dissolvedAtMs,
+                    )
+                },
             )
             if (archivedWorkspaces != synced.archivedWorkspaceIds) synced.withArchivedWorkspaceIds(archivedWorkspaces)
             else synced.withVisibleSelection()
@@ -3431,6 +3547,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         unreadKeys = state.unreadSessionKeys,
         unreadOnly = state.unreadOnly,
         hibernatedKeys = state.syncedHibernatedSessionKeys,
+        dissolvedKeys = state.sessionLifecycles.filterValues { it.dissolved }.keys,
+        lifecycle = { state.sessionLifecycles[SessionReadStore.key(it.hostId, it.name)] },
     )
         .filterNot { isHiddenAsMuted(it, state) }
         .filter { session ->

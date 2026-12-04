@@ -70,8 +70,7 @@ class SessionListSettingsTest {
             val state = fixture.model.state.collectAsState().value
             SessionsScreen(
                 state = state, signedIn = true, onSignIn = {}, onSignOut = {},
-                onOpen = {}, onOpenTerminal = {}, onArchive = {}, onArchiveUntil = { _, _ -> },
-                onRestore = {}, onDissolve = {}, onEnd = {}, onRestoreDissolved = {}, onForgetDissolved = {},
+                onOpen = {}, onOpenTerminal = {}, onArchive = {},                 onRestore = {}, onDissolve = {}, onEnd = {}, onRestoreDissolved = {}, onForgetDissolved = {},
                 onMarkUnread = {}, onToggleArchived = {}, onSelectSessionBucket = {},
                 onSelectWorkspace = fixture.model::selectWorkspace,
                 onSwitchWorkspace = fixture.model::openAdjacentWorkspace,
