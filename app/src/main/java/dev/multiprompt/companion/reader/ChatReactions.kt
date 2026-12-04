@@ -167,13 +167,15 @@ object ChatReactions {
             val kept = lines.filterIndexed { position, _ -> position !in matched }
             message.copy(text = kept.joinToString("\n").trim('\n'))
         }
-        val merged = badges.mapValues { (index, has) ->
+        val merged = linkedMapOf<String, Set<Emoji>>()
+        for ((index, has) in badges) {
             val message = messages[index]
             val requestId = message.requestId
             val adds = localAdds[message.key].orEmpty() + if (requestId.isEmpty()) emptySet() else localAdds[requestId].orEmpty()
             val removals = localRemovals[message.key].orEmpty() + if (requestId.isEmpty()) emptySet() else localRemovals[requestId].orEmpty()
-            message.key to (has - removals) + adds
-        }.filterValues { it.isNotEmpty() }
+            val applied = (has - removals) + adds
+            if (applied.isNotEmpty()) merged[message.key] = applied
+        }
         val visible = shown.filterIndexed { index, _ -> !hidden[index] && index !in silent }
         return Presentation(visible, merged)
     }
