@@ -10,10 +10,10 @@ data class SyncHostValue(
     val hostname: String,
     val user: String,
     val port: Int,
-    val autoDeploy: Boolean,
+    val autoDeploy: Boolean? = null,
 ) {
     fun json(): JSONObject = JSONObject().put("label", label).put("hostname", hostname).put("user", user)
-        .put("port", port).put("auto_deploy", autoDeploy)
+        .put("port", port).apply { autoDeploy?.let { put("auto_deploy", it) } }
 
     companion object {
         fun read(entity: SyncEntity): SyncHostValue? {

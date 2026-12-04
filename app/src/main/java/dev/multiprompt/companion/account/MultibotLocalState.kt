@@ -50,7 +50,7 @@ object MultibotLocalState {
         return SyncLocalState(
             hosts = profiles.filterNot { RetiredHosts.isRetired(it.hostname) }
                 .distinctBy { it.label }
-                .map { SyncHostValue(it.label, it.hostname, it.username, it.port, false) },
+                .map { SyncHostValue(it.label, it.hostname, it.username, it.port) },
             workspaces = orderedWorkspaces.withIndex()
                 .map { (index, name) -> SyncLocalWorkspace(name, index.toLong()) },
             groups = groups(layout),

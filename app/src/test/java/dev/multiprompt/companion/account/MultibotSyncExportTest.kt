@@ -48,6 +48,74 @@ class MultibotSyncExportTest {
     }
 
     @Test
+    fun androidExportPreservesDesktopAutoDeployTrue() {
+        val remote = SyncSnapshot(
+            hosts = mapOf(
+                "vps" to SyncEntity(
+                    "vps",
+                    10,
+                    null,
+                    JSONObject().put("label", "vps").put("hostname", "host.example").put("user", "dev")
+                        .put("port", 22).put("auto_deploy", true),
+                ),
+            ),
+        )
+        val exported = MultibotSyncExport.snapshot(remote, local, 2_000L)
+        val host = exported.hosts.getValue("vps")
+        assertEquals(true, host.liveObject()!!.getBoolean("auto_deploy"))
+        assertEquals(true, SyncHostValue.read(host)!!.autoDeploy)
+        assertTrue(remote.hosts.getValue("vps").sameContent(host))
+        assertEquals(10L, host.updatedAtMs)
+    }
+
+    @Test
+    fun androidExportKeepsADisabledAutoDeployDisabled() {
+        val remote = SyncSnapshot(
+            hosts = mapOf(
+                "vps" to SyncEntity(
+                    "vps",
+                    10,
+                    null,
+                    JSONObject().put("label", "vps").put("hostname", "host.example").put("user", "dev")
+                        .put("port", 22).put("auto_deploy", false),
+                ),
+            ),
+        )
+        val exported = MultibotSyncExport.snapshot(remote, local, 2_000L)
+        assertEquals(false, exported.hosts.getValue("vps").liveObject()!!.getBoolean("auto_deploy"))
+        assertTrue(remote.hosts.getValue("vps").sameContent(exported.hosts.getValue("vps")))
+        assertEquals(10L, exported.hosts.getValue("vps").updatedAtMs)
+    }
+
+    @Test
+    fun aHostTheDeviceNeverSawDefaultsToAutoDeployOn() {
+        val exported = MultibotSyncExport.snapshot(SyncSnapshot.EMPTY, local, 1_000L)
+        assertEquals(true, exported.hosts.getValue("vps").liveObject()!!.getBoolean("auto_deploy"))
+    }
+
+    @Test
+    fun changedHostFieldsStillKeepThePreviousAutoDeployPreference() {
+        val remote = SyncSnapshot(
+            hosts = mapOf(
+                "vps" to SyncEntity(
+                    "vps",
+                    10,
+                    null,
+                    JSONObject().put("label", "vps").put("hostname", "host.example").put("user", "dev")
+                        .put("port", 22).put("auto_deploy", true),
+                ),
+            ),
+        )
+        val moved = local.copy(hosts = listOf(SyncHostValue("vps", "other.example", "dev", 2222)))
+        val exported = MultibotSyncExport.snapshot(remote, moved, 2_000L)
+        val value = exported.hosts.getValue("vps").liveObject()!!
+        assertEquals("other.example", value.getString("hostname"))
+        assertEquals(2222, value.getInt("port"))
+        assertEquals(true, value.getBoolean("auto_deploy"))
+        assertEquals(2_000L, exported.hosts.getValue("vps").updatedAtMs)
+    }
+
+    @Test
     fun changedContentClocksAboveThePreviousClock() {
         val first = MultibotSyncExport.snapshot(SyncSnapshot.EMPTY, local, 1_000L)
         val renamed = local.copy(hosts = listOf(SyncHostValue("vps", "host.example", "dev", 22, false)))
