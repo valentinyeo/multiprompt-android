@@ -277,6 +277,13 @@ class MultibotConnection internal constructor(
         } as MultibotProtocol.Event.PromptStatus
     }
 
+    suspend fun forceSendQueuedPrompt(session: TmuxSession, messageId: String): MultibotProtocol.Event.PromptStatus {
+        require(session.hostId == hostId && session.isMultibot)
+        return request(MultibotProtocol.Request.ForceSendQueuedPrompt(session.multibotSessionId, messageId)) {
+            it is MultibotProtocol.Event.PromptStatus && it.sessionId == session.multibotSessionId && it.messageId == messageId
+        } as MultibotProtocol.Event.PromptStatus
+    }
+
     suspend fun interruptSession(session: TmuxSession): MultibotProtocol.Event.SessionInterrupted {
         require(session.hostId == hostId && session.isMultibot && session.multibotAgent != "shell")
         return request(MultibotProtocol.Request.InterruptSession(session.multibotSessionId, session.multibotAgent)) {

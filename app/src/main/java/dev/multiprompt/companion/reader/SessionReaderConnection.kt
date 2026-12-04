@@ -579,33 +579,54 @@ class SessionReaderConnection(
         history.clearQueued(prompt.queueId)
         _state.update { it.copy(actionError = null) }
         scope.launch {
-            var settled = false
             try {
-                when (queuedCancelOutcome(connection.cancelQueuedPrompt(session, prompt.queueId))) {
-                    QueuedCancel.Canceled -> {
-                        settled = true
-                        val options = MultibotOptions.sendable(_state.value.multibotOptions, session)
-                        connection.steerSession(session, prompt.text, options)
-                        _state.update { it.copy(completedActions = it.completedActions + 1) }
+                val status = forceSendStatus(connection, session, prompt.queueId)
+                when (status.status) {
+                    "sent", "forcing" -> _state.update { it.copy(completedActions = it.completedActions + 1) }
+                    "not_found" -> _state.update { it.copy(failedActions = it.failedActions + 1, actionError = QueuedEdit.TOO_LATE_NOTICE) }
+                    "failed" -> {
+                        history.recordQueued(prompt.queueId, prompt.text)
+                        _state.update { it.copy(failedActions = it.failedActions + 1, actionError = status.detail.ifBlank { MultibotProtocol.UNKNOWN_DELIVERY }) }
                     }
-                    QueuedCancel.Gone -> _state.update { it.copy(failedActions = it.failedActions + 1, actionError = QueuedEdit.TOO_LATE_NOTICE) }
-                    QueuedCancel.Unknown -> {
+                    else -> {
                         history.recordQueued(prompt.queueId, prompt.text)
                         _state.update { it.copy(failedActions = it.failedActions + 1, actionError = QueuedEdit.TOO_LATE_NOTICE) }
                     }
                 }
             } catch (cancelledException: CancellationException) {
                 throw cancelledException
-            } catch (rejected: MultibotProtocol.DaemonError) {
-                if (!settled) history.recordQueued(prompt.queueId, prompt.text)
-                _state.update { it.copy(failedActions = it.failedActions + 1, actionError = rejected.message) }
             } catch (failure: Exception) {
-                if (!settled) history.recordQueued(prompt.queueId, prompt.text)
+                history.recordQueued(prompt.queueId, prompt.text)
                 _state.update { it.copy(failedActions = it.failedActions + 1, actionError = failure.message ?: MultibotProtocol.UNKNOWN_DELIVERY) }
             }
         }
         return true
     }
+
+    private suspend fun forceSendStatus(
+        connection: MultibotConnection,
+        session: dev.multiprompt.companion.model.TmuxSession,
+        queueId: String,
+    ): MultibotProtocol.Event.PromptStatus = try {
+        connection.forceSendQueuedPrompt(session, queueId)
+    } catch (rejected: MultibotProtocol.DaemonError) {
+        if (rejected.code != LEGACY_FORCE_SEND_CODE) throw rejected
+        legacyForceSend(connection, session, queueId)
+    }
+
+    private suspend fun legacyForceSend(
+        connection: MultibotConnection,
+        session: dev.multiprompt.companion.model.TmuxSession,
+        queueId: String,
+    ): MultibotProtocol.Event.PromptStatus {
+        val cancelled = connection.cancelQueuedPrompt(session, queueId)
+        if (queuedCancelOutcome(cancelled) != QueuedCancel.Canceled) return cancelled
+        val options = MultibotOptions.sendable(_state.value.multibotOptions, session)
+        return connection.steerSession(session, queuedPromptText(queueId), options)
+    }
+
+    private fun queuedPromptText(queueId: String): String =
+        _state.value.queued.firstOrNull { it.queueId == queueId }?.text.orEmpty()
 
     private fun queuedPrompt(queueId: String): MultibotQueuedPrompt? =
         if (multibot) _state.value.queued.firstOrNull { it.queueId == queueId } else null
@@ -1143,5 +1164,6 @@ class SessionReaderConnection(
         const val HISTORY_PAGE_STABLE_READS = 3
         const val HISTORY_PAGE_WAIT_MS = 4_000L
         const val HISTORY_RETURN_MS = 1_200L
+        const val LEGACY_FORCE_SEND_CODE = "bad_request"
     }
 }

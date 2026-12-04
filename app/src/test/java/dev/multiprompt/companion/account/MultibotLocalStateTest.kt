@@ -37,6 +37,13 @@ class MultibotLocalStateTest {
             .mapNotNull { SyncWorkspaceValue.read(it)?.name }
 
     @Test
+    fun exportedHostsCarryNoDeployPreferenceOfTheirOwn() {
+        val state = build(null, emptyList())
+        assertEquals(listOf(SyncHostValue("vps", "host.example", "dev", 22, null)), state.hosts)
+        assertNull(state.hosts.single().autoDeploy)
+    }
+
+    @Test
     fun desktopWorkspacesReplaceTheLegacyLayoutOnExport() {
         val layout = AccountLayout(
             revision = 1,

@@ -109,7 +109,7 @@ class MultibotQueuedTrayTest {
         } finally { lease.close(); reader.close(); connection.close() }
     }
 
-    @Test fun sendNowAcceptsSentAndForcingAfterCancelingTheQueuedPrompt(): Unit = runBlocking {
+    @Test fun sendNowAsksTheDaemonToForceSendWithoutCancellingOrSteering(): Unit = runBlocking {
         for (status in listOf("sent", "forcing")) {
             val transport = Transport()
             val connection = MultibotConnection("h", { transport }, 5_000)
@@ -124,17 +124,71 @@ class MultibotQueuedTrayTest {
                 withTimeout(5_000) { chat.state.first { it.loaded } }
                 (chat as MultibotHistoryReader).recordQueued("q-4", "Skip the queue")
                 assertTrue(reader.forceSendQueued(MultibotQueuedPrompt("q-4", "Skip the queue")))
-                transport.next("cancel_queued_prompt")
-                transport.emit("""{"event":"prompt_status","session_id":"s","message_id":"q-4","status":"canceled"}""")
-                transport.next("steer_session")
+                val request = transport.next("force_send_queued_prompt")
+                assertEquals("s", request.getString("session_id"))
+                assertEquals("q-4", request.getString("message_id"))
                 transport.emit("""{"event":"prompt_status","session_id":"s","message_id":"q-4","status":"$status","detail":"Stopped chat"}""")
                 withTimeout(5_000) { reader.state.first { it.completedActions == 1L } }
                 assertTrue(chat.state.value.history.multibotQueued.isEmpty())
                 assertEquals(null, reader.state.value.actionError)
                 assertEquals(0L, reader.state.value.failedActions)
+                assertFalse(transport.sent.contains("cancel_queued_prompt"))
+                assertFalse(transport.sent.contains("steer_session"))
                 assertFalse(transport.sent.contains("send_prompt"))
             } finally { lease.close(); reader.close(); connection.close() }
         }
+    }
+
+    @Test fun sendNowFallsBackToCancelAndSteerOnAnOldDaemon(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        val session = MultibotSessionSummary("s", "claude", "Demo", "/repo", "/p.jsonl", 1000, false).toTmuxSession("h")
+        val reader = reader(connection, session)
+        val lease = reader.observe(pane = false)
+        try {
+            reader.start()
+            val chat = reader.chatHistory(AgentKind.CLAUDE, "/repo")
+            transport.next("watch_session")
+            transport.emit("""{"event":"history","session_id":"s","messages":[]}""")
+            withTimeout(5_000) { chat.state.first { it.loaded } }
+            (chat as MultibotHistoryReader).recordQueued("q-6", "Skip the queue")
+            reader.publishQueued(listOf(MultibotQueuedPrompt("q-6", "Skip the queue")))
+            assertTrue(reader.forceSendQueued(MultibotQueuedPrompt("q-6", "Skip the queue")))
+            transport.next("force_send_queued_prompt")
+            transport.emit("""{"event":"error","code":"bad_request","message":"Invalid request JSON: unknown variant `force_send_queued_prompt`"}""")
+            transport.next("cancel_queued_prompt")
+            transport.emit("""{"event":"prompt_status","session_id":"s","message_id":"q-6","status":"cancelled","detail":"removed from queue"}""")
+            val steer = transport.next("steer_session")
+            assertEquals("Skip the queue", steer.getString("text"))
+            transport.emit("""{"event":"prompt_status","session_id":"s","message_id":"q-6","status":"forcing","detail":"Stopped chat"}""")
+            withTimeout(5_000) { reader.state.first { it.completedActions == 1L } }
+            assertTrue(chat.state.value.history.multibotQueued.isEmpty())
+            assertEquals(null, reader.state.value.actionError)
+        } finally { lease.close(); reader.close(); connection.close() }
+    }
+
+    @Test fun sendNowRestoresTheQueuedRowWhenTheTransportFails(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        val session = MultibotSessionSummary("s", "claude", "Demo", "/repo", "/p.jsonl", 1000, false).toTmuxSession("h")
+        val reader = reader(connection, session)
+        val lease = reader.observe(pane = false)
+        try {
+            reader.start()
+            val chat = reader.chatHistory(AgentKind.CLAUDE, "/repo")
+            transport.next("watch_session")
+            transport.emit("""{"event":"history","session_id":"s","messages":[]}""")
+            withTimeout(5_000) { chat.state.first { it.loaded } }
+            (chat as MultibotHistoryReader).recordQueued("q-7", "Keep me queued")
+            assertTrue(reader.forceSendQueued(MultibotQueuedPrompt("q-7", "Keep me queued")))
+            transport.next("force_send_queued_prompt")
+            transport.stdout.close()
+            withTimeout(5_000) { reader.state.first { it.failedActions == 1L } }
+            withTimeout(5_000) { chat.state.first { state -> state.history.multibotQueued.any { it.queueId == "q-7" } } }
+            assertEquals("Keep me queued", chat.state.value.history.multibotQueued.single().text)
+            assertTrue(reader.state.value.actionError != QueuedEdit.TOO_LATE_NOTICE)
+            assertFalse(transport.sent.contains("steer_session"))
+        } finally { lease.close(); reader.close(); connection.close() }
     }
 
     @Test fun sendNowNeverHoldsTheComposerWhileItRuns(): Unit = runBlocking {
@@ -153,10 +207,7 @@ class MultibotQueuedTrayTest {
             assertTrue(reader.forceSendQueued(MultibotQueuedPrompt("q-7", "Jump the line")))
             assertFalse(reader.state.value.sending)
             assertTrue(chat.state.value.history.multibotQueued.isEmpty())
-            transport.next("cancel_queued_prompt")
-            assertFalse(reader.state.value.sending)
-            transport.emit("""{"event":"prompt_status","session_id":"s","message_id":"q-7","status":"canceled"}""")
-            transport.next("steer_session")
+            transport.next("force_send_queued_prompt")
             assertFalse(reader.state.value.sending)
             transport.emit("""{"event":"prompt_status","session_id":"s","message_id":"q-7","status":"forcing","detail":"Stopped chat"}""")
             withTimeout(5_000) { reader.state.first { it.completedActions == 1L } }
@@ -179,11 +230,12 @@ class MultibotQueuedTrayTest {
             withTimeout(5_000) { chat.state.first { it.loaded } }
             (chat as MultibotHistoryReader).recordQueued("q-5", "Already gone")
             assertTrue(reader.forceSendQueued(MultibotQueuedPrompt("q-5", "Already gone")))
-            transport.next("cancel_queued_prompt")
-            transport.emit("""{"event":"prompt_status","session_id":"s","message_id":"q-5","status":"sent"}""")
+            transport.next("force_send_queued_prompt")
+            transport.emit("""{"event":"prompt_status","session_id":"s","message_id":"q-5","status":"not_found","detail":"prompt not queued or already dispatched"}""")
             withTimeout(5_000) { reader.state.first { it.failedActions == 1L } }
             assertTrue(chat.state.value.history.multibotQueued.isEmpty())
             assertEquals(QueuedEdit.TOO_LATE_NOTICE, reader.state.value.actionError)
+            assertFalse(transport.sent.contains("cancel_queued_prompt"))
             assertFalse(transport.sent.contains("steer_session"))
         } finally { lease.close(); reader.close(); connection.close() }
     }

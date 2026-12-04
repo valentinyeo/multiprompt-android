@@ -8,14 +8,16 @@ object MultibotSyncExport {
     fun snapshot(previous: SyncSnapshot, local: SyncLocalState, now: Long): SyncSnapshot {
         val hosts = LinkedHashMap(previous.hosts)
         local.hosts.forEach { host ->
+            val prior = previous.hosts[host.label]
+            val autoDeploy = host.autoDeploy ?: priorAutoDeploy(prior)
             val entity = entity(
                 id = host.label,
-                previous = previous.hosts[host.label],
+                previous = prior,
                 defaults = host.json(),
                 now = now,
             ) { value ->
                 value.put("label", host.label).put("hostname", host.hostname).put("user", host.user)
-                    .put("port", host.port).put("auto_deploy", host.autoDeploy)
+                    .put("port", host.port).put("auto_deploy", autoDeploy)
             }
             hosts[entity.id] = entity
         }
@@ -129,6 +131,9 @@ object MultibotSyncExport {
             extra = previous.extra,
         )
     }
+
+    private fun priorAutoDeploy(previous: SyncEntity?): Boolean =
+        previous?.liveObject()?.opt("auto_deploy") as? Boolean ?: true
 
     private fun boundary(read: SyncLocalRead, previous: SyncEntity?, now: Long): SyncEntity? {
         val seconds = read.stored.readAtSeconds.coerceAtLeast(0L)

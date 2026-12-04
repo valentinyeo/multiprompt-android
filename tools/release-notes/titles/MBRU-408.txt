@@ -1,0 +1,1 @@
+Force-send full queued prompts and preserve Desktop host auto deploy

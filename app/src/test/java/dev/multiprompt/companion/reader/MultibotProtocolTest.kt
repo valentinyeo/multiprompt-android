@@ -145,6 +145,7 @@ class MultibotProtocolTest {
             MultibotProtocol.Request.SendPrompt("c-1", "s1", "claude", "/repo with space", "Hello\nthere", options) to "send_prompt",
             MultibotProtocol.Request.SteerSession("s1", "codex", null, "Steer") to "steer_session",
             MultibotProtocol.Request.CancelQueuedPrompt("s1", "q-1") to "cancel_queued_prompt",
+            MultibotProtocol.Request.ForceSendQueuedPrompt("s1", "q-1") to "force_send_queued_prompt",
             MultibotProtocol.Request.InterruptSession("s1", "antigravity") to "interrupt_session",
             MultibotProtocol.Request.SpawnSession("pi", "/srv/My Projects/api", "API", "First turn", options) to "spawn_session",
         )
@@ -167,12 +168,22 @@ class MultibotProtocolTest {
         val empty = JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.SteerSession("s1", "pi", null, "Hi", MultibotSessionOptions())))
         assertFalse(empty.has("options"))
 
-        val spawn = JSONObject(MultibotProtocol.encodeRequest(cases[4].first))
+        val spawn = JSONObject(MultibotProtocol.encodeRequest(cases.last().first))
         assertEquals("/srv/My Projects/api", spawn.getString("cwd"))
         assertEquals("API", spawn.getString("title"))
         assertEquals("First turn", spawn.getString("initial_prompt"))
         assertTrue(MultibotSessionOptions().isEmpty)
         assertFalse(options.isEmpty)
+    }
+
+    @Test fun forceSendQueuedPromptMatchesTheRustWireShape() {
+        val line = MultibotProtocol.encodeRequest(MultibotProtocol.Request.ForceSendQueuedPrompt("s1", "q-9"))
+        val json = JSONObject(line)
+        assertEquals("force_send_queued_prompt", json.getString("op"))
+        assertEquals("s1", json.getString("session_id"))
+        assertEquals("q-9", json.getString("message_id"))
+        assertEquals(3, json.length())
+        assertTrue(line.endsWith("\n"))
     }
 
     @Test fun waveTwoEventsRoundTripIncludingEmptyOptionals() {

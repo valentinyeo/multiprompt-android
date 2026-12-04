@@ -35,6 +35,7 @@ object MultibotProtocol {
         data class SteerSession(val sessionId: String, val agent: String, val cwd: String? = null, val text: String,
             val options: MultibotSessionOptions? = null) : Request
         data class CancelQueuedPrompt(val sessionId: String, val messageId: String) : Request
+        data class ForceSendQueuedPrompt(val sessionId: String, val messageId: String) : Request
         data class InterruptSession(val sessionId: String, val agent: String) : Request
         data class SpawnSession(val agent: String, val cwd: String, val title: String? = null, val initialPrompt: String? = null,
             val options: MultibotSessionOptions? = null) : Request
@@ -123,6 +124,7 @@ object MultibotProtocol {
                 json.attachOptions("options", request.options)
             }
             is Request.CancelQueuedPrompt -> { op("cancel_queued_prompt"); json.put("session_id", request.sessionId).put("message_id", request.messageId) }
+            is Request.ForceSendQueuedPrompt -> { op("force_send_queued_prompt"); json.put("session_id", request.sessionId).put("message_id", request.messageId) }
             is Request.InterruptSession -> { op("interrupt_session"); json.put("session_id", request.sessionId).put("agent", request.agent) }
             is Request.SpawnSession -> {
                 op("spawn_session")
