@@ -314,6 +314,8 @@ data class MultibotSessionSummary(
         multibotEscalation = escalation, multibotBlockedReason = blockedReason,
         multibotLastAssistantId = lastAssistantId, multibotLastAssistantMs = lastAssistantMs,
         multibotEffectivePermission = effectivePermission, multibotFullAccessDisabled = fullAccessDisabled,
+        multibotContextTokens = contextTokens, multibotContextLimit = contextLimit,
+        multibotTodosDone = todosDone, multibotTodosTotal = todosTotal,
     )
 }
 
@@ -436,6 +438,10 @@ fun TmuxSession.toMultibotSummary(): MultibotSessionSummary = MultibotSessionSum
     repoFaviconHash = multibotRepoFaviconHash,
     effectivePermission = multibotEffectivePermission,
     fullAccessDisabled = multibotFullAccessDisabled,
+    contextTokens = multibotContextTokens,
+    contextLimit = multibotContextLimit,
+    todosDone = multibotTodosDone,
+    todosTotal = multibotTodosTotal,
 )
 
 class LineAccumulator(private val maxLineBytes: Int = 8 * 1024 * 1024) {
