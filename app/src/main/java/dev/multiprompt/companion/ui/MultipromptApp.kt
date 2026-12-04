@@ -659,9 +659,9 @@ private fun AppScreens(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
                     onCreateWorkspace = viewModel::createWorkspace,
                     onMoveSession = viewModel::moveSession,
                     onRenameSession = viewModel::renameSession,
-                    onSetFavorite = { tab, value -> viewModel.editAccountLayout { it.setFavorite(tab.identity, value) } },
+                    onSetFavorite = { session, _, value -> viewModel.setSessionFavorite(session, value) },
                     onSetPinned = viewModel::setSessionPinned,
-                    onSetMuted = { tab, value -> viewModel.editAccountLayout { it.setMuted(tab.identity, value) } },
+                    onSetMuted = { session, _, value -> viewModel.setSessionMuted(session, value) },
                     onRefresh = viewModel::refresh,
                     onRefreshRooms = { viewModel.refreshRooms() },
                     onInboxVisibilityChanged = viewModel::setInboxVisible,
@@ -1400,11 +1400,11 @@ internal fun SessionsScreen(
     onCreateWorkspace: (String) -> String?,
     onMoveSession: (TmuxSession, Workspace) -> Unit,
     onRenameSession: (TmuxSession, String) -> String?,
-    onSetFavorite: (AccountTab, Boolean) -> Unit,
+    onSetFavorite: (TmuxSession, AccountTab?, Boolean) -> Unit,
     onRefresh: () -> Unit,
     onSelectSection: (AppSection) -> Unit,
     onReleaseNotes: () -> Unit = { onSelectSection(AppSection.UPDATE) },
-    onSetMuted: (AccountTab, Boolean) -> Unit = { _, _ -> },
+    onSetMuted: (TmuxSession, AccountTab?, Boolean) -> Unit = { _, _, _ -> },
     onArchiveWorkspace: (String) -> Unit = {},
     onRestoreWorkspace: (String) -> Unit = {},
     onOpenRoom: (String) -> Unit = {},
@@ -1951,7 +1951,7 @@ internal fun SessionsScreen(
                         splitId = splitId,
                         archivedKeys = state.archivedSessionKeys,
                         sessionWorkspaceIds = state.sessionWorkspaceIds,
-                        isMuted = { isMutedSession(it, state.accountLayout, state.accountHosts) },
+                        isMuted = { isMutedSession(it, state) },
                         hibernatedKeys = state.syncedHibernatedSessionKeys,
                     )
                     Row(
@@ -2052,13 +2052,13 @@ internal fun SessionsScreen(
         unreadOnly = state.unreadOnly,
         hibernatedKeys = state.syncedHibernatedSessionKeys,
     )
-        .filterNot { isHiddenAsMuted(it, state.accountLayout, state.accountHosts, state.selectedWorkspaceId) }
+        .filterNot { isHiddenAsMuted(it, state) }
         .filter { session ->
             InboxSplitFilter.accepts(
                 selectedWorkspaceId = state.selectedWorkspaceId,
                 workspaceId = state.sessionWorkspaceIds[SessionReadStore.key(session.hostId, session.name)],
                 searching = false,
-                favorite = isFavoriteSession(session, state.accountLayout, state.accountHosts),
+                favorite = isFavoriteSession(session, state),
             )
         }
     val reversedSessions = !searching && state.newestSessionsAtBottom
@@ -2066,7 +2066,9 @@ internal fun SessionsScreen(
         searching -> SessionSearch.rankPalette(
             state.inboxSessions, normalizedQuery, state.sessionInteractionEpochSeconds, state.accountLayout, state.accountHosts,
         )
-        state.selectedWorkspaceId == FREQUENT_SPLIT_ID -> frequentSessions(matchingSessions, state.accountLayout, state.accountHosts, etaNowMillis)
+        state.selectedWorkspaceId == FREQUENT_SPLIT_ID -> frequentSessions(
+            matchingSessions, state.accountLayout, state.accountHosts, etaNowMillis, state.syncedFrequentActivity,
+        )
         else -> SessionSearch.newestFirst(matchingSessions, state.sessionInteractionEpochSeconds, state.accountLayout, state.accountHosts)
     }
     val matchingWorkspaces = if (searching) {
@@ -2194,6 +2196,10 @@ internal fun SessionsScreen(
     val listCachedHostIds = remember(state.cachedHostIds) { state.cachedHostIds }
     val listAccountLayout = remember(state.accountLayout) { state.accountLayout }
     val listAccountHosts = remember(state.accountHosts) { state.accountHosts }
+    val listSyncedFavorites = remember(state.syncedFavoriteSessionKeys) { state.syncedFavoriteSessionKeys }
+    val listSyncedUnfavorited = remember(state.syncedUnfavoritedSessionKeys) { state.syncedUnfavoritedSessionKeys }
+    val listSyncedMuted = remember(state.syncedMutedSessionKeys) { state.syncedMutedSessionKeys }
+    val listSyncedUnmuted = remember(state.syncedUnmutedSessionKeys) { state.syncedUnmutedSessionKeys }
     val listWorkspaces = remember(state.workspaces, state.archivedWorkspaceIds) { state.activeWorkspaces }
     val listUnreadKeys = remember(state.unreadSessionKeys) { state.unreadSessionKeys }
     val listUnreadCounts = remember(state.unreadCounts) { state.unreadCounts }
@@ -2545,7 +2551,8 @@ internal fun SessionsScreen(
                     if (!collapsed) items(group.items, key = { "${it.hostId}:${it.name}" }) { session ->
                         val key = SessionReadStore.key(session.hostId, session.name)
                         val tab = listAccountLayout?.let { AccountHostMap.tabFor(session, it, listAccountHosts) }
-                        val starred = tab?.favorite == true
+                        val starred = isFavoriteSession(session, listAccountLayout, listAccountHosts, listSyncedFavorites, listSyncedUnfavorited)
+                        val muted = isMutedSession(session, listAccountLayout, listAccountHosts, listSyncedMuted, listSyncedUnmuted)
                         val pinned = key in listPinnedKeys
                         val archived = key in listArchivedKeys
                         val searchCue = if (listSearching) {
@@ -2579,12 +2586,12 @@ internal fun SessionsScreen(
                                 starred = starred,
                                 hasDraft = key in draftKeys,
                                 dueReminder = key in listReminderDueKeys,
-                                onToggleFavorite = if (tab != null && listSignedIn) {
-                                    { onSetFavorite(tab, !starred) }
+                                onToggleFavorite = if (listSignedIn) {
+                                    { onSetFavorite(session, tab, !starred) }
                                 } else null,
-                                muted = tab?.muted == true,
-                                onToggleMute = if (tab != null && listSignedIn) {
-                                    { onSetMuted(tab, tab.muted != true) }
+                                muted = muted,
+                                onToggleMute = if (listSignedIn) {
+                                    { onSetMuted(session, tab, !muted) }
                                 } else null,
                                 onClick = { movedToDone = null; onOpen(session) },
                                 onOpenTerminal = { movedToDone = null; onOpenTerminal(session) },

@@ -76,7 +76,7 @@ class PinnedChatsUiTest {
                     onCreateWorkspace = { null },
                     onMoveSession = { _, _ -> },
                     onRenameSession = { _, _ -> null },
-                    onSetFavorite = { _, _ -> },
+                    onSetFavorite = { _, _, _ -> },
                     onRefresh = {},
                     onSelectSection = {},
                     onForgetSession = {},

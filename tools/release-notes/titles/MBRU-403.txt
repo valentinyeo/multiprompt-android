@@ -1,0 +1,1 @@
+Fix synced workspace, Favorites, and Frequent splits showing empty on Android
