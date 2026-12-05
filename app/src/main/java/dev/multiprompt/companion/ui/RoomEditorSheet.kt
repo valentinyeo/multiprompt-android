@@ -72,7 +72,7 @@ internal fun RoomEditorSheet(
         )
         KitNameField(value = name, onValueChange = { name = it }, label = "Room name", error = error)
         KitSectionLabel("Chats in this room")
-        Column(Modifier.fillMaxWidth().testTag("room-editor-members")) {
+        KitSheetScrollColumn(Modifier.testTag("room-editor-members")) {
             if (rows.isEmpty()) {
                 Text(
                     "No chats on this computer yet.",

@@ -109,6 +109,31 @@ class NativeRoomMappingTest {
         assertEquals("host-a", applied?.single()?.hostId)
     }
 
+    @Test fun aRoomsEventPreservesRoomsFromOtherHosts() {
+        val seeded = RoomMapping.apply(emptyList(), MultibotProtocol.Event.Rooms(listOf(summary())), "host-a").orEmpty()
+        val after = RoomMapping.apply(seeded, MultibotProtocol.Event.Rooms(listOf(summary(id = "r-2"))), "host-b").orEmpty()
+        assertEquals(listOf("host-a" to "r-1", "host-b" to "r-2"), after.map { it.hostId to it.id }.sortedBy { it.first })
+    }
+
+    @Test fun aRoomsEventReplacesTheRoomsItOwns() {
+        val seeded = RoomMapping.apply(emptyList(), MultibotProtocol.Event.Rooms(listOf(summary(), summary(id = "r-9"))), "host-a").orEmpty()
+        val after = RoomMapping.apply(seeded, MultibotProtocol.Event.Rooms(listOf(summary(id = "r-2"))), "host-a").orEmpty()
+        assertEquals(listOf("r-2"), after.map { it.id })
+        assertEquals(listOf("host-a"), after.map { it.hostId }.distinct())
+    }
+
+    @Test fun aRemovedAgentReplyKeepsTheNameItWasSentWith() {
+        val reply = RoomMapping.event(message(id = "m-2", seq = 2, kind = "agent", session = "gone-session"))
+        assertEquals("HT Product Lead", reply.senderName)
+        val lines = roomLines(listOf(reply), emptyList())
+        assertEquals("HT Product Lead", lines.single().author?.name)
+    }
+
+    @Test fun anAgentReplyWithoutANameStillRendersAsAnAgent() {
+        val lines = roomLines(listOf(RoomEvent(1, RoomMapping.REPLY, "Hi", null, id = "m-1")), emptyList())
+        assertEquals("Agent", lines.single().author?.name)
+    }
+
     @Test fun createdAndUpdatedRoomsReplaceTheirRow() {
         val seeded = RoomMapping.apply(emptyList(), MultibotProtocol.Event.Rooms(listOf(summary())), "host-a").orEmpty()
         val renamed = summary().copy(name = "Money", updatedAtMs = 9_000)
