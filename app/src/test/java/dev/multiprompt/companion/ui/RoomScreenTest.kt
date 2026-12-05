@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import java.io.File
 import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
@@ -321,6 +322,94 @@ class RoomScreenTest {
         compose.onNodeWithText("Load older").performClick()
         compose.waitForIdle()
         assertTrue(older == 1)
+    }
+
+    @Test fun manyMembersStayOnOneHorizontalRowWithoutVerticalWrapping() {
+        val busy = RoomSummary(
+            id = "room-many",
+            name = "Busy room",
+            members = listOf(
+                RoomMember("m1", "ht-product-lead", "HT Product Lead", 1),
+                RoomMember("m2", "poteto-ci-advisor", "Poteto CI Advisor", 2),
+                RoomMember("m3", "inbox-unblocker", "Inbox Unblocker", 3),
+                RoomMember("m4", "ht-flags-lead", "HT Flags Lead", 4),
+                RoomMember("m5", "android-owner", "Android Owner", 5),
+                RoomMember("m6", "finance-lead", "Finance Lead", 6),
+            ),
+        )
+        compose.setContent {
+            MultipromptTheme(sunlight = false, material3 = false) {
+                Surface {
+                    RoomScreen(busy, emptyList(), loading = false, exhausted = false, error = null, onLoadOlder = {}, onBack = {})
+                }
+            }
+        }
+        compose.waitForIdle()
+        val strip = compose.onNodeWithTag("room-member-strip").fetchSemanticsNode().boundsInRoot
+        val limit = with(compose.density) { 56.dp.toPx() }
+        assertTrue("the member strip must stay one compact row: height=${strip.height}px limit=${limit}px", strip.height <= limit)
+        compose.onNodeWithText("@HT Product Lead").assertExists()
+        compose.onNodeWithText("@Poteto CI Advisor").assertExists()
+        compose.onNodeWithText("@Inbox Unblocker").assertExists()
+        compose.onNodeWithText("@HT Flags Lead").assertExists()
+        compose.onNodeWithText("@Android Owner").assertExists()
+        compose.onNodeWithText("@Finance Lead").assertExists()
+    }
+
+    @Test fun exhaustedRoomHidesLoadOlderButton() {
+        compose.setContent {
+            MultipromptTheme(sunlight = false, material3 = false) {
+                Surface {
+                    RoomScreen(
+                        room,
+                        listOf(RoomLine(1, room.members.first(), "Hello"), RoomLine(2, null, "Hi")),
+                        loading = false,
+                        exhausted = true,
+                        error = null,
+                        onLoadOlder = {},
+                        onBack = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodesWithText("Load older").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText("Hi").assertIsDisplayed()
+    }
+
+    @Test fun roomOpensScrolledToTheLatestMessage() {
+        val lines = (1..25).map { index ->
+            RoomLine(index.toLong(), if (index % 2 == 0) room.members.first() else null, "Message $index")
+        }
+        compose.setContent {
+            MultipromptTheme(sunlight = false, material3 = false) {
+                Surface {
+                    RoomScreen(room, lines, loading = false, exhausted = true, error = null, onLoadOlder = {}, onBack = {})
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Message 25").assertIsDisplayed()
+    }
+
+    @Test fun removedAgentReplyStillRendersAsAgentNotHuman() {
+        val events = listOf(
+            RoomEvent(1, "human", "Who is left?", null),
+            RoomEvent(2, "agent_reply", "Still here", "gone-session", senderName = "Former Agent"),
+        )
+        val lines = roomLines(events, room.members)
+        assertEquals("Former Agent", lines[1].author?.name)
+        assertNull(lines[0].author)
+        compose.setContent {
+            MultipromptTheme(sunlight = false, material3 = false) {
+                Surface {
+                    RoomScreen(room, lines, loading = false, exhausted = false, error = null, onLoadOlder = {}, onBack = {})
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Former Agent").assertIsDisplayed()
+        compose.onNodeWithText("Still here").assertIsDisplayed()
     }
 
     @Test fun roomRowShowsTheRoomAndItsMembers() {

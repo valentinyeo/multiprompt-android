@@ -4,7 +4,9 @@ import dev.multiprompt.companion.reader.MentionChat
 import dev.multiprompt.companion.room.roomShowsMentions
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,7 +47,7 @@ internal data class RoomLine(val seq: Long, val author: RoomMember?, val text: S
 internal fun roomSummary(entry: dev.multiprompt.companion.room.RoomEntry): RoomSummary = RoomSummary(
     entry.id,
     entry.name,
-    entry.members.mapIndexed { index, member -> RoomMember(member.id, member.alias, member.displayName, index) },
+    entry.members.mapIndexed { index, member -> RoomMember(member.id, member.alias, member.displayName, index.mod(BOT_COLORS)) },
 )
 
 internal fun roomLines(events: List<dev.multiprompt.companion.room.RoomEvent>, members: List<RoomMember>): List<RoomLine> {
@@ -54,7 +56,13 @@ internal fun roomLines(events: List<dev.multiprompt.companion.room.RoomEvent>, m
     val replies = shown.filter { it.type == "agent_reply" && it.parentEventId in ids }.groupBy { it.parentEventId }
     fun line(event: dev.multiprompt.companion.room.RoomEvent): RoomLine {
         val author = event.memberId?.let { id -> members.firstOrNull { it.id == id } }
-        return RoomLine(event.seq, if (event.type == "agent_reply") author else null, event.text)
+        val known = author ?: RoomMember(
+            event.memberId.orEmpty(),
+            event.senderName.orEmpty(),
+            event.senderName?.takeIf { it.isNotBlank() } ?: "Agent",
+            0,
+        )
+        return RoomLine(event.seq, if (event.type == "agent_reply") known else null, event.text)
     }
     return shown.filterNot { it.type == "agent_reply" && it.parentEventId in ids }.flatMap { event ->
         listOf(line(event)) + replies[event.id].orEmpty().map(::line)
@@ -154,7 +162,7 @@ internal fun RoomScreen(
     }
     val mentionChats = remember(room.members) { roomMentionChats(room.members) }
     androidx.activity.compose.BackHandler(onBack = onBack)
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -176,7 +184,11 @@ internal fun RoomScreen(
             }
         }
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            Modifier
+                .fillMaxWidth()
+                .testTag("room-member-strip")
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             room.members.forEach { member ->
@@ -188,9 +200,13 @@ internal fun RoomScreen(
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                     style = MaterialTheme.typography.labelMedium,
                     color = botColor(member.color),
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        var pinnedToBottom by remember(room.id) { mutableStateOf(false) }
         Box(Modifier.weight(1f).fillMaxWidth().testTag("room-thread")) {
             if (lines.isEmpty()) {
                 Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
@@ -201,18 +217,30 @@ internal fun RoomScreen(
                     )
                 }
             } else {
+                androidx.compose.runtime.LaunchedEffect(room.id, lines.lastOrNull()?.seq, sent) {
+                    if (lines.isEmpty()) return@LaunchedEffect
+                    val target = (if (!exhausted) 1 else 0) + lines.lastIndex
+                    val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                    if (!pinnedToBottom || sent > 0 || lastVisible >= target - 2) {
+                        listState.scrollToItem(target)
+                        pinnedToBottom = true
+                    }
+                }
                 androidx.compose.foundation.lazy.LazyColumn(
                     modifier = Modifier.fillMaxSize(),
+                    state = listState,
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    item {
-                        KitSecondaryButton(
-                            if (loading) "Loading…" else "Load older",
-                            onClick = onLoadOlder,
-                            enabled = !loading && !exhausted,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                    if (!exhausted) {
+                        item {
+                            KitSecondaryButton(
+                                if (loading) "Loading…" else "Load older",
+                                onClick = onLoadOlder,
+                                enabled = !loading,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
                     items(lines, key = { it.seq }) { line ->
                         RoomLineRow(line, mentionChats)
@@ -226,6 +254,7 @@ internal fun RoomScreen(
                         .fillMaxWidth()
                         .testTag("room-mention-picker")
                         .background(MaterialTheme.colorScheme.surface)
+                        .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -238,6 +267,8 @@ internal fun RoomScreen(
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                             style = MaterialTheme.typography.labelMedium,
                             color = botColor(member.color),
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }

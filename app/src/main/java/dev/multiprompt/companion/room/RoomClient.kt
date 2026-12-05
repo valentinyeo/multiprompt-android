@@ -28,6 +28,7 @@ data class RoomEvent(
     val memberId: String?,
     val id: String? = null,
     val parentEventId: String? = null,
+    val senderName: String? = null,
 )
 
 data class RoomPage(val events: List<RoomEvent>, val nextAfter: Long)
@@ -65,6 +66,7 @@ object RoomMapping {
         text = source.text,
         memberId = source.senderSessionId,
         id = source.id,
+        senderName = source.senderName.takeIf { it.isNotBlank() },
     )
 
     fun merged(existing: List<RoomEvent>, incoming: List<RoomEvent>): List<RoomEvent> =
@@ -72,7 +74,8 @@ object RoomMapping {
 
     fun apply(rooms: List<RoomEntry>, event: MultibotProtocol.Event, hostId: String): List<RoomEntry>? = when (event) {
         is MultibotProtocol.Event.Rooms ->
-            event.rooms.map { summary(it, hostId) }.sortedByDescending { it.updatedAtMs }
+            (rooms.filterNot { it.hostId == hostId } + event.rooms.map { summary(it, hostId) })
+                .sortedByDescending { it.updatedAtMs }
         is MultibotProtocol.Event.RoomCreated -> rooms.upsert(summary(event.room, hostId))
         is MultibotProtocol.Event.RoomUpdated -> rooms.upsert(summary(event.room, hostId))
         is MultibotProtocol.Event.RoomDeleted -> rooms.filterNot { it.id == event.roomId }

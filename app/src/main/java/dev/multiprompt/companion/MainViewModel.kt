@@ -1072,7 +1072,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val rooms = runCatching { roomAccess.load(host, accountId) }.getOrNull() ?: return@launch
             _state.update { current ->
-                current.copy(rooms = RoomHosts.merge(listOf(host.id to (current.rooms.filterNot { it.hostId == host.id } + rooms))))
+                current.copy(rooms = (current.rooms.filterNot { it.hostId == host.id } + rooms.map { it.copy(hostId = host.id) })
+                    .sortedByDescending { it.updatedAtMs })
             }
         }
     }
@@ -1224,7 +1225,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .onSuccess { created ->
                     _state.update { current ->
                         current.copy(
-                            rooms = RoomHosts.merge(listOf(host.id to (current.rooms.filter { it.id != created.id } + created))),
+                            rooms = (current.rooms.filterNot { it.id == created.id && it.hostId == host.id } + created.copy(hostId = host.id))
+                                .sortedByDescending { it.updatedAtMs },
                             roomEditor = null,
                             roomEditorSaving = false,
                             roomEditorError = null,
@@ -1253,7 +1255,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .onSuccess { updated ->
                     _state.update { current ->
                         current.copy(
-                            rooms = RoomHosts.merge(listOf(host.id to (current.rooms.filter { it.id != updated.id } + updated))),
+                            rooms = (current.rooms.filterNot { it.id == updated.id && it.hostId == host.id } + updated.copy(hostId = host.id))
+                                .sortedByDescending { it.updatedAtMs },
                             roomEditor = null,
                             roomEditorSaving = false,
                             roomEditorError = null,

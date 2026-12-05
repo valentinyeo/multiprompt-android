@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -128,6 +129,26 @@ class RoomEditorSheetTest {
             }
         }
         assertNull(compose.onAllNodesWithText("Delete Room").fetchSemanticsNodes().firstOrNull())
+    }
+
+    @Test fun editorKeepsActionButtonsVisibleWithManyCandidates() {
+        val many = (1..20).map { RoomCandidate("s-$it", "Chat $it", "claude") }
+        compose.setContent {
+            MultipromptTheme(sunlight = false, material3 = false) {
+                Surface {
+                    RoomEditorSheet(
+                        target = RoomEditorTarget("host-a", "Hetzner", null, "Big room", emptyList(), many),
+                        onDismiss = {},
+                        onCreate = { _, _ -> },
+                        onSave = { _, _ -> },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("room-editor-members").assertIsDisplayed()
+        compose.onNodeWithText("Create").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").assertIsDisplayed()
     }
 
     @Test fun candidatesKeepSessionsFirstAndAddOfflineMembersOnce() {
