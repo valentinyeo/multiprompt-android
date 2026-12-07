@@ -27,6 +27,8 @@ import java.util.UUID
 
 class MultibotDisconnected(message: String, cause: Throwable? = null) : java.io.IOException(message, cause)
 
+private const val PROJECT_CLONE_TIMEOUT_MS = 300_000L
+
 private val DAEMON_MISSING_HINTS = listOf("missing", "not found", "no such file", "cannot execute", "permission denied", "command not", "127")
 
 internal fun isRoomEvent(event: MultibotProtocol.Event): Boolean = when (event) {
@@ -156,6 +158,7 @@ class MultibotConnection internal constructor(
             is MultibotProtocol.Event.PermissionResolved -> deliver(event.sessionId, event)
             is MultibotProtocol.Event.SessionUpdated, is MultibotProtocol.Event.SessionArchived, is MultibotProtocol.Event.Sessions,
             is MultibotProtocol.Event.SessionSpawned, is MultibotProtocol.Event.HarnessSwitched -> _directory.emit(event)
+            is MultibotProtocol.Event.ProjectDirs -> _directory.emit(event)
             is MultibotProtocol.Event.Rooms, is MultibotProtocol.Event.RoomCreated, is MultibotProtocol.Event.RoomUpdated,
             is MultibotProtocol.Event.RoomDeleted, is MultibotProtocol.Event.RoomHistory,
             is MultibotProtocol.Event.RoomMessageAppend -> _rooms.emit(event)
@@ -172,7 +175,11 @@ class MultibotConnection internal constructor(
         link.write(MultibotProtocol.encodeRequest(request).toByteArray(Charsets.UTF_8))
     }
 
-    private suspend fun request(request: MultibotProtocol.Request, accepts: (MultibotProtocol.Event) -> Boolean): MultibotProtocol.Event = requestLock.withLock {
+    private suspend fun request(
+        request: MultibotProtocol.Request,
+        accepts: (MultibotProtocol.Event) -> Boolean,
+        timeoutMs: Long = this.timeoutMs,
+    ): MultibotProtocol.Event = requestLock.withLock {
         val link = connect()
         val result = CompletableDeferred<MultibotProtocol.Event>()
         pending = Pending(accepts, result)
@@ -198,8 +205,16 @@ class MultibotConnection internal constructor(
     suspend fun listLifecycleSessions(limit: Int = 100): List<MultibotSessionSummary> =
         (request(MultibotProtocol.Request.ListLifecycleSessions(limit)) { it is MultibotProtocol.Event.Sessions } as MultibotProtocol.Event.Sessions).sessions
 
-    suspend fun listProjectDirs(): List<String> =
-        (request(MultibotProtocol.Request.ListProjectDirs) { it is MultibotProtocol.Event.ProjectDirs } as MultibotProtocol.Event.ProjectDirs).directories
+    suspend fun listProjectDirs(): List<String> = listProjectDirsWithRemotes().directories
+
+    suspend fun listProjectDirsWithRemotes(): MultibotProtocol.Event.ProjectDirs =
+        request(MultibotProtocol.Request.ListProjectDirs) { it is MultibotProtocol.Event.ProjectDirs } as MultibotProtocol.Event.ProjectDirs
+
+    suspend fun createProjectDir(name: String, cloneUrl: String? = null): MultibotProtocol.Event.ProjectDirReady {
+        require(name.isNotBlank() || cloneUrl != null) { "Project name is empty or invalid" }
+        return request(MultibotProtocol.Request.CreateProjectDir(name, cloneUrl), { it is MultibotProtocol.Event.ProjectDirReady },
+            if (cloneUrl == null) timeoutMs else PROJECT_CLONE_TIMEOUT_MS) as MultibotProtocol.Event.ProjectDirReady
+    }
 
     suspend fun getRepoFavicon(cwd: String): MultibotProtocol.Event.RepoFavicon {
         require(cwd.isNotBlank())

@@ -618,6 +618,7 @@ private fun AppScreens(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
             onChoose = viewModel::chooseNewSessionFolder,
             onModeChange = viewModel::setNewSessionMode,
             onClose = viewModel::closeNewSession,
+            onCreateProject = viewModel::createProjectFolder,
         ) }
         return
     }
@@ -1250,8 +1251,10 @@ internal fun NewSessionFolderScreen(
     onChoose: (String) -> Unit,
     onModeChange: (NewSessionMode) -> Unit,
     onClose: () -> Unit,
+    onCreateProject: (String, String?) -> Unit = { _, _ -> },
 ) {
     var query by remember(picker.hostId) { mutableStateOf("") }
+    val canCreate = ProjectCreatePicker.isMultibot(hosts, picker.hostId)
     val ranked = remember(picker.directories, picker.usage, query, picker.path) {
         DirectoryRanking.rank(picker.directories, picker.usage, query, picker.path)
     }
@@ -1279,9 +1282,20 @@ internal fun NewSessionFolderScreen(
                 }
             },
             focusRequester = focusRequester,
-            placeholder = "Find a repo",
+            placeholder = if (canCreate) "Filter, new folder name, or repo URL" else "Find a repo",
             onClose = onClose,
         )
+        if (canCreate) {
+            ProjectCreateField(
+                value = query,
+                onValueChange = { query = it },
+                onSubmit = {
+                    ProjectCreatePicker.actions(picker, query).firstOrNull()?.let { action ->
+                        ProjectCreatePicker.request(action).let { (name, cloneUrl) -> onCreateProject(name, cloneUrl) }
+                    }
+                },
+            )
+        }
         PickerModeRow(mode = picker.mode, sunlight = sunlight, onModeChange = onModeChange)
         Row(
             Modifier
@@ -1312,6 +1326,13 @@ internal fun NewSessionFolderScreen(
             modifier = Modifier.fillMaxWidth().weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
+            if (canCreate) {
+                item(key = "new-project-actions") {
+                    ProjectCreateSection(picker, query) { action ->
+                        ProjectCreatePicker.request(action).let { (name, cloneUrl) -> onCreateProject(name, cloneUrl) }
+                    }
+                }
+            }
             if (query.isBlank() && picker.path.isNotBlank() && picker.path != "/") {
                 item {
                     PickerRow(title = "..", subtitle = "", onClick = { onBrowse(parentRemotePath(picker.path)) })
