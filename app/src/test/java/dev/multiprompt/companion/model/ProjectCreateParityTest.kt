@@ -74,14 +74,24 @@ class ProjectCreateParityTest {
             listOf(
                 ProjectCreateAction.Clone("calorie-mcp", github),
                 ProjectCreateAction.Clone("calorie-web", "https://github.com/valentinyeo/calorie-web.git"),
+                ProjectCreateAction.Create("calorie"),
             ),
             ProjectCreate.projectCreateActions("calorie", emptyList(), remotes),
         )
         assertEquals(
-            listOf(ProjectCreateAction.Clone("calorie-web", "https://github.com/valentinyeo/calorie-web.git")),
+            listOf(
+                ProjectCreateAction.Clone("calorie-web", "https://github.com/valentinyeo/calorie-web.git"),
+                ProjectCreateAction.Create("calorie"),
+            ),
             ProjectCreate.projectCreateActions("calorie", listOf("/home/me/projects/calorie-mcp"), remotes),
         )
-        assertTrue(ProjectCreate.projectCreateActions("calorie", remotes.keys.toList(), remotes).isEmpty())
+        assertEquals(
+            listOf(ProjectCreateAction.Create("calorie")),
+            ProjectCreate.projectCreateActions("calorie", remotes.keys.toList(), remotes),
+        )
+        assertTrue(
+            ProjectCreate.projectCreateActions("calorie", remotes.keys + "/home/me/projects/calorie", remotes).isEmpty(),
+        )
     }
 
     @Test
