@@ -177,8 +177,8 @@ class MultibotConnection internal constructor(
 
     private suspend fun request(
         request: MultibotProtocol.Request,
-        accepts: (MultibotProtocol.Event) -> Boolean,
         timeoutMs: Long = this.timeoutMs,
+        accepts: (MultibotProtocol.Event) -> Boolean,
     ): MultibotProtocol.Event = requestLock.withLock {
         val link = connect()
         val result = CompletableDeferred<MultibotProtocol.Event>()
@@ -212,8 +212,10 @@ class MultibotConnection internal constructor(
 
     suspend fun createProjectDir(name: String, cloneUrl: String? = null): MultibotProtocol.Event.ProjectDirReady {
         require(name.isNotBlank() || cloneUrl != null) { "Project name is empty or invalid" }
-        return request(MultibotProtocol.Request.CreateProjectDir(name, cloneUrl), { it is MultibotProtocol.Event.ProjectDirReady },
-            if (cloneUrl == null) timeoutMs else PROJECT_CLONE_TIMEOUT_MS) as MultibotProtocol.Event.ProjectDirReady
+        return request(
+            MultibotProtocol.Request.CreateProjectDir(name, cloneUrl),
+            if (cloneUrl == null) timeoutMs else PROJECT_CLONE_TIMEOUT_MS,
+        ) { it is MultibotProtocol.Event.ProjectDirReady } as MultibotProtocol.Event.ProjectDirReady
     }
 
     suspend fun getRepoFavicon(cwd: String): MultibotProtocol.Event.RepoFavicon {
