@@ -343,9 +343,9 @@ object MultibotProtocol {
         optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
     private fun JSONObject.long(key: String): Long? = if (isNull(key)) null else getLong(key)
     private fun JSONObject.remotes(key: String): Map<String, String> {
-        val object = optJSONObject(key) ?: return emptyMap()
-        return object.keys().asSequence().mapNotNull { name ->
-            (object.opt(name) as? String)?.takeIf { it.isNotBlank() }?.let { name to it }
+        val obj = optJSONObject(key) ?: return emptyMap()
+        return obj.keys().asSequence().mapNotNull { name ->
+            (obj.opt(name) as? String)?.takeIf { it.isNotBlank() }?.let { name to it }
         }.toMap()
     }
     private fun <T> JSONObject.objects(key: String, convert: (JSONObject) -> T): List<T> =

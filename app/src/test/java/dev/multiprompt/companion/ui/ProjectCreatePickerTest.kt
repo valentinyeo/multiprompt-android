@@ -3,6 +3,9 @@ package dev.multiprompt.companion.ui
 import android.app.Application
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -33,6 +36,10 @@ class ProjectCreatePickerTest {
 
     private val created = mutableListOf<Pair<String, String?>>()
 
+    private fun projectField() = compose.onNode(
+        hasSetTextAction() and hasAnyAncestor(hasTestTag("new-project-field")),
+    )
+
     private fun show(
         picker: NewSessionPicker = NewSessionPicker(
             hostId = "host",
@@ -62,8 +69,8 @@ class ProjectCreatePickerTest {
     fun typingANewFolderNameOffersCreateAndCallsBack() {
         show()
         compose.onNodeWithText("Find a repo").assertDoesNotExist()
-        compose.onNodeWithText("Filter, new folder name, or repo URL", useUnmergedTree = true).assertExists()
-        compose.onNodeWithTag("new-project-field").performTextInput("calorie-mcp")
+        projectField().assertExists()
+        projectField().performTextInput("calorie-mcp")
         compose.onNodeWithTag("new-project-action-create-calorie-mcp").performClick()
         assertEquals(listOf("calorie-mcp" to null), created)
     }
@@ -71,7 +78,7 @@ class ProjectCreatePickerTest {
     @Test
     fun typingAnOwnerRepoOffersCloneAndCallsBack() {
         show()
-        compose.onNodeWithTag("new-project-field").performTextInput("valentinyeo/calorie-mcp")
+        projectField().performTextInput("valentinyeo/calorie-mcp")
         compose.onNodeWithTag("new-project-action-clone-calorie-mcp").performClick()
         assertEquals(listOf("calorie-mcp" to "https://github.com/valentinyeo/calorie-mcp.git"), created)
     }
@@ -79,7 +86,7 @@ class ProjectCreatePickerTest {
     @Test
     fun existingFoldersOfferNoCreateRow() {
         show()
-        compose.onNodeWithTag("new-project-field").performTextInput("multiprompt")
+        projectField().performTextInput("multiprompt")
         compose.onAllNodesWithTag("new-project-action-create-multiprompt").assertCountEquals(0)
     }
 
@@ -93,7 +100,7 @@ class ProjectCreatePickerTest {
                 otherHostGitRemotes = mapOf("/home/user/projects/calorie-mcp" to "git@github.com:valentinyeo/calorie-mcp.git"),
             ),
         )
-        compose.onNodeWithTag("new-project-field").performTextInput("calorie")
+        projectField().performTextInput("calorie")
         compose.onNodeWithTag("new-project-action-clone-calorie-mcp").performClick()
         assertEquals(listOf("calorie-mcp" to "git@github.com:valentinyeo/calorie-mcp.git"), created)
     }
@@ -108,7 +115,7 @@ class ProjectCreatePickerTest {
                 creatingProject = true,
             ),
         )
-        compose.onNodeWithTag("new-project-field").performTextInput("calorie-mcp")
+        projectField().performTextInput("calorie-mcp")
         compose.onNodeWithText("Creating…").assertExists()
         compose.onNodeWithTag("new-project-action-create-calorie-mcp").assertIsNotEnabled()
         assertEquals(emptyList<Pair<String, String?>>(), created)

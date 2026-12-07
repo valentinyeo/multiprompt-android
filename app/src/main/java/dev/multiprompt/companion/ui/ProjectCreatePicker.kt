@@ -11,7 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import dev.multiprompt.companion.HostBackend
+import dev.multiprompt.companion.model.HostBackend
 import dev.multiprompt.companion.NewSessionPicker
 import dev.multiprompt.companion.model.HostProfile
 import dev.multiprompt.companion.model.ProjectCreate
