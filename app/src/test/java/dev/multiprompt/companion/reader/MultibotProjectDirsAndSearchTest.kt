@@ -54,6 +54,40 @@ class MultibotProjectDirsAndSearchTest {
         assertTrue(bare.hits.isEmpty())
     }
 
+    @Test fun projectDirsDecodesGitRemotesAndLegacyListings() {
+        val dirs = event("""{"event":"project_dirs","directories":["/home/me/projects/api"],"git_remotes":{"/home/me/projects/api":"https://github.com/valentinyeo/api.git","/home/me/projects/blank":""}}""") as MultibotProtocol.Event.ProjectDirs
+        assertEquals(listOf("/home/me/projects/api"), dirs.directories)
+        assertEquals(mapOf("/home/me/projects/api" to "https://github.com/valentinyeo/api.git"), dirs.gitRemotes)
+        assertEquals(emptyMap<String, String>(), (event("""{"event":"project_dirs"}""") as MultibotProtocol.Event.ProjectDirs).gitRemotes)
+        assertEquals(MultibotProtocol.Event.ProjectDirs(listOf("/projects/legacy")), event("""{"event":"project_dirs","directories":["/projects/legacy"]}"""))
+    }
+
+    @Test fun createProjectDirSendsCloneUrlOnlyWhenPresent() {
+        val plain = MultibotProtocol.encodeRequest(MultibotProtocol.Request.CreateProjectDir("calorie-mcp"))
+        assertEquals("""{"op":"create_project_dir","name":"calorie-mcp"}""", plain.trim())
+        assertTrue(plain.endsWith("\n"))
+        val cloned = JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.CreateProjectDir("", "git@github.com:valentinyeo/calorie-mcp.git")))
+        assertEquals("create_project_dir", cloned.getString("op"))
+        assertEquals("", cloned.getString("name"))
+        assertEquals("git@github.com:valentinyeo/calorie-mcp.git", cloned.getString("clone_url"))
+        assertEquals(3, cloned.length())
+    }
+
+    @Test fun projectDirReadyDecodesDefaultsAndFlags() {
+        assertEquals(
+            MultibotProtocol.Event.ProjectDirReady("/p/x"),
+            event("""{"event":"project_dir_ready","path":"/p/x"}"""),
+        )
+        assertEquals(
+            MultibotProtocol.Event.ProjectDirReady("/home/dev/projects/calorie-mcp", created = true, cloned = true),
+            event("""{"event":"project_dir_ready","path":"/home/dev/projects/calorie-mcp","created":true,"cloned":true}"""),
+        )
+        assertEquals(
+            MultibotProtocol.Event.ProjectDirReady("/p/x", created = true, cloned = false),
+            event("""{"event":"project_dir_ready","path":"/p/x","created":true,"cloned":false,"future":{}}"""),
+        )
+    }
+
     @Test fun unknownEventsStaysSeparateFromSearchResults() {
         assertTrue(event("""{"event":"project_directories"}""") is MultibotProtocol.Event.Unknown)
     }

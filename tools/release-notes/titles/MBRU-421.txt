@@ -1,0 +1,1 @@
+Create or clone project folders in the New Chat picker

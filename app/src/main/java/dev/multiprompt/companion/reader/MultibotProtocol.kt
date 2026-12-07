@@ -18,6 +18,7 @@ object MultibotProtocol {
         data class ListSessions(val limit: Int = 50, val includeArchived: Boolean = false) : Request
         data class ListLifecycleSessions(val limit: Int = 50) : Request
         data object ListProjectDirs : Request
+        data class CreateProjectDir(val name: String, val cloneUrl: String? = null) : Request
         data class GetRepoFavicon(val cwd: String) : Request
         data class SearchHistory(val requestId: String, val sessionId: String, val sourcePath: String, val agent: String,
             val query: String) : Request
@@ -57,7 +58,8 @@ object MultibotProtocol {
         data class HelloAck(val protocolVersion: Int, val daemonVersion: String, val hostname: String, val pid: Long, val binaryHash: String) : Event
         data class Pong(val nonce: Long, val serverTimeMs: Long) : Event
         data class Sessions(val sessions: List<MultibotSessionSummary>) : Event
-        data class ProjectDirs(val directories: List<String>) : Event
+        data class ProjectDirs(val directories: List<String>, val gitRemotes: Map<String, String> = emptyMap()) : Event
+        data class ProjectDirReady(val path: String, val created: Boolean = false, val cloned: Boolean = false) : Event
         data class RepoFavicon(val cwd: String, val hash: String?, val ext: String?, val dataBase64: String?) : Event
         data class SearchResults(val requestId: String, val sessionId: String, val hits: List<MultibotSearchHit>,
             val truncated: Boolean = false) : Event
@@ -110,6 +112,10 @@ object MultibotProtocol {
             is Request.ListSessions -> { op("list_sessions"); json.put("limit", request.limit).put("include_archived", request.includeArchived) }
             is Request.ListLifecycleSessions -> { op("list_lifecycle_sessions"); json.put("limit", request.limit) }
             Request.ListProjectDirs -> op("list_project_dirs")
+            is Request.CreateProjectDir -> {
+                op("create_project_dir"); json.put("name", request.name)
+                request.cloneUrl?.let { json.put("clone_url", it) }
+            }
             is Request.GetRepoFavicon -> { op("get_repo_favicon"); json.put("cwd", request.cwd) }
             is Request.SearchHistory -> {
                 op("search_history"); session(request.sessionId, request.sourcePath, request.agent)
@@ -190,7 +196,8 @@ object MultibotProtocol {
             "hello_ack" -> Event.HelloAck(json.getInt("protocol_version"), json.getString("daemon_version"), json.getString("hostname"), json.getLong("pid"), json.optString("binary_hash"))
             "pong" -> Event.Pong(json.getLong("nonce"), json.getLong("server_time_ms"))
             "sessions" -> Event.Sessions(json.objects("sessions", ::summary))
-            "project_dirs" -> Event.ProjectDirs(json.strings("directories"))
+            "project_dirs" -> Event.ProjectDirs(json.strings("directories"), json.remotes("git_remotes"))
+            "project_dir_ready" -> Event.ProjectDirReady(json.getString("path"), json.optBoolean("created"), json.optBoolean("cloned"))
             "repo_favicon" -> Event.RepoFavicon(json.getString("cwd"), json.string("hash"), json.string("ext"), json.string("data_base64"))
             "search_results" -> Event.SearchResults(json.getString("request_id"), json.getString("session_id"),
                 json.objects("hits", ::searchHit), json.optBoolean("truncated"))
@@ -335,6 +342,12 @@ object MultibotProtocol {
     private fun JSONObject.strings(key: String): List<String> =
         optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
     private fun JSONObject.long(key: String): Long? = if (isNull(key)) null else getLong(key)
+    private fun JSONObject.remotes(key: String): Map<String, String> {
+        val obj = optJSONObject(key) ?: return emptyMap()
+        return obj.keys().asSequence().mapNotNull { name ->
+            (obj.opt(name) as? String)?.takeIf { it.isNotBlank() }?.let { name to it }
+        }.toMap()
+    }
     private fun <T> JSONObject.objects(key: String, convert: (JSONObject) -> T): List<T> =
         optJSONArray(key)?.let { a -> (0 until a.length()).map { convert(a.getJSONObject(it)) } }.orEmpty()
 }

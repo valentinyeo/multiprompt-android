@@ -91,6 +91,47 @@ class MultibotConnectionTest {
         }
     }
 
+    @Test fun createProjectDirRoundTripsAndSurfacesDaemonFailure(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        try {
+            val created = async { connection.createProjectDir("calorie-mcp") }
+            val request = transport.next("create_project_dir")
+            assertEquals("calorie-mcp", request.getString("name"))
+            assertFalse(request.has("clone_url"))
+            transport.emit("""{"event":"project_dir_ready","path":"/home/me/projects/calorie-mcp","created":true}""")
+            assertEquals(MultibotProtocol.Event.ProjectDirReady("/home/me/projects/calorie-mcp", created = true), created.await())
+            val clone = async { connection.createProjectDir("", "https://github.com/valentinyeo/calorie-web.git") }
+            assertEquals("https://github.com/valentinyeo/calorie-web.git", transport.next("create_project_dir").getString("clone_url"))
+            transport.emit("""{"event":"project_dir_ready","path":"/home/me/projects/calorie-web","created":true,"cloned":true}""")
+            assertTrue(clone.await().cloned)
+            val failed = async { runCatching { connection.createProjectDir("taken") } }
+            transport.next("create_project_dir")
+            transport.emit("""{"event":"error","code":"create_project_failed","message":"Folder already exists: /home/me/projects/taken"}""")
+            val failure = failed.await().exceptionOrNull()
+            assertTrue(failure is MultibotProtocol.DaemonError)
+            assertEquals("create_project_failed", (failure as MultibotProtocol.DaemonError).code)
+            assertTrue(failure.message.contains("already exists"))
+        } finally { connection.close() }
+    }
+
+    @Test fun listProjectDirsWithRemotesKeepsGitOrigins(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        try {
+            val listing = async { connection.listProjectDirsWithRemotes() }
+            transport.next("list_project_dirs")
+            transport.emit("""{"event":"project_dirs","directories":["/home/me/projects/api","/home/me/projects/web"],"git_remotes":{"/home/me/projects/api":"https://github.com/valentinyeo/api.git"}}""")
+            val result = listing.await()
+            assertEquals(listOf("/home/me/projects/api", "/home/me/projects/web"), result.directories)
+            assertEquals(mapOf("/home/me/projects/api" to "https://github.com/valentinyeo/api.git"), result.gitRemotes)
+            val legacy = async { connection.listProjectDirs() }
+            transport.next("list_project_dirs")
+            transport.emit("""{"event":"project_dirs","directories":["/home/me/projects/api"]}""")
+            assertEquals(listOf("/home/me/projects/api"), legacy.await())
+        } finally { connection.close() }
+    }
+
     @Test fun independentHostsAndReconnectKeepIdsScoped(): Unit = runBlocking {
         val first = Transport()
         val second = Transport()
