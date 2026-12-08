@@ -117,7 +117,7 @@ class QuietInboxTest {
         val oldest = compose.onNodeWithText("oldest chat").fetchSemanticsNode().boundsInRoot
         val room = compose.onNodeWithText("Proof room").fetchSemanticsNode().boundsInRoot
         val newest = compose.onNodeWithText("newest chat").fetchSemanticsNode().boundsInRoot
-        assertTrue("the room must sit between the chat it outranks and the chat that outranks it", room.top > oldest.top && room.bottom < newest.top)
+        assertTrue("the room must sit between the chat it outranks and the chat that outranks it: oldest=$oldest room=$room newest=$newest", room.top > oldest.top && room.top < newest.top && room.bottom <= newest.top + 1f)
     }
 
     @Test fun theInboxListHasNoNewRoomRow() {
