@@ -2,6 +2,13 @@ package dev.multiprompt.companion.ui
 
 import dev.multiprompt.companion.reader.MentionChat
 import dev.multiprompt.companion.room.roomShowsMentions
+import dev.multiprompt.companion.dictation.DeepgramDictation
+import dev.multiprompt.companion.dictation.DictationState
+import dev.multiprompt.companion.dictation.DictationStatus
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -13,41 +20,70 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.compose.material3.minimumInteractiveComponentSize
+import kotlinx.coroutines.flow.MutableStateFlow
 
 internal data class RoomMember(val id: String, val alias: String, val name: String, val color: Int)
 
-internal data class RoomSummary(val id: String, val name: String, val members: List<RoomMember>)
+internal data class RoomSummary(
+    val id: String,
+    val name: String,
+    val members: List<RoomMember>,
+    val updatedAtMs: Long = 0L,
+    val lastPreview: String? = null,
+)
 
 internal data class RoomLine(val seq: Long, val author: RoomMember?, val text: String)
 
 internal fun roomSummary(entry: dev.multiprompt.companion.room.RoomEntry): RoomSummary = RoomSummary(
-    entry.id,
-    entry.name,
-    entry.members.mapIndexed { index, member -> RoomMember(member.id, member.alias, member.displayName, index.mod(BOT_COLORS)) },
+    id = entry.id,
+    name = entry.name,
+    members = entry.members.mapIndexed { index, member ->
+        RoomMember(member.id, member.alias, member.displayName, index.mod(BOT_COLORS))
+    },
+    updatedAtMs = entry.updatedAtMs,
+    lastPreview = entry.lastPreview,
 )
 
 internal fun roomLines(events: List<dev.multiprompt.companion.room.RoomEvent>, members: List<RoomMember>): List<RoomLine> {
@@ -114,24 +150,61 @@ internal fun parseRooms(json: String?): List<RoomSummary> {
 
 @Composable
 internal fun RoomRow(room: RoomSummary, onClick: () -> Unit) {
+    val nowSeconds = System.currentTimeMillis() / 1000
+    val activityLabel = if (room.updatedAtMs > 0) sessionActivityLabel(room.updatedAtMs / 1000, nowSeconds) else ""
+    val subtitle = room.lastPreview?.takeIf { it.isNotBlank() }
+        ?: room.members.joinToString(", ") { it.name }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 68.dp).clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick)
+            .semantics { contentDescription = "Room row ${room.name}" }
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                room.name,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        Box(Modifier.height(20.dp), contentAlignment = Alignment.Center) {
+            Icon(
+                Icons.Outlined.Forum,
+                null,
+                Modifier.size(16.dp).semantics { contentDescription = "Room icon ${room.name}" },
+                tint = Kit.TextMuted,
             )
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    room.name,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Kit.Text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (activityLabel.isNotEmpty()) {
+                    Text(
+                        activityLabel,
+                        modifier = Modifier.testTag("Room activity"),
+                        color = Kit.TextMuted,
+                        fontSize = 13.sp,
+                        lineHeight = 16.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
             Text(
-                room.members.joinToString(", ") { it.name },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                subtitle,
+                modifier = Modifier.fillMaxWidth().testTag("Room preview"),
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = Kit.TextMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -154,15 +227,68 @@ internal fun RoomScreen(
     palette: PaletteActions? = null,
     onRefresh: () -> Unit = {},
     onBack: () -> Unit,
+    dictation: DeepgramDictation? = null,
+    onRequireDictationKey: () -> Unit = {},
 ) {
+    val context = LocalContext.current
+    val sessionKey = "room:${room.id}"
     var draft by remember { mutableStateOf(TextFieldValue("")) }
     androidx.compose.runtime.LaunchedEffect(sent) { if (sent > 0) draft = TextFieldValue("") }
+    val sharedDictationState by (dictation?.state?.collectAsState() ?: remember { mutableStateOf(DictationState()) })
+    val dictationState = sharedDictationState.takeIf { it.sessionKey == sessionKey }
+        ?: DictationState(configured = sharedDictationState.configured)
+    var dictationBefore by remember { mutableStateOf(DictationDraft.captured("")) }
+    var microphoneError by remember { mutableStateOf<String?>(null) }
+    var dismissedError by remember { mutableStateOf<String?>(null) }
+    val dictationActive = dictationState.status.active
+    val microphonePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            microphoneError = null
+            dictation?.start(sessionKey)
+        } else {
+            microphoneError = "Microphone permission is required for voice input"
+        }
+    }
+    val startDictation = {
+        val mic = dictation
+        if (mic == null) {
+            onRequireDictationKey()
+        } else {
+            dictationBefore = DictationDraft.captured(draft.text)
+            microphoneError = null
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                mic.start(sessionKey)
+            } else {
+                microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(dictationState.transcript, dictationState.status) {
+        val live = dictation?.state?.value?.takeIf { it.sessionKey == sessionKey }?.status ?: DictationStatus.IDLE
+        val next = DictationDraft.spokenPrompt(dictationBefore, dictationState.transcript, live, canceled = false)
+            ?: return@LaunchedEffect
+        draft = TextFieldValue(next, TextRange(next.length))
+    }
+    DisposableEffect(dictation) {
+        onDispose { if (dictation?.state?.value?.sessionKey == sessionKey) dictation.discard() }
+    }
     val mentionsOpen = roomShowsMentions(draft.text)
     fun mention(alias: String) {
         val text = roomDraftWithMention(draft.text, alias)
         draft = TextFieldValue(text, TextRange(text.length))
     }
     val mentionChats = remember(room.members) { roomMentionChats(room.members) }
+    val idleLevel = remember { MutableStateFlow(0f) }
+    val dictationLevel = dictation?.level ?: idleLevel
+    val sendEnabled = draft.text.isNotBlank() && !sending
+    val submit = {
+        val text = draft.text.trim()
+        if (text.isNotEmpty() && !sending) onSend(text)
+    }
     androidx.activity.compose.BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -301,34 +427,84 @@ internal fun RoomScreen(
                 }
             }
         }
-        error?.let { message ->
-            Text(
-                message,
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
+        val composerText = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
+        val shownError = listOfNotNull(microphoneError, dictationState.error, error)
+            .firstOrNull { it != dismissedError }
+        androidx.compose.runtime.LaunchedEffect(microphoneError, dictationState.error, error) {
+            if (listOfNotNull(microphoneError, dictationState.error, error).isEmpty()) dismissedError = null
         }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        if (shownError != null) {
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                DismissibleError(message = shownError, onDismiss = { dismissedError = shownError })
+            }
+        }
+        KitComposerPill(
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("composer-pill"),
+            fill = MaterialTheme.colorScheme.surfaceContainer,
         ) {
-            androidx.compose.material3.OutlinedTextField(
+            BasicTextField(
                 value = draft,
                 onValueChange = { draft = it },
-                modifier = Modifier.weight(1f),
-                placeholder = { Text("Message ${room.name}") },
-                maxLines = 4,
-            )
-            KitSecondaryButton(
-                if (sending) "Sending…" else "Send",
-                onClick = {
-                    val text = draft.text.trim()
-                    if (text.isNotEmpty() && !sending) onSend(text)
+                modifier = Modifier.weight(1f).heightIn(min = Kit.ControlInnerSize)
+                    .semantics { contentDescription = "Message ${room.name}" },
+                textStyle = composerText,
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                minLines = 1,
+                maxLines = ReaderComposerMaxLines,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { submit() }),
+                decorationBox = { inner ->
+                    Box(Modifier.fillMaxWidth().heightIn(min = Kit.ControlInnerSize).padding(vertical = Kit.ControlTextInset)) {
+                        if (draft.text.isEmpty()) {
+                            Text(
+                                "Message ${room.name}",
+                                style = composerText,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        inner()
+                    }
                 },
-                enabled = draft.text.isNotBlank() && !sending,
             )
+            if (dictationState.status in listOf(DictationStatus.CONNECTING, DictationStatus.FINISHING)) {
+                CircularProgressIndicator(Modifier.size(Kit.ControlInnerSize), strokeWidth = 2.dp)
+            } else if (dictationActive) {
+                DictationPill(
+                    level = dictationLevel,
+                    enabled = !sending,
+                    onStop = { dictation?.stop() },
+                )
+            } else {
+                KitInnerButton(
+                    onClick = startDictation,
+                    enabled = !sending,
+                    icon = Icons.Default.Mic,
+                    description = "Start dictation",
+                    fill = Color.Transparent,
+                    outlined = false,
+                    tint = Kit.TextMuted,
+                )
+            }
+            KitInnerControl(
+                modifier = Modifier.semantics { contentDescription = "Send" }.testTag("room-send-button"),
+                fill = if (sendEnabled) Kit.Text else Kit.SurfaceRaised,
+                outlined = false,
+                enabled = sendEnabled,
+                onClick = submit,
+            ) {
+                if (sending) {
+                    CircularProgressIndicator(Modifier.size(Kit.ControlIconSize), strokeWidth = 2.dp, color = Kit.Page)
+                } else {
+                    Icon(
+                        Icons.Default.ArrowUpward,
+                        null,
+                        Modifier.size(Kit.ControlIconSize),
+                        tint = if (sendEnabled) Kit.Page else Kit.TextMuted,
+                    )
+                }
+            }
         }
     }
 }
@@ -340,32 +516,42 @@ private fun RoomLineRow(line: RoomLine, mentionChats: List<MentionChat>) {
         Modifier.fillMaxWidth(),
         horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
     ) {
-        line.author?.let { author ->
-            Text(
-                author.name,
-                style = MaterialTheme.typography.labelMedium,
-                color = botColor(author.color),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Box(
-            Modifier
-                .widthIn(max = 300.dp)
-                .background(
-                    if (mine) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
-                    androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+        if (mine) {
+            Box(
+                Modifier
+                    .widthIn(max = 300.dp)
+                    .background(ReaderUserCard, ReaderBubbleShape)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                MarkdownText(
+                    text = line.text,
+                    fontSize = MaterialTheme.typography.bodyMedium.fontSize,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    linkColor = chatLinkColor(LocalSunlight.current),
+                    mentionChats = mentionChats,
+                    fillWidth = false,
                 )
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-        ) {
-            MarkdownText(
-                text = line.text,
-                fontSize = MaterialTheme.typography.bodyMedium.fontSize,
-                color = if (mine) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
-                linkColor = chatLinkColor(LocalSunlight.current),
-                mentionChats = mentionChats,
-                fillWidth = false,
-            )
+            }
+        } else {
+            line.author?.let { author ->
+                Text(
+                    author.name,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = botColor(author.color),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Box(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+                MarkdownText(
+                    text = line.text,
+                    fontSize = MaterialTheme.typography.bodyMedium.fontSize,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    linkColor = chatLinkColor(LocalSunlight.current),
+                    mentionChats = mentionChats,
+                    fillWidth = true,
+                )
+            }
         }
     }
 }

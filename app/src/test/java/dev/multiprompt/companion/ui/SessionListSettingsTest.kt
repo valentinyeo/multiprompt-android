@@ -120,12 +120,14 @@ class SessionListSettingsTest {
         dictation.use {
             render(dictation = it)
             openSettings()
-            compose.onNodeWithText("Not set").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("Dictation key").performClick()
+            compose.onNodeWithText("Deepgram, not set").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Voice").performClick()
+            compose.onNodeWithText("Deepgram key").assertIsDisplayed()
+            compose.onNodeWithText("Add key").performClick()
             compose.onNodeWithText("Deepgram dictation").assertIsDisplayed()
-            compose.onNodeWithText("API key").performTextInput((0 until 40).joinToString("") { n -> (n % 16).toString(16) })
+            compose.onNodeWithContentDescription("API key").performTextInput((0 until 40).joinToString("") { n -> (n % 16).toString(16) })
             compose.onNodeWithText("Save key").performClick()
-            compose.waitUntil(5_000) { compose.onAllNodesWithText("Set").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("Configured").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Deepgram dictation").assertDoesNotExist()
             assertTrue(stored.isNotEmpty())
         }

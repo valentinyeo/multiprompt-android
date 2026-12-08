@@ -12,6 +12,7 @@ import dev.multiprompt.companion.account.AccountHttpClient
 import dev.multiprompt.companion.account.AccountReply
 import dev.multiprompt.companion.account.BotPhotoCache
 import dev.multiprompt.companion.account.CrashReportUpload
+import dev.multiprompt.companion.account.CohereAccountKey
 import dev.multiprompt.companion.account.DeepgramAccountKey
 import dev.multiprompt.companion.account.ScreencastAccountKey
 import dev.multiprompt.companion.data.CrashReport
@@ -102,6 +103,14 @@ class SyncAuthManager(context: Context, private val http: AccountHttp = AccountH
 
     suspend fun deepgramKey(): String? = withContext(Dispatchers.IO) {
         mutex.withLock { try { DeepgramAccountKey(http, auth).fetch() } catch (_: Exception) { null } }
+    }
+
+    suspend fun cohereKey(): String? = withContext(Dispatchers.IO) {
+        mutex.withLock { try { CohereAccountKey(http, auth).fetch() } catch (_: Exception) { null } }
+    }
+
+    suspend fun saveCohereKey(key: String): Boolean = withContext(Dispatchers.IO) {
+        mutex.withLock { try { CohereAccountKey(http, auth).save(key) } catch (_: Exception) { false } }
     }
 
     suspend fun screencastKey(): String? = withContext(Dispatchers.IO) {

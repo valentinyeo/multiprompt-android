@@ -26,8 +26,10 @@ class SignInMenuTest {
         settings: () -> Unit = {},
         restartIdle: () -> Unit = {},
         release: () -> Unit = {},
+        newRoom: (() -> Unit)? = null,
     ) = PaletteActions(
         newSession = {},
+        newRoom = newRoom,
         newWorkspace = {},
         openSettings = settings,
         voiceSettings = {},
@@ -83,5 +85,29 @@ class SignInMenuTest {
         compose.onNodeWithText("Restart all idle chats").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithTag("command-palette-search").assertDoesNotExist()
         compose.runOnIdle { assertEquals(1, restarts) }
+    }
+
+    @Test fun newRoomLivesInTheOverflowMenuAndNotInTheSessionList() {
+        var rooms = 0
+        compose.setContent {
+            MaterialTheme {
+                InboxOverflowMenu(actions(newRoom = { rooms++ }))
+            }
+        }
+        compose.onNodeWithText("New Room").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Session list actions").performClick()
+        compose.onNodeWithText("New Room").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("New Room").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(1, rooms) }
+    }
+
+    @Test fun theOverflowMenuHidesNewRoomWithoutAMultibotHost() {
+        compose.setContent {
+            MaterialTheme {
+                InboxOverflowMenu(actions())
+            }
+        }
+        compose.onNodeWithContentDescription("Session list actions").performClick()
+        compose.onNodeWithText("New Room").assertDoesNotExist()
     }
 }

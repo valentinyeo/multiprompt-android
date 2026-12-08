@@ -255,7 +255,7 @@ class ReaderActionsMenuTest {
         openMenu()
         listOf(
             "Enter / approve", "Interrupt session", "Open live terminal", "Rename", "Hibernate…", "Done",
-            "Dissolve", "Model & options", "Reset this chat", "End tmux session", "Hide from sidebar",
+            "Dissolve", "Model / effort", "Reset this chat", "End tmux session", "Hide from sidebar",
             "Search in chat", "Toggle dictation", "Copy Chat ID", "Copy latest code block",
         ).forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
         listOf("Already read", "Change ›").forEach { compose.onNodeWithText(it).assertDoesNotExist() }
