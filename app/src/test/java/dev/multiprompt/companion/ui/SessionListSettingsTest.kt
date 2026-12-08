@@ -92,7 +92,7 @@ class SessionListSettingsTest {
 
     private fun openSettings() {
         compose.onNodeWithContentDescription("Session list actions").performClick()
-        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("Open Settings").performClick()
         compose.onNodeWithText("Session list settings").assertIsDisplayed()
         compose.onNodeWithText("Inbox").assertDoesNotExist()
     }

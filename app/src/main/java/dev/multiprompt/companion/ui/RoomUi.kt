@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -151,6 +151,8 @@ internal fun RoomScreen(
     sending: Boolean = false,
     sent: Int = 0,
     onEdit: (() -> Unit)? = null,
+    palette: PaletteActions? = null,
+    onRefresh: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     var draft by remember { mutableStateOf(TextFieldValue("")) }
@@ -179,8 +181,33 @@ internal fun RoomScreen(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (onEdit != null) {
-                KitRoundButton(onClick = onEdit, icon = Icons.Default.Edit, description = "Edit room", modifier = Modifier.minimumInteractiveComponentSize())
+            var paletteOpen by remember { mutableStateOf(false) }
+            val paletteStore = rememberCommandPaletteStore()
+            val paletteActions = palette ?: PaletteActions(
+                newSession = {},
+                newWorkspace = {},
+                openSettings = {},
+                voiceSettings = {},
+                setTheme = {},
+                selectBucket = {},
+                unreadOnly = false,
+                toggleUnreadOnly = {},
+                refresh = onRefresh,
+                aiUsage = {},
+                releaseNotes = {},
+                account = PaletteAccount(false, {}, {}),
+                theme = AppTheme.SYSTEM,
+            )
+            Box {
+                KitRoundButton(onClick = { paletteOpen = true }, icon = Icons.Default.MoreVert, description = "Room actions", modifier = Modifier.minimumInteractiveComponentSize())
+                if (paletteOpen) {
+                    CommandPaletteSheet(
+                        commands = roomPaletteCommands(paletteActions, onEdit),
+                        context = PaletteContext.ROOM,
+                        store = paletteStore,
+                        onDismiss = { paletteOpen = false },
+                    )
+                }
             }
         }
         Row(

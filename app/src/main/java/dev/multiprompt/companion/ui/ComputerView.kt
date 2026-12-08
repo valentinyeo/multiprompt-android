@@ -66,6 +66,7 @@ internal fun ComputerPane(
     onSleep: () -> Unit,
     onEditTarget: () -> Unit,
     modifier: Modifier = Modifier,
+    palette: PaletteActions? = null,
     screen: @Composable (Modifier) -> Unit,
 ) {
     var fullScreen by remember { mutableStateOf(false) }
@@ -89,15 +90,23 @@ internal fun ComputerPane(
                     modifier = Modifier.weight(1f),
                 )
                 Box {
+                    val paletteStore = rememberCommandPaletteStore()
+                    val paletteActions = palette ?: defaultPaletteActions()
                     KitRoundButton(onClick = { menuOpen = true }, icon = Icons.Default.MoreVert, description = "Computer actions", modifier = Modifier.minimumInteractiveComponentSize())
-                    KitMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        KitMenuRow(label = target.value, enabled = false, onClick = {})
-                        KitMenuRow(label = "Viewer address", onClick = { menuOpen = false; onEditTarget() })
-                        KitMenuRow(label = if (fullScreen) "Leave full screen" else "Open full screen", onClick = {
-                            menuOpen = false
-                            fullScreen = !fullScreen
-                        })
-                        KitMenuRow(label = "Hide computer", onClick = { menuOpen = false; onBack() })
+                    if (menuOpen) {
+                        CommandPaletteSheet(
+                            commands = computerPaletteCommands(
+                                actions = paletteActions,
+                                target = target.value,
+                                fullScreen = fullScreen,
+                                onEditTarget = { menuOpen = false; onEditTarget() },
+                                onToggleFullScreen = { menuOpen = false; fullScreen = !fullScreen },
+                                onBack = onBack,
+                            ),
+                            context = PaletteContext.COMPUTER,
+                            store = paletteStore,
+                            onDismiss = { menuOpen = false },
+                        )
                     }
                 }
             }
@@ -363,8 +372,10 @@ internal fun PagePane(
     onBack: () -> Unit,
     onOpenInBrowser: () -> Unit,
     modifier: Modifier = Modifier,
+    palette: PaletteActions? = null,
     screen: @Composable (Modifier) -> Unit,
 ) {
+    val paletteActions = palette ?: defaultPaletteActions()
     var menuOpen by remember { mutableStateOf(false) }
     Column(
         modifier.fillMaxSize().statusBarsPadding().padding(horizontal = ReaderScreenPadding).padding(top = ReaderControlSpacing),
@@ -380,10 +391,19 @@ internal fun PagePane(
                 modifier = Modifier.weight(1f),
             )
             Box {
+                val paletteStore = rememberCommandPaletteStore()
                 KitRoundButton(onClick = { menuOpen = true }, icon = Icons.Default.MoreVert, description = "Page actions", modifier = Modifier.minimumInteractiveComponentSize())
-                KitMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    KitMenuRow(label = "Open in browser", onClick = { menuOpen = false; onOpenInBrowser() })
-                    KitMenuRow(label = "Close page", onClick = { menuOpen = false; onBack() })
+                if (menuOpen) {
+                    CommandPaletteSheet(
+                        commands = pagePaletteCommands(
+                            actions = paletteActions,
+                            onOpenInBrowser = { menuOpen = false; onOpenInBrowser() },
+                            onBack = onBack,
+                        ),
+                        context = PaletteContext.COMPUTER,
+                        store = paletteStore,
+                        onDismiss = { menuOpen = false },
+                    )
                 }
             }
         }
@@ -415,3 +435,20 @@ internal fun PageScreen(url: String, modifier: Modifier = Modifier) {
         onRelease = { view -> runCatching { view.destroy() } },
     )
 }
+
+@Composable
+private fun defaultPaletteActions(): PaletteActions = PaletteActions(
+    newSession = {},
+    newWorkspace = {},
+    openSettings = {},
+    voiceSettings = {},
+    setTheme = {},
+    selectBucket = {},
+    unreadOnly = false,
+    toggleUnreadOnly = {},
+    refresh = {},
+    aiUsage = {},
+    releaseNotes = {},
+    account = PaletteAccount(false, {}, {}),
+    theme = AppTheme.SYSTEM,
+)

@@ -22,22 +22,40 @@ class SignInMenuTest {
     @get:Rule
     val compose = createComposeRule()
 
+    private fun actions(
+        settings: () -> Unit = {},
+        restartIdle: () -> Unit = {},
+        release: () -> Unit = {},
+    ) = PaletteActions(
+        newSession = {},
+        newWorkspace = {},
+        openSettings = settings,
+        voiceSettings = {},
+        setTheme = {},
+        selectBucket = {},
+        unreadOnly = false,
+        toggleUnreadOnly = {},
+        refresh = {},
+        restartIdleChats = restartIdle,
+        aiUsage = {},
+        releaseNotes = release,
+        account = PaletteAccount(true, {}, {}),
+        theme = AppTheme.DARK,
+    )
+
     @Test fun overflowOpensSettingsWithoutConfigurationLinks() {
         var settingsCalls = 0
         compose.setContent {
             MaterialTheme {
-                InboxOverflowMenu(
-                    onSettings = { settingsCalls++ },
-                    onArrangeSplits = {}, onNewWorkspace = {}, onRefresh = {},
-                )
+                InboxOverflowMenu(actions(settings = { settingsCalls++ }))
             }
         }
         compose.onNodeWithContentDescription("Session list actions").performClick()
         compose.onNodeWithText("Hosts").assertDoesNotExist()
         compose.onNodeWithText("Workspaces").assertDoesNotExist()
         compose.onNodeWithText("Update").assertDoesNotExist()
-        compose.onNodeWithText("Settings").performScrollTo().assertIsDisplayed().performClick()
-        compose.onNodeWithText("Settings").assertDoesNotExist()
+        compose.onNodeWithText("Open Settings").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithTag("command-palette-search").assertDoesNotExist()
         compose.runOnIdle { assertEquals(1, settingsCalls) }
     }
 
@@ -45,15 +63,12 @@ class SignInMenuTest {
         var calls = 0
         compose.setContent {
             MaterialTheme {
-                InboxOverflowMenu(
-                    onSettings = {}, onArrangeSplits = {}, onNewWorkspace = {}, onRefresh = {},
-                    onReleaseNotes = { calls++ },
-                )
+                InboxOverflowMenu(actions(release = { calls++ }))
             }
         }
         compose.onNodeWithContentDescription("Session list actions").performClick()
-        compose.onNodeWithTag("app-version").performScrollTo().assertIsDisplayed().performClick()
-        compose.onNodeWithTag("app-version").assertDoesNotExist()
+        compose.onNodeWithText("Release notes").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithTag("command-palette-search").assertDoesNotExist()
         compose.runOnIdle { assertEquals(1, calls) }
     }
 
@@ -61,15 +76,12 @@ class SignInMenuTest {
         var restarts = 0
         compose.setContent {
             MaterialTheme {
-                InboxOverflowMenu(
-                    onSettings = {}, onArrangeSplits = {}, onNewWorkspace = {}, onRefresh = {},
-                    onRestartIdleChats = { restarts++ },
-                )
+                InboxOverflowMenu(actions(restartIdle = { restarts++ }))
             }
         }
         compose.onNodeWithContentDescription("Session list actions").performClick()
         compose.onNodeWithText("Restart all idle chats").performScrollTo().assertIsDisplayed().performClick()
-        compose.onNodeWithText("Restart all idle chats").assertDoesNotExist()
+        compose.onNodeWithTag("command-palette-search").assertDoesNotExist()
         compose.runOnIdle { assertEquals(1, restarts) }
     }
 }
