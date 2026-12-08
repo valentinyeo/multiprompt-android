@@ -110,7 +110,7 @@ class QuietInboxTest {
             ),
             signedIn = true,
             rooms = listOf(
-                RoomEntry("room-1", "Proof room", (now - 10_000) * 1000, listOf(RoomMemberEntry("m1", "helper", "Room Helper", "claude:sid"))),
+                RoomEntry("room-1", "Proof room", now * 1000 - 10_000, listOf(RoomMemberEntry("m1", "helper", "Room Helper", "claude:sid"))),
             ),
         ))
         compose.waitForIdle()

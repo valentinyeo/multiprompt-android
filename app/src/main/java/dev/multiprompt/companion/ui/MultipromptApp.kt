@@ -2236,14 +2236,16 @@ internal fun SessionsScreen(
         val stopObserving = drafts.observeDrafts { draftKeys = drafts.draftKeys() }
         onDispose { stopObserving() }
     }
-    val rooms = InboxTimeline.visibleRooms(
-        rooms = state.rooms,
-        bucket = state.sessionBucket,
-        selectedWorkspaceId = state.selectedWorkspaceId,
-        unreadOnly = state.unreadOnly,
-        searching = searching,
-        query = normalizedQuery,
-    )
+    val rooms = remember(state.rooms, state.sessionBucket, state.selectedWorkspaceId, state.unreadOnly, searching, normalizedQuery) {
+        InboxTimeline.visibleRooms(
+            rooms = state.rooms,
+            bucket = state.sessionBucket,
+            selectedWorkspaceId = state.selectedWorkspaceId,
+            unreadOnly = state.unreadOnly,
+            searching = searching,
+            query = normalizedQuery,
+        )
+    }
     val pinnedSessions = if (state.pinnedSessionKeys.isEmpty()) emptyList() else visibleSessions.filter {
         SessionReadStore.key(it.hostId, it.name) in state.pinnedSessionKeys
     }
@@ -2257,7 +2259,9 @@ internal fun SessionsScreen(
             reversedSessions,
         )
     }
-    val inboxGroups = InboxTimeline.interleaveGroups(sessionGroups, rooms, reversedSessions)
+    val inboxGroups = remember(sessionGroups, rooms, reversedSessions) {
+        InboxTimeline.interleaveGroups(sessionGroups, rooms, reversedSessions)
+    }
     val collapsedKeys = remember(state.collapsedSectionKeys, normalizedQuery) {
         if (normalizedQuery.isNotBlank()) emptySet() else state.collapsedSectionKeys
     }

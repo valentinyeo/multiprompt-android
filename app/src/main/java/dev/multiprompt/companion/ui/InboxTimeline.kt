@@ -63,6 +63,8 @@ internal object InboxTimeline {
         if (rooms.isEmpty()) return sessionRows
         val roomRows = rooms.map { InboxRow.Room(it, roomSummary(it)) }
         val home = sessionRows.indexOfFirst { it.name == null && !it.pinned }
+            .takeIf { it >= 0 }
+            ?: sessionRows.indexOfFirst { !it.pinned }
         if (home < 0) return sessionRows + SessionGroup<InboxRow>(null, interleave(emptyList(), roomRows))
         return sessionRows.mapIndexed { index, group ->
             if (index != home) group else {

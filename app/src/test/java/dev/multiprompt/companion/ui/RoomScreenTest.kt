@@ -459,9 +459,9 @@ class RoomScreenTest {
     }
 
     @Test fun anAgentAnswerReadsAsFullWidthProseWithItsNameAboveIt() {
-        showLines(listOf(RoomLine(1, room.members[0], "Morning plan is ready")))
+        showLines(listOf(RoomLine(1, room.members[0], "Morning plan is ready and the mock is wired to the live API")))
         val thread = compose.onNodeWithTag("room-thread").fetchSemanticsNode().boundsInRoot
-        val prose = compose.onNodeWithText("Morning plan is ready").fetchSemanticsNode().boundsInRoot
+        val prose = compose.onNodeWithText("Morning plan is ready and the mock is wired to the live API").fetchSemanticsNode().boundsInRoot
         assertTrue("agent prose must fill the thread: prose=$prose thread=$thread", prose.width >= thread.width * 0.6f)
     }
 

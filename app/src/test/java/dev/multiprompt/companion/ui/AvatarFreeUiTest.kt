@@ -54,7 +54,7 @@ class AvatarFreeUiTest {
             "room",
             "Planning",
             listOf(RoomMember("one", "one", "Member One", 3)),
-            updatedAtMs = System.currentTimeMillis() - 2 * 60 * 60 * 1000L,
+            updatedAtMs = System.currentTimeMillis() - 25 * 60 * 1000L,
             lastPreview = "Mock is ready",
         )
         compose.setContent {
@@ -64,7 +64,7 @@ class AvatarFreeUiTest {
         }
         compose.onNodeWithText("Planning").assertIsDisplayed()
         compose.onNodeWithText("Mock is ready").assertIsDisplayed()
-        compose.onNodeWithText("2h").assertIsDisplayed()
+        compose.onNodeWithText("25m").assertIsDisplayed()
         compose.onNodeWithText("Member One").assertDoesNotExist()
     }
 
