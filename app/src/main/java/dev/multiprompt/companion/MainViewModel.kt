@@ -785,10 +785,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun syncDictationKey(generation: Int) {
-        if (dictation.state.value.configured) return
+        syncDeepgramAccountKey(generation)
+        syncCohereAccountKey(generation)
+    }
+
+    private fun syncDeepgramAccountKey(generation: Int) {
+        if (dictation.state.value.deepgramConfigured) return
         viewModelScope.launch(Dispatchers.IO) {
             val key = syncAuth.deepgramKey() ?: return@launch
             if (generation == accountGeneration && syncAuth.hasSession()) dictation.adoptAccountKey(key)
+        }
+    }
+
+    private fun syncCohereAccountKey(generation: Int) {
+        if (dictation.state.value.cohereConfigured) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val key = syncAuth.cohereKey() ?: return@launch
+            if (generation == accountGeneration && syncAuth.hasSession()) dictation.adoptCohereAccountKey(key)
+        }
+    }
+
+    fun uploadCohereAccountKey(key: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (syncAuth.hasSession()) syncAuth.saveCohereKey(key)
         }
     }
 

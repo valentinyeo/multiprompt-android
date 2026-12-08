@@ -660,6 +660,7 @@ private fun AppScreens(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
             when (state.section) {
                 AppSection.SESSIONS -> SessionsScreen(
                     dictation = viewModel.dictation,
+                    onUploadCohereKey = viewModel::uploadCohereAccountKey,
                     state = state,
                     signedIn = state.signedIn,
                     onSignIn = { viewModel.signInAccount { context.startActivity(it) } },
@@ -1498,6 +1499,7 @@ internal fun SessionsScreen(
     onSetWorkspaceColor: (String, Int?) -> Unit = { _, _ -> },
     onRenameGroup: (String, String) -> String? = { _, _ -> null },
     dictation: DeepgramDictation? = null,
+    onUploadCohereKey: (String) -> Unit = {},
     material3: Boolean = LocalMaterial3.current,
     onSetUnreadOnly: (Boolean) -> Unit = {},
     onSetChatGroup: (AccountTab, String?, Boolean) -> String? = { _, _, _ -> null },
@@ -1546,7 +1548,7 @@ internal fun SessionsScreen(
     var searchQuery by remember { mutableStateOf("") }
     var bucketMenuExpanded by remember { mutableStateOf(false) }
     var settingsPage by remember { mutableStateOf(SettingsPage.HIDDEN) }
-    var deepgramKeyOpen by remember { mutableStateOf(false) }
+    var voiceSettingsOpen by remember { mutableStateOf(false) }
     var crashReportVisible by remember { mutableStateOf(false) }
     var openRoom by remember { mutableStateOf<RoomSummary?>(null) }
     LaunchedEffect(state.roomId) {
@@ -1746,19 +1748,23 @@ internal fun SessionsScreen(
                         KitListRow("Hosts", onClick = onManageHosts)
                         KitListRow("Host mapping", onClick = { settingsPage = SettingsPage.MAPPING })
                         if (dictation != null) {
-                            val dictationConfigured = dictation.state.collectAsState().value.configured
+                            val voice = dictation.state.collectAsState().value
                             KitListRow(
-                                "Dictation key",
-                                trailing = { Text(if (dictationConfigured) "Set" else "Not set", style = Kit.Body, color = Kit.TextMuted) },
-                                onClick = { deepgramKeyOpen = true },
+                                "Voice",
+                                trailing = {
+                                    Text(
+                                        "${voice.provider.label}, ${if (voice.configured) "configured" else "not set"}",
+                                        style = Kit.Body,
+                                        color = Kit.TextMuted,
+                                    )
+                                },
+                                onClick = { voiceSettingsOpen = true },
                             )
-                            if (deepgramKeyOpen) {
-                                DeepgramKeySheet(
+                            if (voiceSettingsOpen) {
+                                VoiceSettingsSheet(
                                     dictation = dictation,
-                                    configured = dictationConfigured,
-                                    saveLabel = "Save key",
-                                    onDismiss = { deepgramKeyOpen = false },
-                                    onSaved = { deepgramKeyOpen = false },
+                                    onDismiss = { voiceSettingsOpen = false },
+                                    onUploadAccountKey = onUploadCohereKey,
                                 )
                             }
                         }
@@ -4477,7 +4483,7 @@ internal fun ReaderScreen(
         )
     }
     if (apiKeyDialogVisible) {
-        DeepgramKeySheet(
+        DictationKeySheet(
             dictation = dictation,
             configured = dictationState.configured,
             saveLabel = "Save and dictate",

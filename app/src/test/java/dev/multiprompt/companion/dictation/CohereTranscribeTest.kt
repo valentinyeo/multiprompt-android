@@ -147,8 +147,12 @@ class CohereTranscribeTest {
 
     @Test
     fun transcribeRefusesAudioBeforeTouchingTheNetwork() {
-        val result = CohereTranscribe.transcribe(OkHttpClient(), opaque, ByteArray(0))
-        assertEquals("Microphone returned no valid 16-bit audio.", result.exceptionOrNull()?.message)
+        try {
+            CohereTranscribe.transcribe(OkHttpClient(), opaque, ByteArray(0))
+            fail("expected IllegalArgumentException")
+        } catch (expected: IllegalArgumentException) {
+            assertEquals("Microphone returned no valid 16-bit audio.", expected.message)
+        }
     }
 
     @Test
