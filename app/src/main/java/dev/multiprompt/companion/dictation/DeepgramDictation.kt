@@ -8,6 +8,7 @@ import androidx.core.content.ContextCompat
 import dev.multiprompt.companion.security.SecretStorage
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -49,6 +50,9 @@ data class DictationState(
     val configured: Boolean = false,
     val error: String? = null,
     val sessionKey: String? = null,
+    val provider: VoiceProvider = VoiceProvider.DEEPGRAM,
+    val deepgramConfigured: Boolean = false,
+    val cohereConfigured: Boolean = false,
 )
 
 class DeepgramDictation(
@@ -58,17 +62,19 @@ class DeepgramDictation(
     private val socketFactory: ((Request, WebSocketListener) -> WebSocket)? = null,
     private val usageLog: DictationUsageLog = DictationUsageLog(PreferencesDictationUsageStore(context)),
     keyChecker: (suspend (String) -> Int?)? = null,
+    private val cohereTranscriber: (suspend (String, ByteArray) -> Result<String>)? = null,
 ) : AutoCloseable {
     private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    @Volatile
+    private var provider: VoiceProvider = VoiceProvider.fromId(prefs.getString(VOICE_PROVIDER_KEY, null))
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val client = OkHttpClient.Builder()
         .pingInterval(15, TimeUnit.SECONDS)
         .build()
     private val keyCheck: suspend (String) -> Int? = keyChecker ?: ::checkWithDeepgram
     private val finalSegments = mutableListOf<String>()
-    private val _state = MutableStateFlow(
-        DictationState(configured = secrets.get(API_KEY_SECRET_ID) != null),
-    )
+    private val _state = MutableStateFlow(state())
     val state: StateFlow<DictationState> = _state.asStateFlow()
     private val _level = MutableStateFlow(0f)
     val level: StateFlow<Float> = _level.asStateFlow()
@@ -86,7 +92,10 @@ class DeepgramDictation(
     private var recorder: MicSource? = null
     private var recordingJob: Job? = null
     private var finishingJob: Job? = null
+    private var cohereJob: Job? = null
     private var durationJob: Job? = null
+    private var cohereAudio = ByteArrayOutputStream()
+    private var cohereRequest = 0
     private var stopping = false
     private var gate: SpeechGate? = null
     private var usageRecorded = true
@@ -112,11 +121,75 @@ class DeepgramDictation(
         return true
     }
 
+    fun saveCohereApiKey(value: String): Boolean {
+        val key = CohereKey.normalize(value) ?: return false
+        storeCohere(key)
+        return true
+    }
+
+    @Synchronized
+    fun adoptCohereAccountKey(value: String): Boolean {
+        if (secrets.get(COHERE_API_KEY_SECRET_ID) != null) return false
+        val key = CohereKey.normalize(value) ?: return false
+        storeCohere(key)
+        return true
+    }
+
+    @Synchronized
+    fun setProvider(value: VoiceProvider) {
+        if (value == provider) return
+        discard()
+        provider = value
+        prefs.edit().putString(VOICE_PROVIDER_KEY, value.id).apply()
+        _state.value = state()
+    }
+
     @Synchronized
     private fun store(key: String) {
         secrets.put(API_KEY_SECRET_ID, key.toByteArray(Charsets.UTF_8))
-        _state.update { it.copy(configured = true, error = null) }
+        refreshConfigured()
     }
+
+    @Synchronized
+    private fun storeCohere(key: String) {
+        secrets.put(COHERE_API_KEY_SECRET_ID, key.toByteArray(Charsets.UTF_8))
+        refreshConfigured()
+    }
+
+    private fun refreshConfigured() {
+        val deepgram = secrets.get(API_KEY_SECRET_ID) != null
+        val cohere = secrets.get(COHERE_API_KEY_SECRET_ID) != null
+        _state.update {
+            it.copy(
+                configured = configuredFor(it.provider, deepgram, cohere),
+                deepgramConfigured = deepgram,
+                cohereConfigured = cohere,
+                error = null,
+            )
+        }
+    }
+
+    private fun configuredFor(provider: VoiceProvider, deepgram: Boolean, cohere: Boolean): Boolean =
+        if (provider == VoiceProvider.COHERE) cohere else deepgram
+
+    private fun state(
+        status: DictationStatus = DictationStatus.IDLE,
+        transcript: String = "",
+        error: String? = null,
+        sessionKey: String? = null,
+        provider: VoiceProvider = this.provider,
+        deepgramConfigured: Boolean = secrets.get(API_KEY_SECRET_ID) != null,
+        cohereConfigured: Boolean = secrets.get(COHERE_API_KEY_SECRET_ID) != null,
+    ): DictationState = DictationState(
+        status = status,
+        transcript = transcript,
+        configured = configuredFor(provider, deepgramConfigured, cohereConfigured),
+        error = error,
+        sessionKey = sessionKey,
+        provider = provider,
+        deepgramConfigured = deepgramConfigured,
+        cohereConfigured = cohereConfigured,
+    )
 
     private suspend fun checkWithDeepgram(key: String): Int? = withContext(Dispatchers.IO) {
         runCatching {
@@ -133,25 +206,36 @@ class DeepgramDictation(
     fun removeApiKey() {
         discard()
         secrets.remove(API_KEY_SECRET_ID)
-        _state.value = DictationState(configured = false)
+        _state.value = state()
+    }
+
+    @Synchronized
+    fun removeCohereApiKey() {
+        discard()
+        secrets.remove(COHERE_API_KEY_SECRET_ID)
+        _state.value = state()
     }
 
     @Synchronized
     fun start(sessionKey: String) {
         if (_state.value.status.active) return
-        _state.value = DictationState(configured = _state.value.configured, sessionKey = sessionKey)
+        _state.value = state(sessionKey = sessionKey)
         if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
         ) {
             fail("Microphone permission is required")
             return
         }
+        if (provider == VoiceProvider.COHERE) startCohere(sessionKey) else startDeepgram(sessionKey)
+    }
+
+    private fun startDeepgram(sessionKey: String) {
         val apiKey = secrets.get(API_KEY_SECRET_ID)
             ?.toString(Charsets.UTF_8)
             ?.let { DeepgramKey.normalize(it) ?: it.trim() }
             ?.takeIf(String::isNotBlank)
             ?: run {
-                _state.value = DictationState(configured = false, error = "Add a Deepgram API key", sessionKey = sessionKey)
+                _state.value = state(error = "Add a Deepgram API key", sessionKey = sessionKey)
                 return
             }
 
@@ -161,25 +245,52 @@ class DeepgramDictation(
         stopping = false
         gate = SpeechGate()
         usageRecorded = false
-        _state.value = DictationState(status = DictationStatus.LISTENING, configured = true, sessionKey = sessionKey)
+        _state.value = state(status = DictationStatus.LISTENING, sessionKey = sessionKey)
+        val mic = openMicrophone() ?: return
+        startRecorder(mic, apiKey)
+        durationJob = scope.launch {
+            delay(SpeechGate.MAX_DURATION_MS.toLong())
+            stop()
+        }
+    }
+
+    private fun startCohere(sessionKey: String) {
+        if (cohereKey() == null) {
+            _state.value = state(error = COHERE_KEY_MISSING, sessionKey = sessionKey)
+            return
+        }
+        finishingJob?.cancel()
+        cohereJob?.cancel()
+        cancelSockets()
+        finalSegments.clear()
+        cohereAudio = ByteArrayOutputStream()
+        stopping = false
+        gate = null
+        usageRecorded = true
+        _state.value = state(status = DictationStatus.LISTENING, sessionKey = sessionKey)
+        val mic = openMicrophone() ?: return
+        startCohereRecorder(mic)
+        durationJob = scope.launch {
+            delay(SpeechGate.MAX_DURATION_MS.toLong())
+            stop()
+        }
+    }
+
+    private fun openMicrophone(): MicSource? {
         val mic = try {
             micFactory()
         } catch (_: SecurityException) {
             fail("Microphone permission was removed")
-            return
+            return null
         } catch (_: IllegalArgumentException) {
             null
         }
         recorder = mic
         if (mic == null || !runCatching { mic.start() }.getOrDefault(false)) {
             fail("The microphone could not be initialized")
-            return
+            return null
         }
-        startRecorder(mic, apiKey)
-        durationJob = scope.launch {
-            delay(SpeechGate.MAX_DURATION_MS.toLong())
-            stop()
-        }
+        return mic
     }
 
     @Synchronized
@@ -188,6 +299,10 @@ class DeepgramDictation(
         stopping = true
         stopRecorder()
         recordUsage()
+        if (provider == VoiceProvider.COHERE) {
+            finishCohere()
+            return
+        }
         if (liveSockets.isEmpty()) {
             finishWithoutError()
             return
@@ -218,12 +333,16 @@ class DeepgramDictation(
     fun discard() {
         finishingJob?.cancel()
         finishingJob = null
+        cohereJob?.cancel()
+        cohereJob = null
+        cohereRequest++
         stopRecorder()
         recordUsage()
         cancelSockets()
         stopping = false
         finalSegments.clear()
-        _state.value = DictationState(configured = _state.value.configured)
+        cohereAudio = ByteArrayOutputStream()
+        _state.value = state()
     }
 
     private fun startRecorder(mic: MicSource, apiKey: String) {
@@ -255,6 +374,84 @@ class DeepgramDictation(
             }
         }
     }
+
+    private fun startCohereRecorder(mic: MicSource) {
+        recordingJob = scope.launch {
+            val buffer = ByteArray(AUDIO_BUFFER_BYTES)
+            try {
+                while (isActive) {
+                    val count = mic.read(buffer)
+                    if (count == 0) {
+                        delay(10)
+                        continue
+                    }
+                    synchronized(this@DeepgramDictation) {
+                        if (recorder !== mic || stopping) return@launch
+                        if (count < 0) {
+                            fail("The microphone could not be read")
+                            return@launch
+                        }
+                        _level.value = AudioLevel.of(buffer, count)
+                        val room = MAX_COHERE_AUDIO_BYTES - cohereAudio.size()
+                        if (room > 0) cohereAudio.write(buffer, 0, minOf(count, room))
+                        if (cohereAudio.size() >= MAX_COHERE_AUDIO_BYTES) stop()
+                    }
+                }
+            } catch (_: Exception) {
+                synchronized(this@DeepgramDictation) {
+                    if (recorder === mic && !stopping) fail("The microphone could not be read")
+                }
+            }
+        }
+    }
+
+    private fun finishCohere() {
+        val pcm = cohereAudio.toByteArray()
+        cohereAudio = ByteArrayOutputStream()
+        if (pcm.isEmpty()) {
+            finishWithoutError()
+            return
+        }
+        _state.update { it.copy(status = DictationStatus.FINISHING) }
+        cohereJob?.cancel()
+        val request = ++cohereRequest
+        cohereJob = scope.launch {
+            val apiKey = cohereKey()
+            val result = if (apiKey == null) {
+                Result.failure(IllegalStateException(COHERE_KEY_MISSING))
+            } else {
+                val transcriber: suspend (String, ByteArray) -> Result<String> = cohereTranscriber ?: { key, audio ->
+                    withContext(Dispatchers.IO) { CohereTranscribe.transcribe(client, key, audio) }
+                }
+                try {
+                    transcriber(apiKey, pcm)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (problem: Throwable) {
+                    Result.failure(problem)
+                }
+            }
+            synchronized(this@DeepgramDictation) {
+                if (request != cohereRequest) return@synchronized
+                cohereJob = null
+                stopping = false
+                recordCohereUsage(pcm)
+                result
+                    .onSuccess { text -> _state.update { it.copy(transcript = text, status = DictationStatus.IDLE, error = null) } }
+                    .onFailure { problem -> fail(problem.message ?: "Cohere transcription failed") }
+            }
+        }
+    }
+
+    private fun recordCohereUsage(pcm: ByteArray) {
+        val seconds = pcm.size.toDouble() / (SpeechGate.SAMPLE_RATE * 2)
+        val total = usageLog.add(seconds)
+        Log.i("Dictation", "Uploaded ${seconds}s to Cohere; ${total}s total today")
+    }
+
+    private fun cohereKey(): String? = secrets.get(COHERE_API_KEY_SECRET_ID)
+        ?.toString(Charsets.UTF_8)
+        ?.let(CohereKey::normalize)
 
     private fun handleAction(action: GateAction, apiKey: String) {
         when (action) {
@@ -312,6 +509,10 @@ class DeepgramDictation(
         stopRecorder()
         recordUsage()
         cancelSockets()
+        cohereAudio = ByteArrayOutputStream()
+        cohereRequest++
+        cohereJob?.cancel()
+        cohereJob = null
         stopping = false
         _state.update { it.copy(status = DictationStatus.FAILED, error = message) }
     }
@@ -427,13 +628,19 @@ class DeepgramDictation(
         recordUsage()
         cancelSockets()
         stopping = false
+        cohereAudio = ByteArrayOutputStream()
         _state.update { it.copy(status = DictationStatus.IDLE) }
     }
 
     private companion object {
         const val API_KEY_SECRET_ID = "deepgram_api_key"
+        const val COHERE_API_KEY_SECRET_ID = "cohere_api_key"
+        const val COHERE_KEY_MISSING = "Add a Cohere API key in Settings -> Voice"
+        const val PREFS = "dictation_prefs"
+        const val VOICE_PROVIDER_KEY = "voice_provider"
         const val AUDIO_BUFFER_BYTES = 3_200
         const val MAX_PENDING_AUDIO_BYTES = SpeechGate.SAMPLE_RATE * 2 * 8
+        const val MAX_COHERE_AUDIO_BYTES = SpeechGate.SAMPLE_RATE * 2 * 10 * 60
         const val FINAL_RESULT_WAIT_MS = 1_200L
     }
 }

@@ -64,6 +64,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -866,6 +867,7 @@ internal fun KitNameField(
     label: String,
     modifier: Modifier = Modifier,
     error: String? = null,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
     keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
@@ -882,6 +884,7 @@ internal fun KitNameField(
                 singleLine = true,
                 textStyle = Kit.Body.copy(color = colors.text),
                 cursorBrush = SolidColor(colors.text),
+                visualTransformation = visualTransformation,
                 keyboardOptions = keyboardOptions,
                 keyboardActions = keyboardActions,
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
