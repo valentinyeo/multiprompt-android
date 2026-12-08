@@ -24,6 +24,7 @@ data class SyncApplied(
     val syncedWorkspaceNames: Set<String> = emptySet(),
     val syncedWorkspaces: List<String> = emptyList(),
     val sessionWorkspaces: Map<String, String> = emptyMap(),
+    val explicitSessionWorkspaces: Map<String, String> = emptyMap(),
     val workspaceFavicons: Map<String, String> = emptyMap(),
     val favoriteSessionKeys: Set<String> = emptySet(),
     val unfavoritedSessionKeys: Set<String> = emptySet(),
@@ -72,12 +73,17 @@ object MultibotSyncApply {
             androidByCanonical,
             sessions,
         ) - favoriteSessionKeys
+        val explicitSessionWorkspaces = explicitWorkspaceAssignments(
+            sessions = sessions,
+            metaByAndroid = metaByAndroid,
+            workspaceNamesById = workspaceNamesById,
+            syncedWorkspaceSet = syncedWorkspaces.toSet(),
+        )
         val sessionWorkspaces = sessionWorkspaces(
             sessions = sessions,
             hosts = mergedHosts + profiles,
-            metaByAndroid = metaByAndroid,
+            explicit = explicitSessionWorkspaces,
             workspaces = liveWorkspaces,
-            workspaceNamesById = workspaceNamesById,
             syncedWorkspaceSet = syncedWorkspaces.toSet(),
             generalName = generalName,
             remoteHosts = remoteHosts,
@@ -122,6 +128,7 @@ object MultibotSyncApply {
             syncedWorkspaceNames = syncedWorkspaces.toSet(),
             syncedWorkspaces = syncedWorkspaces,
             sessionWorkspaces = sessionWorkspaces,
+            explicitSessionWorkspaces = explicitSessionWorkspaces,
             workspaceFavicons = workspaceFavicons,
             favoriteSessionKeys = favoriteSessionKeys,
             unfavoritedSessionKeys = unfavoritedSessionKeys,
@@ -138,12 +145,24 @@ object MultibotSyncApply {
         )
     }
 
+    private fun explicitWorkspaceAssignments(
+        sessions: List<TmuxSession>,
+        metaByAndroid: Map<String, SyncSessionValue>,
+        workspaceNamesById: Map<String, String>,
+        syncedWorkspaceSet: Set<String>,
+    ): Map<String, String> = sessions.mapNotNull { session ->
+        val android = SessionReadStore.key(session.hostId, session.name)
+        val synced = metaByAndroid[android]?.workspaceId?.let { workspaceNamesById[it] }
+            ?.takeIf { it in syncedWorkspaceSet }
+            ?: return@mapNotNull null
+        android to synced
+    }.toMap()
+
     private fun sessionWorkspaces(
         sessions: List<TmuxSession>,
         hosts: List<HostProfile>,
-        metaByAndroid: Map<String, SyncSessionValue>,
+        explicit: Map<String, String>,
         workspaces: List<SyncWorkspaceValue>,
-        workspaceNamesById: Map<String, String>,
         syncedWorkspaceSet: Set<String>,
         generalName: String?,
         remoteHosts: List<SyncHostValue>,
@@ -154,9 +173,8 @@ object MultibotSyncApply {
         val multibotHosts = hosts.filter { it.backend == HostBackend.MULTIBOT }.mapTo(HashSet()) { it.id }
         return sessions.mapNotNull { session ->
             val android = SessionReadStore.key(session.hostId, session.name)
-            val synced = metaByAndroid[android]?.workspaceId?.let { workspaceNamesById[it] }
-                ?.takeIf { it in syncedWorkspaceSet }
-            if (synced != null) return@mapNotNull android to synced
+            val direct = explicit[android]
+            if (direct != null) return@mapNotNull android to direct
             if (!session.isMultibot && session.hostId !in multibotHosts) return@mapNotNull null
             val routed = folderWorkspace(session, workspaces, syncedWorkspaceSet, labels[session.hostId].orEmpty())
                 ?: session.workspaceName.trim().takeIf { it in syncedWorkspaceSet }

@@ -37,13 +37,15 @@ object MultibotLocalState {
         workspaceArchiveChoices: Map<String, Boolean> = emptyMap(),
         syncedInboxExcluded: Set<String> = emptySet(),
         syncedInboxIncluded: Set<String> = emptySet(),
+        multibotSynced: Boolean = false,
     ): SyncLocalState {
+        val effectiveLayout = if (multibotSynced) null else layout
         val androidToCanonical = MultibotSyncApply.canonicalKeys(profiles, mapping, sessions)
             .entries.associate { (canonical, android) -> android to canonical }
-        val layoutOrEmpty = layout?.workspaces.orEmpty()
+        val layoutOrEmpty = effectiveLayout?.workspaces.orEmpty()
         val orderedWorkspaces = syncedWorkspaces.ifEmpty { layoutOrEmpty }.distinct()
         val assigned = syncedSessionWorkspaces.filterValues { it in orderedWorkspaces }
-        val tabs = layout?.tabs.orEmpty().mapNotNull { tab ->
+        val tabs = effectiveLayout?.tabs.orEmpty().mapNotNull { tab ->
             val hostId = mapping[tab.host]?.id ?: return@mapNotNull null
             val androidKey = SessionReadStore.key(hostId, tab.session)
             val canonical = androidToCanonical[androidKey] ?: return@mapNotNull null
@@ -53,7 +55,7 @@ object MultibotLocalState {
         val local = sessions.mapNotNull { session ->
             val android = SessionReadStore.key(session.hostId, session.name)
             val canonical = androidToCanonical[android] ?: return@mapNotNull null
-            val tab = layout?.let { AccountHostMap.tabFor(session, it, mapping) }
+            val tab = effectiveLayout?.let { AccountHostMap.tabFor(session, it, mapping) }
             val workspaceName = (assigned[android] ?: tab?.workspace).takeIf { it in orderedWorkspaces }
             val mutedExplicit = tab != null || android in syncedMuted || android in syncedUnmuted
             val activity = syncedFrequentActivity[android]
@@ -108,7 +110,7 @@ object MultibotLocalState {
                 .map { (index, name) ->
                     SyncLocalWorkspace(name, index.toLong(), workspaceArchiveChoices[name])
                 },
-            groups = groups(layout),
+            groups = groups(effectiveLayout),
             sessions = (local.map { (androidKey, exportable) ->
                 val hibernation = hibernations[androidKey]
                 exportable.copy(
@@ -133,7 +135,7 @@ object MultibotLocalState {
             inboxIncluded = sessionFavorites.filter { (android, _) ->
                 android !in syncedInboxExcluded && android in syncedInboxIncluded
             }.mapTo(mutableSetOf()) { it.second },
-            inbox = syncedInboxSplits ?: layout?.settings?.let { settings ->
+            inbox = syncedInboxSplits ?: effectiveLayout?.settings?.let { settings ->
                 SyncInboxValue(
                     frequent = settings["frequent"] ?: true,
                     favorites = settings["favorites"] ?: true,

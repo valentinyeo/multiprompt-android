@@ -170,6 +170,41 @@ class MultibotSyncEngineTest {
     }
 
     @Test
+    fun freshDevicePullsExistingRemoteSnapshotWithoutPushingLegacyStateOverTombstones() {
+        val journal = MultibotSyncStore(tempDir())
+        val remote = """{"schema_version":1,"hosts":{},"workspaces":{"Hypertask":{"id":"Hypertask","updated_at_ms":1000,"deleted_at_ms":null,"value":{"id":"Hypertask","name":"Hypertask","position":0}},"Yeo UX":{"id":"Yeo UX","updated_at_ms":2000,"deleted_at_ms":2000,"value":null}},"groups":{},"session_meta":{"vps:claude:work":{"id":"vps:claude:work","updated_at_ms":3000,"deleted_at_ms":null,"value":{"workspace_id":"Hypertask"}}},"favorites":{},"inbox_splits":null,"favicon_hashes":{}}"""
+        val transport = FakeTransport { method, _ ->
+            if (method == "GET") MultibotSyncReply(200, remote.toByteArray(), "application/json")
+            else MultibotSyncReply(500, null, null)
+        }
+        val legacyLocal = SyncLocalState(
+            hosts = listOf(SyncHostValue("vps", "host.example", "dev", 22, true)),
+            workspaces = listOf(SyncLocalWorkspace("Yeo UX", 0)),
+            sessions = listOf(
+                SyncLocalSession(
+                    key = "vps:claude:work",
+                    workspaceName = "Yeo UX",
+                    groupName = null,
+                    pinned = false,
+                    muted = false,
+                    face = null,
+                    lastUsedMs = 0L,
+                    lastInputMs = null,
+                    visits = emptyList(),
+                ),
+            ),
+        )
+        val run = engine(transport, journal, MultibotFaviconStore(tempDir())).run(account, legacyLocal)
+        assertEquals(0, transport.count("PUT"))
+        val done = run as SyncRun.Done
+        assertTrue(done.merged.workspaces.getValue("Yeo UX").deleted)
+        assertFalse(done.merged.workspaces.getValue("Hypertask").deleted)
+        assertEquals("Hypertask", done.merged.sessionMeta.getValue("vps:claude:work").liveObject()!!.opt("workspace_id"))
+        assertTrue(done.merged.sameContent(SyncSnapshot.parse(remote.toByteArray())))
+        assertEquals(true, journal.load(account)?.sameContent(done.merged))
+    }
+
+    @Test
     fun aCorruptJournalPausesSyncInsteadOfInventingAnEmptyBaseline() {
         val dir = tempDir()
         val journal = MultibotSyncStore(dir)
