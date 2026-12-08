@@ -17,6 +17,17 @@ class MultibotSyncEngine(
     fun run(account: String, input: SyncLocalState): SyncRun {
         val loaded = runCatching { journal.load(account) }.getOrNull()
         if (loaded == null && journal.hasJournal(account)) return SyncRun.Unavailable
+        val pulled = client.pull()
+        val remote = SyncCall.valueOrNull(pulled) ?: return when (pulled) {
+            is SyncCall.NotDeployed -> SyncRun.NotDeployed
+            is SyncCall.Unauthorized -> SyncRun.SignedOut
+            is SyncCall.Rejected -> SyncRun.Rejected
+            else -> SyncRun.Unavailable
+        }
+        if (loaded == null && remote.hasSyncedState()) {
+            runCatching { journal.save(account, remote) }
+            return SyncRun.Done(remote, syncIcons(remote))
+        }
         val last = loaded ?: SyncSnapshot.EMPTY
         val liveFavorites = last.favorites.filterValues { !it.deleted && it.value == true }.keys
         val liveExcluded = last.inboxExcluded.filterValues { !it.deleted && it.value == true }.keys
@@ -25,13 +36,6 @@ class MultibotSyncEngine(
             removedInboxExcluded = (liveExcluded intersect input.inboxIncluded) - input.inboxExcluded,
         )
         val desired = MultibotSyncExport.snapshot(last, local, now())
-        val pulled = client.pull()
-        val remote = SyncCall.valueOrNull(pulled) ?: return when (pulled) {
-            is SyncCall.NotDeployed -> SyncRun.NotDeployed
-            is SyncCall.Unauthorized -> SyncRun.SignedOut
-            is SyncCall.Rejected -> SyncRun.Rejected
-            else -> SyncRun.Unavailable
-        }
         val merged = MultibotSyncMerge.merge(desired, remote)
         val needsPush = MultibotSyncMerge.differs(desired, remote)
         val pushed = if (needsPush) client.push(desired) else SyncCall.Ok(remote)
@@ -67,4 +71,9 @@ class MultibotSyncEngine(
         }
         return out
     }
+
+    private fun SyncSnapshot.hasSyncedState(): Boolean =
+        hosts.isNotEmpty() || workspaces.isNotEmpty() || groups.isNotEmpty() || sessionMeta.isNotEmpty() ||
+            favorites.isNotEmpty() || inboxSplits != null || sectionCollapse != null ||
+            unreadBoundaries.isNotEmpty() || waitingSessions.isNotEmpty() || inboxExcluded.isNotEmpty()
 }

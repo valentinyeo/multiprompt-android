@@ -207,6 +207,7 @@ data class AppUiState(
     val sessionWorkspaceIds: Map<String, String> = emptyMap(),
     val syncedWorkspaces: List<String> = emptyList(),
     val syncedSessionWorkspaces: Map<String, String> = emptyMap(),
+    val exportedSessionWorkspaces: Map<String, String> = emptyMap(),
     val syncedFavoriteSessionKeys: Set<String> = emptySet(),
     val syncedUnfavoritedSessionKeys: Set<String> = emptySet(),
     val syncedMutedSessionKeys: Set<String> = emptySet(),
@@ -317,6 +318,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var lastSyncedSnapshot: SyncSnapshot? = null
     private var lastSyncedIconFiles: Map<String, String> = emptyMap()
     private var lastSyncedSignature: Pair<List<String>, List<String>>? = null
+    private var syncJournalPresent: Boolean? = null
     private val sessionCache = app.sessionCacheStore
     private val dissolvedStore = app.dissolvedSessionStore
     private val crashReportStore = app.crashReportStore
@@ -1027,6 +1029,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 pinnedSessionKeys = remainingPins,
                 sessionWorkspaceIds = it.sessionWorkspaceIds.filterKeys { key -> !key.startsWith(sessionPrefix) },
                 syncedSessionWorkspaces = it.syncedSessionWorkspaces.filterKeys { key -> !key.startsWith(sessionPrefix) },
+                exportedSessionWorkspaces = it.exportedSessionWorkspaces.filterKeys { key -> !key.startsWith(sessionPrefix) },
                 sessionInteractionEpochSeconds = it.sessionInteractionEpochSeconds.filterKeys { key -> !key.startsWith(sessionPrefix) },
                 waitingIdleObservations = it.waitingIdleObservations.filterKeys { key -> !key.startsWith(sessionPrefix) },
                 sessionEtas = it.sessionEtas.filterKeys { key -> !key.startsWith(sessionPrefix) },
@@ -1610,8 +1613,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             sessionReads.displayName(session)?.let { session.copy(title = it) } ?: session
         }
         val mapping = AccountHostMap.resolve(current.hosts, accountStore.hostOverrides())
-        val sessionWorkspaceIds = AccountHostMap.workspaceAssignments(sessions, current.accountLayout, mapping) +
-            current.syncedSessionWorkspaces
+        val legacyAssignments: Map<String, String> = if (isMultibotSynced(current)) emptyMap()
+        else AccountHostMap.workspaceAssignments(sessions, current.accountLayout, mapping)
+        val sessionWorkspaceIds = legacyAssignments + current.syncedSessionWorkspaces
         val interactionEpochSeconds = current.sessionInteractionEpochSeconds + sessions
             .mapNotNull { session ->
                 sessionReads.lastInteractedAt(session).takeIf { it > 0 }?.let {
@@ -2276,6 +2280,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update {
                 it.copy(
                     syncedSessionWorkspaces = it.syncedSessionWorkspaces + (key to workspace.name),
+                    exportedSessionWorkspaces = it.exportedSessionWorkspaces + (key to workspace.name),
                     sessionWorkspaceIds = it.sessionWorkspaceIds + (key to workspace.name),
                 )
             }
@@ -3308,6 +3313,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (generation != accountGeneration) return@launch
             when (result) {
                 SyncAuthManager.TokenResult.Success -> {
+                    syncJournalPresent = null
                     pendingLayout = accountStore.load(syncAuth.accountId())
                     usedStampThrottle = UsedStampThrottle(pendingLayout?.base)
                     _state.update { it.copy(signedIn = true, accountError = null) }
@@ -3329,10 +3335,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         lastSyncedSnapshot = null
         lastSyncedIconFiles = emptyMap()
         lastSyncedSignature = null
+        syncJournalPresent = null
         _state.update { it.copy(signedIn = false, accountLayout = null, accountPending = false,
             accountError = null, pendingDevice = null, deviceApprovalBusy = false, deviceApprovalError = null,
             workspaces = emptyList(), workspaceSplitIds = listOf(null), sessionWorkspaceIds = emptyMap(),
             syncedWorkspaces = emptyList(), syncedSessionWorkspaces = emptyMap(),
+            exportedSessionWorkspaces = emptyMap(),
             syncedFavoriteSessionKeys = emptySet(), syncedUnfavoritedSessionKeys = emptySet(),
             syncedMutedSessionKeys = emptySet(), syncedUnmutedSessionKeys = emptySet(),
             syncedInboxExcludedSessionKeys = emptySet(), syncedInboxIncludedSessionKeys = emptySet(),
@@ -3362,10 +3370,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val layout = pendingLayout?.edited
         _state.update { current ->
             val mapping = AccountHostMap.resolve(current.hosts, accountStore.hostOverrides())
-            val workspaces = workspaceModels(current, layout?.workspaces.orEmpty())
+            val synced = isMultibotSynced(current)
+            val workspaces = workspaceModels(current, if (synced) emptyList() else layout?.workspaces.orEmpty())
             val activeWorkspaceNames = workspaces.mapTo(mutableSetOf()) { it.name }
-            val assignments = (AccountHostMap.workspaceAssignments(current.sessions, layout, mapping) +
-                current.syncedSessionWorkspaces).filterValues { it in activeWorkspaceNames }
+            val legacyAssignments: Map<String, String> = if (synced) emptyMap()
+            else AccountHostMap.workspaceAssignments(current.sessions, layout, mapping)
+            val assignments = (legacyAssignments + current.syncedSessionWorkspaces)
+                .filterValues { it in activeWorkspaceNames }
             if (layout != null) {
                 sessionReads.applySharedBotLooks(layout.tabs.mapNotNull { tab ->
                     AccountHostMap.sessionKey(tab, current.sessions, mapping)?.let { it to (tab.face to tab.color) }
@@ -3461,6 +3472,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         updateSyncedWorkspaces(_state.value.syncedWorkspaces.map { if (it == old) name else it }) { current ->
             current.copy(
                 syncedSessionWorkspaces = current.syncedSessionWorkspaces.mapValues { (_, workspace) ->
+                    if (workspace == old) name else workspace
+                },
+                exportedSessionWorkspaces = current.exportedSessionWorkspaces.mapValues { (_, workspace) ->
                     if (workspace == old) name else workspace
                 },
                 sessionWorkspaceIds = current.sessionWorkspaceIds.mapValues { (_, workspace) ->
@@ -3695,7 +3709,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             collapsedSections = state.collapsedSectionKeys,
             reads = state.sessions.associate { SessionReadStore.key(it.hostId, it.name) to sessionReads.storedReadState(it) },
             syncedWorkspaces = state.syncedWorkspaces,
-            syncedSessionWorkspaces = state.syncedSessionWorkspaces,
+            syncedSessionWorkspaces = state.exportedSessionWorkspaces,
             hibernations = state.sessionLifecycles.mapValues { (_, lifecycle) ->
                 LocalHibernation(
                     indefinitely = lifecycle.hibernatedIndefinitely,
@@ -3715,6 +3729,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             workspaceArchiveChoices = workspaceStore.archiveOverrides(),
             syncedInboxExcluded = state.syncedInboxExcludedSessionKeys,
             syncedInboxIncluded = state.syncedInboxIncludedSessionKeys,
+            multibotSynced = isMultibotSynced(state),
         )
     }
 
@@ -3808,7 +3823,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { current ->
             val synced = current.withSynced(
                 applied,
-                applied.syncedWorkspaces.ifEmpty { current.syncedWorkspaces },
+                applied.syncedWorkspaces,
                 mapping,
             ).copy(
                 hosts = hosts.load(),
@@ -3871,7 +3886,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun AppUiState.withSyncedCached(snapshot: SyncSnapshot): AppUiState {
         val mapping = AccountHostMap.resolve(hosts, accountStore.hostOverrides())
         val applied = MultibotSyncApply.apply(snapshot, hosts, pendingLayout?.edited ?: accountLayout, mapping, sessions)
-        return withSynced(applied, applied.syncedWorkspaces.ifEmpty { syncedWorkspaces }, mapping).withVisibleSelection()
+        return withSynced(applied, applied.syncedWorkspaces, mapping).withVisibleSelection()
     }
 
     private fun AppUiState.withSynced(
@@ -3882,6 +3897,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val next = copy(
             syncedWorkspaces = syncedWorkspaces,
             syncedSessionWorkspaces = applied.sessionWorkspaces,
+            exportedSessionWorkspaces = applied.explicitSessionWorkspaces,
             syncedFavoriteSessionKeys = applied.favoriteSessionKeys,
             syncedUnfavoritedSessionKeys = applied.unfavoritedSessionKeys,
             syncedMutedSessionKeys = applied.mutedSessionKeys,
@@ -3891,14 +3907,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             syncedFrequentActivity = applied.frequentActivity,
             syncedInboxSplits = applied.inboxSplits ?: syncedInboxSplits,
         )
-        val workspaces = workspaceModels(next, next.accountLayout?.workspaces.orEmpty())
+        val synced = isMultibotSynced(next)
+        val workspaces = workspaceModels(next, if (synced) emptyList() else next.accountLayout?.workspaces.orEmpty())
         val activeWorkspaceNames = workspaces.mapTo(mutableSetOf()) { it.name }
+        val legacyAssignments: Map<String, String> = if (synced) emptyMap()
+        else AccountHostMap.workspaceAssignments(next.sessions, next.accountLayout, mapping)
         return next.copy(
             workspaces = workspaces,
             workspaceSplitIds = listOf(null) + workspaces.map { it.id },
-            sessionWorkspaceIds = (AccountHostMap.workspaceAssignments(next.sessions, next.accountLayout, mapping) +
-                applied.sessionWorkspaces).filterValues { it in activeWorkspaceNames },
+            sessionWorkspaceIds = (legacyAssignments + applied.sessionWorkspaces)
+                .filterValues { it in activeWorkspaceNames },
         )
+    }
+
+    private fun isMultibotSynced(state: AppUiState = _state.value): Boolean =
+        lastSyncedSnapshot != null || state.syncedWorkspaces.isNotEmpty() || hasSyncJournal()
+
+    private fun hasSyncJournal(): Boolean {
+        syncJournalPresent?.let { return it }
+        val account = syncAuth.accountId() ?: return false
+        return syncJournal.hasJournal(account).also { syncJournalPresent = it }
     }
 
     private fun AppUiState.withVisibleSelection(): AppUiState {

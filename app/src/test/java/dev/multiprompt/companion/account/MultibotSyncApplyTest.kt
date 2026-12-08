@@ -262,6 +262,35 @@ class MultibotSyncApplyTest {
         assertEquals("host.example", applied.hosts.single().hostname)
     }
 
+    @Test
+    fun explicitSessionWorkspacesCarryOnlyDesktopAssignmentsNotDisplayFallbacks() {
+        val folders = org.json.JSONArray().put(JSONObject().put("path", "/srv/app"))
+        val merged = SyncSnapshot(
+            workspaces = mapOf(
+                workspace("ws-general", "General") { put("position", 1) },
+                workspace("ws-app", "App") { put("folders", folders) },
+            ),
+            sessionMeta = mapOf(
+                "vps:claude:work" to entity("vps:claude:work", 10, JSONObject().put("workspace_id", "ws-app")),
+            ),
+        )
+        val folderRouted = session.copy(name = "routed", multibotSessionId = "session-2", workingDirectory = "/srv/app")
+        val general = session.copy(name = "general", multibotSessionId = "session-3")
+        val applied = MultibotSyncApply.apply(merged, listOf(profile), layout, mapping, listOf(session, folderRouted, general))
+        assertEquals(
+            mapOf(SessionReadStore.key("host-1", "work") to "App"),
+            applied.explicitSessionWorkspaces,
+        )
+        assertEquals(
+            mapOf(
+                SessionReadStore.key("host-1", "work") to "App",
+                SessionReadStore.key("host-1", "routed") to "App",
+                SessionReadStore.key("host-1", "general") to "General",
+            ),
+            applied.sessionWorkspaces,
+        )
+    }
+
     private val now = 1_000_000L
 
     private fun hibernatedKeys(meta: JSONObject): Set<String> = MultibotSyncApply.apply(
