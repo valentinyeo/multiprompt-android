@@ -2070,7 +2070,10 @@ internal fun SessionsScreen(
                         },
                         unreadOnly = state.unreadOnly,
                         toggleUnreadOnly = { onSetUnreadOnly(!state.unreadOnly) },
-                        refresh = refreshInbox,
+                        refresh = {
+                            onRefresh()
+                            onRefreshRooms()
+                        },
                         arrangeSplits = {
                             openRoom = null
                             onCloseRoom()
@@ -2082,7 +2085,10 @@ internal fun SessionsScreen(
                         account = PaletteAccount(signedIn, onSignIn, onSignOut),
                         theme = appTheme,
                     ),
-                    onRefresh = refreshInbox,
+                    onRefresh = {
+                        onRefresh()
+                        onRefreshRooms()
+                    },
                     onBack = {
                         openRoom = null
                         onCloseRoom()
