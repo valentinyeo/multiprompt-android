@@ -1,6 +1,7 @@
 package dev.multiprompt.companion.ui
 
 import dev.multiprompt.companion.SessionBucket
+import dev.multiprompt.companion.data.SessionReadStore
 import dev.multiprompt.companion.model.TmuxSession
 import dev.multiprompt.companion.room.RoomEntry
 import java.util.Locale
@@ -46,35 +47,44 @@ internal object InboxTimeline {
         return if (searching) rooms.filter { matchesQuery(it, query) } else rooms
     }
 
+    @Suppress("UNUSED_PARAMETER")
     fun interleaveRooms(sessions: List<TmuxSession>, rooms: List<RoomEntry>, reversed: Boolean): List<InboxRow> =
-        interleave(sessions.map(InboxRow::Session), rooms.map { InboxRow.Room(it, roomSummary(it)) }, reversed)
+        interleave(sessions.map(InboxRow::Session), rooms.map { InboxRow.Room(it, roomSummary(it)) })
 
+    @Suppress("UNUSED_PARAMETER")
     fun interleaveGroups(
         groups: List<SessionGroup<TmuxSession>>,
         rooms: List<RoomEntry>,
         reversed: Boolean,
     ): List<SessionGroup<InboxRow>> {
-        val sessionRows = groups.map { group -> SessionGroup(group.name, group.items.map(InboxRow::Session), group.pinned) }
+        val sessionRows: List<SessionGroup<InboxRow>> = groups.map { group ->
+            SessionGroup<InboxRow>(group.name, group.items.map(InboxRow::Session), group.pinned)
+        }
         if (rooms.isEmpty()) return sessionRows
         val roomRows = rooms.map { InboxRow.Room(it, roomSummary(it)) }
         val home = sessionRows.indexOfFirst { it.name == null && !it.pinned }
-        if (home < 0) return sessionRows + SessionGroup<InboxRow>(null, interleave(emptyList(), roomRows, reversed))
+        if (home < 0) return sessionRows + SessionGroup<InboxRow>(null, interleave(emptyList(), roomRows))
         return sessionRows.mapIndexed { index, group ->
             if (index != home) group else {
                 val sessions = group.items.map { it as InboxRow.Session }
-                SessionGroup(group.name, interleave(sessions, roomRows, reversed), group.pinned)
+                SessionGroup<InboxRow>(group.name, interleave(sessions, roomRows), group.pinned)
             }
         }
     }
 
-    private fun interleave(sessions: List<InboxRow.Session>, rooms: List<InboxRow.Room>, reversed: Boolean): List<InboxRow> {
-        val keyed = (sessions + rooms).map { row -> row to epochMs(row) }
-        val ordered = if (reversed) keyed.sortedBy { it.second } else keyed.sortedByDescending { it.second }
-        return ordered.map { it.first }
-    }
-
-    private fun epochMs(row: InboxRow): Long = when (row) {
-        is InboxRow.Session -> sessionActivityMs(row.session)
-        is InboxRow.Room -> row.entry.updatedAtMs
+    private fun interleave(sessions: List<InboxRow.Session>, rooms: List<InboxRow.Room>): List<InboxRow> {
+        if (rooms.isEmpty()) return sessions
+        val orderedRooms = rooms.sortedByDescending { it.entry.updatedAtMs }
+        val out = ArrayList<InboxRow>(sessions.size + orderedRooms.size)
+        var roomIndex = 0
+        sessions.forEach { session ->
+            val sessionMs = sessionActivityMs(session.session)
+            while (roomIndex < orderedRooms.size && orderedRooms[roomIndex].entry.updatedAtMs >= sessionMs) {
+                out += orderedRooms[roomIndex++]
+            }
+            out += session
+        }
+        while (roomIndex < orderedRooms.size) out += orderedRooms[roomIndex++]
+        return out
     }
 }

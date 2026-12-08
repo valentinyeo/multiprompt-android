@@ -34,22 +34,34 @@ class InboxTimelineTest {
         }
     }
 
+    private fun visualOrder(rows: List<InboxRow>, reversed: Boolean): List<InboxRow> =
+        if (reversed) rows.asReversed() else rows
+
     @Test fun roomsSitBetweenChatsByRecencyWhenNewestIsOnTop() {
         val chats = listOf(chat("newest", 900), chat("middle", 500), chat("oldest", 100))
         val rooms = listOf(room("r1", "Yard", 700_000), room("r2", "Garage", 200_000))
-        assertEquals(
-            listOf("newest", "room:Yard", "middle", "room:Garage", "oldest"),
-            labels(InboxTimeline.interleaveRooms(chats, rooms, reversed = false)),
-        )
+        val rows = InboxTimeline.interleaveRooms(chats, rooms, reversed = false)
+        val expected = listOf("newest", "room:Yard", "middle", "room:Garage", "oldest")
+        assertEquals(expected, labels(rows))
+        assertEquals(expected, labels(visualOrder(rows, reversed = false)))
     }
 
-    @Test fun roomsSitBetweenChatsByRecencyWhenNewestIsAtTheBottom() {
-        val chats = listOf(chat("oldest", 100), chat("middle", 500), chat("newest", 900))
+    @Test fun theListStaysNewestFirstWhenNewestRendersAtTheBottom() {
+        val chats = listOf(chat("newest", 900), chat("middle", 500), chat("oldest", 100))
         val rooms = listOf(room("r1", "Yard", 700_000), room("r2", "Garage", 200_000))
-        assertEquals(
-            listOf("oldest", "room:Garage", "middle", "room:Yard", "newest"),
-            labels(InboxTimeline.interleaveRooms(chats, rooms, reversed = true)),
-        )
+        val rows = InboxTimeline.interleaveRooms(chats, rooms, reversed = true)
+        assertEquals(listOf("newest", "room:Yard", "middle", "room:Garage", "oldest"), labels(rows))
+        assertEquals(listOf("oldest", "room:Garage", "middle", "room:Yard", "newest"), labels(visualOrder(rows, reversed = true)))
+    }
+
+    @Test fun aThreeHourRoomSitsBetweenFourHourAboveAndOneHourBelowInBothSortOrders() {
+        val chats = listOf(chat("chat-1h", 14_400), chat("chat-4h", 3_600))
+        val rooms = listOf(room("r1", "Yard", 10_800_000))
+        val rows = InboxTimeline.interleaveRooms(chats, rooms, reversed = false)
+        val expectedRows = listOf("chat-1h", "room:Yard", "chat-4h")
+        assertEquals(expectedRows, labels(rows))
+        assertEquals(expectedRows, labels(visualOrder(rows, reversed = false)))
+        assertEquals(listOf("chat-4h", "room:Yard", "chat-1h"), labels(visualOrder(rows, reversed = true)))
     }
 
     @Test fun anOlderRoomNeverSitsAtTheNewestPosition() {
@@ -66,10 +78,11 @@ class InboxTimelineTest {
         assertTrue(rows.first() is InboxRow.Room)
     }
 
-    @Test fun aRoomNewerThanEveryChatSitsLastWhenNewestIsAtTheBottom() {
-        val chats = listOf(chat("older", 100), chat("newest", 900))
+    @Test fun aRoomNewerThanEveryChatSitsAtTheBottomOfTheVisualListWhenNewestIsAtTheBottom() {
+        val chats = listOf(chat("newest", 900), chat("older", 100))
         val rows = InboxTimeline.interleaveRooms(chats, listOf(room("r1", "Yard", 5_000_000)), reversed = true)
-        assertEquals("room:Yard", labels(rows).last())
+        assertEquals("room:Yard", labels(rows).first())
+        assertEquals("room:Yard", labels(visualOrder(rows, reversed = true)).last())
     }
 
     @Test fun everyRowKeepsAStableKey() {
@@ -140,6 +153,17 @@ class InboxTimelineTest {
             }
         })
         assertEquals(listOf("ops"), merged.last().items.map { (it as InboxRow.Session).session.name })
+    }
+
+    @Test fun groupsStayNewestFirstWhenNewestRendersAtTheBottom() {
+        val groups = listOf(SessionGroup("Recents", listOf(chat("newest", 900), chat("older", 100))))
+        val merged = InboxTimeline.interleaveGroups(groups, listOf(room("r1", "Yard", 700_000)), reversed = true)
+        assertEquals(listOf("newest", "room:Yard", "older"), merged.first().items.map { row ->
+            when (row) {
+                is InboxRow.Session -> row.session.name
+                is InboxRow.Room -> "room:${row.entry.name}"
+            }
+        })
     }
 
     @Test fun pinnedSectionsKeepTheRoomsOut() {

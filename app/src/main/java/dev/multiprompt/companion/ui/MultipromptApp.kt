@@ -2640,14 +2640,14 @@ internal fun SessionsScreen(
                     }
                     if (!reversedSessions) heading()
                     if (!collapsed) items(group.items, key = ::inboxRowKey) { row ->
-                        if (row !is InboxRow.Session) {
+                        if (row is InboxRow.Room) {
                             RoomRow(row.summary) {
                                 openRoom = row.summary
                                 onOpenRoom(row.entry.id)
                             }
                             return@items
                         }
-                        val session = row.session
+                        val session = (row as InboxRow.Session).session
                         val key = SessionReadStore.key(session.hostId, session.name)
                         val tab = listAccountLayout?.let { AccountHostMap.tabFor(session, it, listAccountHosts) }
                         val starred = isFavoriteSession(session, listAccountLayout, listAccountHosts, listSyncedFavorites, listSyncedUnfavorited)
