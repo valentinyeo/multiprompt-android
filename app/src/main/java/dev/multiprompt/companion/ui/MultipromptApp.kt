@@ -441,6 +441,7 @@ private fun AppScreens(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
     )
     val context = LocalContext.current
     var hostsOpen by remember { mutableStateOf(false) }
+    var inboxRequest by remember { mutableStateOf<InboxRequest?>(null) }
     var useWithoutAccount by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val systemDark = isSystemInDarkTheme()
     val sunlight = when (state.appTheme) {
@@ -500,6 +501,32 @@ private fun AppScreens(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
     val reader = state.reader
     val readerSession = state.readerSession
     if (reader != null && readerSession != null) {
+        val readerPalette = PaletteActions(
+            newSession = { viewModel.startNewSession() },
+            newRoom = { viewModel.closeReader(); inboxRequest = InboxRequest.NEW_ROOM },
+            newWorkspace = { viewModel.closeReader(); inboxRequest = InboxRequest.NEW_WORKSPACE },
+            openSettings = { viewModel.closeReader(); inboxRequest = InboxRequest.SETTINGS },
+            voiceSettings = { viewModel.closeReader(); inboxRequest = InboxRequest.SETTINGS },
+            setTheme = viewModel::setAppTheme,
+            selectBucket = { bucket ->
+                viewModel.closeReader()
+                viewModel.selectSessionBucket(bucket)
+                viewModel.select(AppSection.SESSIONS)
+            },
+            unreadOnly = state.unreadOnly,
+            toggleUnreadOnly = { viewModel.setUnreadOnly(!state.unreadOnly) },
+            refresh = viewModel::refresh,
+            restartIdleChats = viewModel::restartIdleChats,
+            arrangeSplits = { viewModel.closeReader(); inboxRequest = InboxRequest.ARRANGE_SPLITS },
+            aiUsage = { viewModel.closeReader(); viewModel.showAiUsage() },
+            releaseNotes = viewModel::openReleaseNotes,
+            account = PaletteAccount(
+                signedIn = state.signedIn,
+                onSignIn = { viewModel.signInAccount { context.startActivity(it) } },
+                onSignOut = viewModel::signOutAccount,
+            ),
+            theme = state.appTheme,
+        )
         ReaderScreen(
             connection = reader,
             dictation = viewModel.dictation,
@@ -589,6 +616,18 @@ private fun AppScreens(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
             onForget = { viewModel.forgetSession(readerSession) },
             onShowEtaAccuracy = { viewModel.showEtaAccuracy(readerSession) },
             material3 = BuildConfig.MATERIAL3,
+            palette = readerPalette,
+            favorited = isFavoriteSession(readerSession, state),
+            onToggleFavorite = {
+                viewModel.setSessionFavorite(readerSession, !isFavoriteSession(readerSession, state))
+            },
+            muted = isMutedSession(readerSession, state),
+            onToggleMute = {
+                viewModel.setSessionMuted(readerSession, !isMutedSession(readerSession, state))
+            },
+            onMarkUnread = { viewModel.markSessionUnread(readerSession) },
+            workspaces = state.activeWorkspaces,
+            onMoveToWorkspace = { workspace -> viewModel.moveSession(readerSession, workspace) },
         )
         state.etaAccuracy?.let { rows ->
             EstimateAccuracySheet(
@@ -659,6 +698,8 @@ private fun AppScreens(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
             .fillMaxSize()) {
             when (state.section) {
                 AppSection.SESSIONS -> SessionsScreen(
+                    inboxRequest = inboxRequest,
+                    onInboxRequestHandled = { inboxRequest = null },
                     dictation = viewModel.dictation,
                     onUploadCohereKey = viewModel::uploadCohereAccountKey,
                     state = state,
@@ -937,23 +978,46 @@ internal fun Header(
             }
             VersionLabel(onClick = onReleaseNotes)
             Box {
+                val store = rememberCommandPaletteStore()
                 KitRoundButton(onClick = { menuExpanded = true }, icon = Icons.Default.MoreVert, description = "Open navigation", modifier = Modifier.minimumInteractiveComponentSize())
-                KitMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                ) {
-                    listOf(
-                        AppSection.SESSIONS to "Sessions",
-                        AppSection.UPDATE to "Update",
-                    ).forEach { (destination, label) ->
-                        KitMenuRow(
-                            label = if (section == destination) "✓ $label" else label,
-                            onClick = {
-                                menuExpanded = false
-                                onSelect(destination)
-                            },
-                        )
-                    }
+                if (menuExpanded) {
+                    CommandPaletteSheet(
+                        commands = listOf(
+                            PaletteCommand(
+                                id = "nav-sessions",
+                                label = "Sessions",
+                                category = PaletteCategory.SESSIONS,
+                                keywords = listOf("inbox", "sessions", "navigation"),
+                                detail = if (section == AppSection.SESSIONS) "Current" else null,
+                                onRun = { onSelect(AppSection.SESSIONS) },
+                            ),
+                            PaletteCommand(
+                                id = "nav-update",
+                                label = "Update",
+                                category = PaletteCategory.ACCOUNT,
+                                keywords = listOf("update", "release", "version"),
+                                detail = if (section == AppSection.UPDATE) "Current" else null,
+                                onRun = { onSelect(AppSection.UPDATE) },
+                            ),
+                            PaletteCommand(
+                                id = "nav-refresh",
+                                label = "Refresh",
+                                category = PaletteCategory.SESSIONS,
+                                keywords = listOf("sync", "reload", "poll"),
+                                onRun = onRefresh,
+                            ),
+                            PaletteCommand(
+                                id = "nav-release-notes",
+                                label = "Release notes",
+                                category = PaletteCategory.ACCOUNT,
+                                keywords = listOf("changelog", "version", "whats new"),
+                                onRun = onReleaseNotes,
+                            ),
+                        ),
+                        context = PaletteContext.INBOX,
+                        store = store,
+                        onDismiss = { menuExpanded = false },
+                    )
                 }
             }
         },
@@ -1429,6 +1493,8 @@ internal fun NewSessionRecentScreen(
 
 private enum class SettingsPage { HIDDEN, PREFERENCES, MAPPING }
 
+internal enum class InboxRequest { NEW_ROOM, NEW_WORKSPACE, SETTINGS, ARRANGE_SPLITS }
+
 internal fun bucketTitle(bucket: SessionBucket): String = when (bucket) {
     SessionBucket.OPEN -> "Inbox"
     SessionBucket.WAITING -> "Done"
@@ -1510,6 +1576,8 @@ internal fun SessionsScreen(
     onSetPinned: (TmuxSession, Boolean) -> Unit = { _, _ -> },
     sessionListState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
     onToggleSection: (String) -> Unit = {},
+    inboxRequest: InboxRequest? = null,
+    onInboxRequestHandled: () -> Unit = {},
 ) = MultipromptTheme(
     sunlight = when (appTheme) {
         AppTheme.SYSTEM -> !isSystemInDarkTheme()
@@ -1548,6 +1616,19 @@ internal fun SessionsScreen(
     var searchQuery by remember { mutableStateOf("") }
     var bucketMenuExpanded by remember { mutableStateOf(false) }
     var settingsPage by remember { mutableStateOf(SettingsPage.HIDDEN) }
+    LaunchedEffect(inboxRequest) {
+        when (inboxRequest) {
+            InboxRequest.NEW_ROOM -> onOpenRoomEditor(null)
+            InboxRequest.NEW_WORKSPACE -> {
+                workspaceError = null
+                workspaceDialogVisible = true
+            }
+            InboxRequest.SETTINGS -> settingsPage = SettingsPage.PREFERENCES
+            InboxRequest.ARRANGE_SPLITS -> splitOrderDialogVisible = true
+            null -> Unit
+        }
+        if (inboxRequest != null) onInboxRequestHandled()
+    }
     var voiceSettingsOpen by remember { mutableStateOf(false) }
     var crashReportVisible by remember { mutableStateOf(false) }
     var openRoom by remember { mutableStateOf<RoomSummary?>(null) }
@@ -1760,13 +1841,6 @@ internal fun SessionsScreen(
                                 },
                                 onClick = { voiceSettingsOpen = true },
                             )
-                            if (voiceSettingsOpen) {
-                                VoiceSettingsSheet(
-                                    dictation = dictation,
-                                    onDismiss = { voiceSettingsOpen = false },
-                                    onUploadAccountKey = onUploadCohereKey,
-                                )
-                            }
                         }
                         KitListRow("Update", onClick = { settingsPage = SettingsPage.HIDDEN; onSelectSection(AppSection.UPDATE) })
                     }
@@ -1946,6 +2020,14 @@ internal fun SessionsScreen(
     if (settingsPage == SettingsPage.MAPPING && state.pendingHostKeys.isEmpty()) {
         HostMappingDialog(state, onMapAccountHost, onDismiss = { settingsPage = SettingsPage.PREFERENCES })
     }
+    val inboxDictation = dictation
+    if (voiceSettingsOpen && inboxDictation != null) {
+        VoiceSettingsSheet(
+            dictation = inboxDictation,
+            onDismiss = { voiceSettingsOpen = false },
+            onUploadAccountKey = onUploadCohereKey,
+        )
+    }
     if (settingsPage != SettingsPage.HIDDEN) return@MultipromptTheme
     state.roomEditor?.let { editor ->
         RoomEditorSheet(
@@ -1970,12 +2052,54 @@ internal fun SessionsScreen(
                     sending = state.roomSending,
                     sent = state.roomSent,
                     onEdit = { onOpenRoomEditor(room.id) },
+                    palette = PaletteActions(
+                        newSession = onStartNewSession,
+                        newRoom = { onOpenRoomEditor(null) },
+                        newWorkspace = {
+                            openRoom = null
+                            onCloseRoom()
+                            workspaceError = null
+                            workspaceDialogVisible = true
+                        },
+                        openSettings = {
+                            openRoom = null
+                            onCloseRoom()
+                            settingsPage = SettingsPage.PREFERENCES
+                        },
+                        voiceSettings = { if (dictation != null) voiceSettingsOpen = true },
+                        setTheme = onSetAppTheme,
+                        selectBucket = { bucket ->
+                            openRoom = null
+                            onCloseRoom()
+                            onSelectSessionBucket(bucket)
+                        },
+                        unreadOnly = state.unreadOnly,
+                        toggleUnreadOnly = { onSetUnreadOnly(!state.unreadOnly) },
+                        refresh = {
+                            onRefresh()
+                            onRefreshRooms()
+                        },
+                        arrangeSplits = {
+                            openRoom = null
+                            onCloseRoom()
+                            splitOrderDialogVisible = true
+                        },
+                        restartIdleChats = onRestartIdleChats,
+                        aiUsage = onShowAiUsage,
+                        releaseNotes = onReleaseNotes,
+                        account = PaletteAccount(signedIn, onSignIn, onSignOut),
+                        theme = appTheme,
+                    ),
+                    onRefresh = {
+                        onRefresh()
+                        onRefreshRooms()
+                    },
                     onBack = {
                         openRoom = null
                         onCloseRoom()
                     },
                     dictation = dictation,
-                    onRequireDictationKey = { deepgramKeyOpen = true },
+                    onRequireDictationKey = { voiceSettingsOpen = true },
                 )
             }
         }
@@ -2422,19 +2546,31 @@ internal fun SessionsScreen(
                             KitRoundButton(onClick = onStartNewSession, icon = Icons.Default.Add, description = "New session", modifier = Modifier.minimumInteractiveComponentSize())
                         }
                         InboxOverflowMenu(
-                            onSettings = { settingsPage = SettingsPage.PREFERENCES },
-                            onArrangeSplits = { splitOrderDialogVisible = true },
-                            onNewWorkspace = {
-                                workspaceError = null
-                                workspaceDialogVisible = true
-                            },
-                            onRefresh = refreshInbox,
-                            onRestartIdleChats = onRestartIdleChats,
-                            onAiUsage = onShowAiUsage,
-                            onReleaseNotes = onReleaseNotes,
-                            onNewRoom = if (state.hosts.any { it.backend == HostBackend.MULTIBOT }) {
-                                { onOpenRoomEditor(null) }
-                            } else null,
+                            PaletteActions(
+                                newSession = onStartNewSession,
+                                newRoom = if (state.hosts.any { it.backend == HostBackend.MULTIBOT }) {
+                                    { onOpenRoomEditor(null) }
+                                } else null,
+                                newWorkspace = {
+                                    workspaceError = null
+                                    workspaceDialogVisible = true
+                                },
+                                openSettings = { settingsPage = SettingsPage.PREFERENCES },
+                                voiceSettings = {
+                                    if (dictation != null) voiceSettingsOpen = true else settingsPage = SettingsPage.PREFERENCES
+                                },
+                                setTheme = onSetAppTheme,
+                                selectBucket = onSelectSessionBucket,
+                                unreadOnly = state.unreadOnly,
+                                toggleUnreadOnly = { onSetUnreadOnly(!state.unreadOnly) },
+                                refresh = refreshInbox,
+                                restartIdleChats = onRestartIdleChats,
+                                arrangeSplits = { splitOrderDialogVisible = true },
+                                aiUsage = onShowAiUsage,
+                                releaseNotes = onReleaseNotes,
+                                account = PaletteAccount(signedIn, onSignIn, onSignOut),
+                                theme = appTheme,
+                            ),
                         )
                     }
                 }
@@ -3461,14 +3597,6 @@ private fun DissolvedSessionCard(
     }
 }
 
-internal enum class ReaderMenuPage(val title: String) {
-    MAIN("Session actions"),
-    MODEL("Model and effort"),
-    DISPLAY("Display"),
-    MORE("More"),
-    SWITCH_AI("Switch AI"),
-}
-
 private const val TERMINAL_COMMAND_NOTICE = "This command opens in a terminal — open the terminal to run it"
 
 @Composable
@@ -3748,6 +3876,14 @@ internal fun ReaderScreen(
     onToggleInboxExcluded: (() -> Unit)? = null,
     onRestore: () -> Unit = {},
     remoteImageLoader: (suspend (String) -> java.io.File?)? = null,
+    palette: PaletteActions? = null,
+    favorited: Boolean = false,
+    onToggleFavorite: (() -> Unit)? = null,
+    muted: Boolean = false,
+    onToggleMute: (() -> Unit)? = null,
+    onMarkUnread: (() -> Unit)? = null,
+    workspaces: List<dev.multiprompt.companion.model.Workspace> = emptyList(),
+    onMoveToWorkspace: (dev.multiprompt.companion.model.Workspace) -> Unit = {},
 ) = key(connection) {
     MultipromptTheme(sunlight = sunlightMode, material3 = material3, readerStyle = true) {
     if (TypingProbe.enabled) androidx.compose.runtime.SideEffect { TypingProbe.composed("ReaderScreen") }
@@ -3853,6 +3989,9 @@ internal fun ReaderScreen(
     var sendMarkPending by remember(connection) { mutableStateOf(false) }
     var sentDraft by remember(connection) { mutableStateOf<SentDraft?>(null) }
     var menuExpanded by remember(connection) { mutableStateOf(false) }
+    var switchAiOpen by remember(connection) { mutableStateOf(false) }
+    var moveWorkspaceOpen by remember(connection) { mutableStateOf(false) }
+    val paletteStore = remember(draftContext) { dev.multiprompt.companion.data.CommandPaletteStore(draftContext) }
     var searchOpen by remember(connection) { mutableStateOf(false) }
     var searchQuery by remember(connection) { mutableStateOf("") }
     var searchIndex by remember(connection) { mutableStateOf(Int.MAX_VALUE) }
@@ -3867,11 +4006,25 @@ internal fun ReaderScreen(
     LaunchedEffect(searchOpen) {
         if (searchOpen) runCatching { searchFocus.requestFocus() }
     }
-    var menuPage by remember(connection) { mutableStateOf(ReaderMenuPage.MAIN) }
     var showToolCalls by remember(session.hostId, session.name) { mutableStateOf(false) }
     val multibotHarnesses by connection.harnesses.collectAsState()
     var multibotOptionsOpen by remember(connection) { mutableStateOf(false) }
     var apiKeyDialogVisible by remember(connection) { mutableStateOf(false) }
+    val screenPalette = palette ?: PaletteActions(
+        newSession = {},
+        newWorkspace = {},
+        openSettings = {},
+        voiceSettings = { apiKeyDialogVisible = true },
+        setTheme = onSetAppTheme,
+        selectBucket = {},
+        unreadOnly = false,
+        toggleUnreadOnly = {},
+        refresh = {},
+        aiUsage = {},
+        releaseNotes = onReleaseNotes,
+        account = PaletteAccount(signedIn, onSignIn, onSignOut),
+        theme = if (sunlightMode) AppTheme.DAY else AppTheme.DARK,
+    )
     var microphoneError by remember(connection) { mutableStateOf<String?>(null) }
     var sendAfterDictation by remember(connection) { mutableStateOf(false) }
     var imageKeyDialogVisible by remember(connection) { mutableStateOf(false) }
@@ -4495,6 +4648,56 @@ internal fun ReaderScreen(
             },
         )
     }
+    if (switchAiOpen) {
+        KitSheet(onDismiss = { switchAiOpen = false }) {
+            Text("Switch AI", style = Kit.Heading, color = Kit.Text)
+            KitListGroup {
+                if (session.isMultibot && session.multibotAgent != "shell") {
+                    val choices = multibotHarnesses.ifEmpty { MultibotOptions.defaultHarnesses }
+                    choices
+                        .filterNot { it.agent == session.multibotAgent && it.model == null }
+                        .forEach { choice ->
+                            KitMenuRow(
+                                label = choice.label,
+                                onClick = {
+                                    switchAiOpen = false
+                                    onSwitchMultibotHarness(choice)
+                                },
+                            )
+                        }
+                } else {
+                    dev.multiprompt.companion.reader.SwitchAi.targets(
+                        ChatHistoryProtocol.hostedProvider(session.agent, session.hostSessionId),
+                    ).forEach { target ->
+                        KitMenuRow(
+                            label = target.label,
+                            onClick = {
+                                switchAiOpen = false
+                                onSwitchAi(target.provider)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+    if (moveWorkspaceOpen) {
+        KitSheet(onDismiss = { moveWorkspaceOpen = false }) {
+            Text("Move to", style = Kit.Heading, color = Kit.Text)
+            KitListGroup {
+                workspaces.forEach { workspace ->
+                    KitMenuRow(
+                        label = workspace.name,
+                        onClick = {
+                            moveWorkspaceOpen = false
+                            onMoveToWorkspace(workspace)
+                        },
+                    )
+                }
+            }
+            KitSecondaryButton("Cancel", onClick = { moveWorkspaceOpen = false }, modifier = Modifier.fillMaxWidth())
+        }
+    }
     if (apiKeyDialogVisible) {
         DictationKeySheet(
             dictation = dictation,
@@ -4677,494 +4880,340 @@ internal fun ReaderScreen(
                 onModelCommand = sendModelCommand,
                 onOpenTerminal = onOpenTerminal,
                 onReleaseNotes = onReleaseNotes,
-                onMenuClick = { menuPage = ReaderMenuPage.MAIN; menuExpanded = true },
+                onMenuClick = { menuExpanded = true },
                 menuContent = {
-                    KitMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                        contentResetKey = menuPage.name,
-                    ) {
-                        if (menuPage != ReaderMenuPage.MAIN) {
-                            KitMenuRow(
-                                label = "‹ Back",
-                                onClick = { menuPage = ReaderMenuPage.MAIN },
-                            )
-                            KitDivider()
-                        }
-                        when (menuPage) {
-                            ReaderMenuPage.MAIN -> {
-                                if (reader.status != dev.multiprompt.companion.reader.ReaderStatus.Live) {
-                                    KitSectionLabel("Reconnect")
-                                    KitMenuRow(
-                                        label = "Reattach session",
-                                        trailingText = if (reader.status == dev.multiprompt.companion.reader.ReaderStatus.Connecting) "Connecting" else "Disconnected",
-                                        onClick = {
-                                            menuExpanded = false
-                                            onReattach()
-                                        },
-                                    )
-                                    KitDivider()
+                    if (menuExpanded) {
+                        val chatActions = PaletteChatActions(
+                            infoAvailable = session.isMultibot,
+                            info = { chatInfoOpen = true },
+                            todosAvailable = sessionTodos.isNotEmpty() || session.multibotTodosTotal > 0,
+                            todoLabel = todoMenuLabel(
+                                done = if (sessionTodos.isEmpty()) session.multibotTodosDone else sessionTodos.count { it.status == "completed" },
+                                total = if (sessionTodos.isEmpty()) session.multibotTodosTotal else sessionTodos.size,
+                            ),
+                            todos = { todoDrawerOpen = true },
+                            copyChatId = dev.multiprompt.companion.model.ChatId.of(session)?.let { chatId ->
+                                {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("$displayName chat ID", chatId))
+                                    android.widget.Toast.makeText(context, dev.multiprompt.companion.model.ChatId.COPIED, android.widget.Toast.LENGTH_SHORT).show()
                                 }
-                                KitSectionLabel("Chat")
-                                KitMenuRow(
-                                    label = "Search in chat",
-                                    onClick = {
-                                        menuExpanded = false
-                                        pageOpen = false
-                                        searchQuery = ""
-                                        searchIndex = Int.MAX_VALUE
-                                        searchOpen = true
-                                    },
-                                )
-                                KitMenuRow(
-                                    label = if (session.isMultibot) "Model & options" else listOfNotNull(runtimeDetails.label, statusLabel).joinToString(" · ").ifEmpty { "Model / effort" },
-                                    trailingText = "Change ›",
-                                    onClick = {
-                                        if (session.isMultibot) {
-                                            menuExpanded = false
-                                            connection.loadHarnesses()
-                                            multibotOptionsOpen = true
-                                        } else {
-                                            menuPage = ReaderMenuPage.MODEL
-                                        }
-                                    },
-                                )
-                                KitMenuRow(
-                                    label = "Enter / approve",
-                                    enabled = !reader.sending,
-                                    onClick = {
-                                        menuExpanded = false
-                                        onSessionInteraction()
-                                        onSessionInput()
-                                        connection.sendEnter()
-                                    },
-                                )
-                                KitMenuRow(
-                                    label = "Interrupt session",
-                                    enabled = !reader.sending,
-                                    onClick = {
-                                        menuExpanded = false
-                                        onSessionInteraction()
-                                        if (!connection.interruptHost()) connection.interrupt()
-                                    },
-                                )
-                                if (reader.alternateOn) {
-                                    KitMenuRow(
-                                        label = "Session history",
-                                        onClick = {
-                                            menuExpanded = false
-                                            onSessionInteraction()
-                                            historyDialogOpen = true
-                                            readerScope.launch { connection.enterHistory() }
-                                        },
-                                    )
-                                }
-                                KitMenuRow(
-                                    label = if (reading) "Stop reading" else "Read reply",
-                                    onClick = {
-                                        menuExpanded = false
-                                        if (reading) {
-                                            speech.stop()
-                                            playback.clear()
-                                            reading = false
-                                            speakingKey = null
-                                        } else {
-                                            val next = dev.multiprompt.companion.reader.ReadAloud.next(speakableReplies, replyCursor)
-                                            if (next != null) {
-                                                speech.speak(next.first.text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, playback.begin(true))
-                                                speakingKey = next.first.key
-                                                replyCursor = next.second
-                                                reading = true
-                                            } else {
-                                                android.widget.Toast.makeText(context, "No reply to read yet", android.widget.Toast.LENGTH_SHORT).show()
-                                            }
-                                        }
-                                    },
-                                )
-                                KitMenuRow(
-                                    label = "Voice Mode",
-                                    trailingText = if (voiceModeOn) "✓" else null,
-                                    onClick = {
-                                        menuExpanded = false
-                                        val next = !voiceModeOn
-                                        voiceModeOn = next
-                                        voiceModeStore.setEnabled(next)
-                                        if (!next && reading) {
-                                            speech.stop()
-                                            playback.clear()
-                                            reading = false
-                                            speakingKey = null
-                                        }
-                                    },
-                                )
-                                if (unread) {
-                                    KitMenuRow(
-                                        label = "Mark read",
-                                        onClick = {
-                                            menuExpanded = false
-                                            onMarkRead()
-                                        },
-                                    )
-                                }
-                                if (!session.isMultibot || session.multibotAgent == "shell") {
-                                    KitMenuRow(
-                                        label = "Reset this chat",
-                                        onClick = {
-                                            menuExpanded = false
-                                            val reset = if (session.agent == AgentKind.CLAUDE || session.agent == AgentKind.CODEX || session.agent == AgentKind.PI) connection.resetConversation() else null
-                                            readerScope.launch {
-                                                if (reset != null) {
-                                                    val result = reset.await()
-                                                    val message = when (result) {
-                                                        dev.multiprompt.companion.reader.MessageActionResult.Applied -> "Chat reset"
-                                                        dev.multiprompt.companion.reader.MessageActionResult.BlockedRecovery -> "Resolve unknown messages before reset"
-                                                        dev.multiprompt.companion.reader.MessageActionResult.Unknown -> "Reset confirmation unknown"
-                                                        is dev.multiprompt.companion.reader.MessageActionResult.Rejected -> result.reason
-                                                    }
-                                                    android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
-                                                } else {
-                                                    val confirmed = connection.resyncChat()
-                                                    followRequest++
-                                                    android.widget.Toast.makeText(context, if (confirmed) "Synced" else "Some messages could not be confirmed", android.widget.Toast.LENGTH_SHORT).show()
-                                                }
-                                            }
-                                        },
-                                    )
-                                }
-                                if (dev.multiprompt.companion.reader.SwitchAi.supported(ChatHistoryProtocol.hostedProvider(session.agent, session.hostSessionId), session.hostSessionId) ||
-                                    (session.isMultibot && session.multibotAgent != "shell")
-                                ) {
-                                    KitMenuRow(
-                                        label = dev.multiprompt.companion.reader.SwitchAi.LABEL,
-                                        trailingText = "›",
-                                        onClick = {
-                                            menuPage = ReaderMenuPage.SWITCH_AI
-                                            connection.loadHarnesses()
-                                        },
-                                    )
-                                }
-                                if (session.isMultibot && session.multibotAgent != "shell") {
-                                    KitMenuRow(
-                                        label = "Restart session",
-                                        modifier = Modifier.testTag("reader-restart-session"),
-                                        enabled = !reader.sending && !working,
-                                        onClick = {
-                                            if (reader.sending || working) {
-                                                android.widget.Toast.makeText(context, "Wait for the current turn before restarting.", android.widget.Toast.LENGTH_SHORT).show()
-                                            } else {
-                                                menuExpanded = false
-                                                onRestartMultibotSession(session)
-                                            }
-                                        },
-                                    )
-                                }
-                                if (dev.multiprompt.companion.reader.FreshStart.supported(ChatHistoryProtocol.hostedProvider(session.agent, session.hostSessionId), session.hostSessionId)) {
-                                    KitMenuRow(
-                                        label = dev.multiprompt.companion.reader.FreshStart.LABEL,
-                                        onClick = {
-                                            menuExpanded = false
-                                            val sent = connection.freshStart()
-                                            android.widget.Toast.makeText(
-                                                context,
-                                                if (sent) dev.multiprompt.companion.reader.FreshStart.REQUESTED else "Fresh start is unavailable",
-                                                android.widget.Toast.LENGTH_SHORT,
-                                            ).show()
-                                        },
-                                    )
-                                }
-                                if (dev.multiprompt.companion.reader.RestartNewest.supported(ChatHistoryProtocol.hostedProvider(session.agent, session.hostSessionId), session.hostSessionId)) {
-                                    KitMenuRow(
-                                        label = dev.multiprompt.companion.reader.RestartNewest.CHAT_LABEL,
-                                        onClick = {
-                                            menuExpanded = false
-                                            onRestartNewest()
-                                        },
-                                    )
-                                }
-                                KitDivider()
-                                KitSectionLabel("Session")
-                                if (session.isMultibot) {
-                                    KitMenuRow(
-                                        label = "Chat info",
-                                        modifier = Modifier.testTag("reader-chat-info"),
-                                        onClick = { menuExpanded = false; chatInfoOpen = true },
-                                    )
-                                }
-                                if (session.isMultibot && (sessionTodos.isNotEmpty() || session.multibotTodosTotal > 0)) {
-                                    KitMenuRow(
-                                        label = todoMenuLabel(
-                                            done = if (sessionTodos.isEmpty()) session.multibotTodosDone else sessionTodos.count { it.status == "completed" },
-                                            total = if (sessionTodos.isEmpty()) session.multibotTodosTotal else sessionTodos.size,
-                                        ),
-                                        modifier = Modifier.testTag("reader-todo-drawer"),
-                                        onClick = { menuExpanded = false; todoDrawerOpen = true },
-                                    )
-                                }
-                                if (session.multibotSubworkers.isNotEmpty()) {
-                                    KitMenuRow(label = "Active workers", onClick = { menuExpanded = false; workersOpen = true })
-                                }
-                                if (session.isMultibot && session.multibotArchived) {
-                                    KitMenuRow(
-                                        label = "Restore",
-                                        onClick = { menuExpanded = false; onRestore() },
-                                    )
-                                }
-                                if (session.agent != dev.multiprompt.companion.model.AgentKind.OTHER) {
-                                    KitMenuRow(
-                                        label = "Rename",
-                                        onClick = {
-                                            menuExpanded = false
-                                            renameDraft = session.displayName
-                                            renameError = null
-                                            renameDialogVisible = true
-                                        },
-                                    )
-                                }
-                                dev.multiprompt.companion.model.ChatId.of(session)?.let { chatId ->
-                                    KitMenuRow(
-                                        label = "Copy chat ID",
-                                        onClick = {
-                                            menuExpanded = false
-                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                            clipboard.setPrimaryClip(ClipData.newPlainText("$displayName chat ID", chatId))
-                                            android.widget.Toast.makeText(context, dev.multiprompt.companion.model.ChatId.COPIED, android.widget.Toast.LENGTH_SHORT).show()
-                                        },
-                                    )
-                                }
-                                if (pinEnabled) {
-                                    onTogglePin?.let { toggle ->
-                                        KitMenuRow(
-                                            label = if (pinned) PinnedChats.UNPIN_LABEL else PinnedChats.PIN_LABEL,
-                                            onClick = {
-                                                menuExpanded = false
-                                                toggle()
-                                            },
-                                        )
-                                    }
-                                }
-                                KitMenuRow(
-                                    label = if (hibernated) "Wake" else "Hibernate…",
-                                    onClick = {
-                                        menuExpanded = false
-                                        if (hibernated) onWake() else hibernateDialogVisible = true
-                                    },
-                                )
-                                onToggleInboxExcluded?.let { toggle ->
-                                    KitMenuRow(
-                                        label = if (inboxExcluded) "Show in Inbox" else "Never show in Inbox",
-                                        modifier = Modifier.testTag("session-inbox-exclude"),
-                                        onClick = {
-                                            menuExpanded = false
-                                            toggle()
-                                        },
-                                    )
-                                }
-                                KitMenuRow(
-                                    label = if (archived) "Return to Inbox" else "Done",
-                                    onClick = { menuExpanded = false; onArchiveToggle() },
-                                )
-                                KitMenuRow(
-                                    label = if (pinnedPage == null) "Pin a page…" else "Change pinned page…",
-                                    onClick = {
-                                        menuExpanded = false
-                                        pinPageOpen = true
-                                    },
-                                )
-                                KitMenuRow(
-                                    label = "Display",
-                                    trailingText = "›",
-                                    onClick = { menuPage = ReaderMenuPage.DISPLAY },
-                                )
-                                KitMenuRow(
-                                    label = "Computer",
-                                    onClick = {
-                                        menuExpanded = false
-                                        setComputerOpen(true)
-                                    },
-                                )
-                                if (!session.isMultibot || session.multibotAgent == "shell") {
-                                    KitMenuRow(
-                                        label = "Open live terminal",
-                                        onClick = {
-                                            menuExpanded = false
-                                            onOpenTerminal()
-                                        },
-                                    )
-                                }
-                                KitMenuRow(
-                                    label = "Hide from sidebar",
-                                    onClick = {
-                                        menuExpanded = false
-                                        onForget()
-                                    },
-                                )
-                                KitMenuRow(
-                                    label = "More",
-                                    trailingText = "›",
-                                    onClick = { menuPage = ReaderMenuPage.MORE },
-                                )
-                                KitDivider()
-                                KitSectionLabel("Danger")
-                                if (!session.isMultibot || session.multibotAgent == "shell") {
-                                    KitMenuRow(
-                                        label = "End tmux session",
-                                        destructive = true,
-                                        onClick = {
-                                            menuExpanded = false
-                                            endDialogVisible = true
-                                        },
-                                    )
-                                }
-                                KitMenuRow(
-                                    label = if (session.multibotArchived) "Restore" else "Dissolve",
-                                    destructive = !session.multibotArchived,
-                                    onClick = {
-                                        menuExpanded = false
-                                        if (session.multibotArchived) onRestore() else onDissolve()
-                                    },
-                                )
-                            }
-                            ReaderMenuPage.MODEL -> {
-                                KitMenuRow(
-                                    label = "Current: ${menuRuntimeLabel ?: runtimeDetails.label ?: "Unknown"}",
-                                    enabled = false,
-                                    onClick = {},
-                                )
-                                ModelMenu.switchFailureLine(reader.modelSwitchFailure)?.let { failure ->
-                                    KitMenuRow(label = failure, enabled = false, onClick = {})
-                                }
-                                KitMenuRow(
-                                    label = "Open model picker (/model)",
-                                    onClick = { menuExpanded = false; sendModelCommand("/model") },
-                                )
-                                if (session.agent == AgentKind.CLAUDE) {
-                                    listOf("Opus", "Sonnet", "Fable").forEach { model ->
-                                        KitMenuRow(
-                                            label = "Use Claude $model",
-                                            onClick = { menuExpanded = false; sendModelCommand("/model ${model.lowercase()}") },
-                                        )
-                                    }
-                                    KitDivider()
-                                    listOf("low", "medium", "high", "xhigh", "max").forEach { level ->
-                                        KitMenuRow(
-                                            label = "Set effort: $level",
-                                            onClick = { menuExpanded = false; sendModelCommand("/effort $level") },
-                                        )
-                                    }
-                                }
-                            }
-                            ReaderMenuPage.SWITCH_AI -> {
-                                if (session.isMultibot && session.multibotAgent != "shell") {
-                                    val choices = multibotHarnesses.ifEmpty { MultibotOptions.defaultHarnesses }
-                                    choices
-                                        .filterNot { it.agent == session.multibotAgent && it.model == null }
-                                        .forEach { choice ->
-                                            KitMenuRow(
-                                                label = choice.label,
-                                                onClick = {
-                                                    menuExpanded = false
-                                                    onSwitchMultibotHarness(choice)
-                                                },
-                                            )
-                                        }
+                            },
+                            copyCode = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                val transcript = reader.transcript?.filter { it.role == "assistant" }?.map { it.text }.orEmpty()
+                                val block = LatestCodeBlock.latest(transcript + reader.output)
+                                if (block == null) {
+                                    android.widget.Toast.makeText(context, "No code block found", android.widget.Toast.LENGTH_SHORT).show()
                                 } else {
-                                    dev.multiprompt.companion.reader.SwitchAi.targets(
-                                        ChatHistoryProtocol.hostedProvider(session.agent, session.hostSessionId),
-                                    ).forEach { target ->
-                                        KitMenuRow(
-                                            label = target.label,
-                                            onClick = {
-                                                menuExpanded = false
-                                                onSwitchAi(target.provider)
-                                            },
-                                        )
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("$displayName code block", block))
+                                    android.widget.Toast.makeText(context, "Copied code block", android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            dictating = dictationActive,
+                            dictation = { if (dictationActive) dictation.stop() else startDictation() },
+                            search = {
+                                pageOpen = false
+                                searchQuery = ""
+                                searchIndex = Int.MAX_VALUE
+                                searchOpen = true
+                            },
+                            modelLabel = if (session.isMultibot) {
+                                "Model & options"
+                            } else {
+                                listOfNotNull(runtimeDetails.label, statusLabel).joinToString(" · ").ifEmpty { "Model / effort" }
+                            },
+                            modelOptions = {
+                                if (session.isMultibot) {
+                                    connection.loadHarnesses()
+                                    multibotOptionsOpen = true
+                                } else {
+                                    sendModelCommand("/model")
+                                }
+                            },
+                            enterEnabled = !reader.sending,
+                            enter = {
+                                onSessionInteraction()
+                                onSessionInput()
+                                connection.sendEnter()
+                            },
+                            interruptEnabled = !reader.sending,
+                            interrupt = {
+                                onSessionInteraction()
+                                if (!connection.interruptHost()) connection.interrupt()
+                            },
+                            interruptAvailable = working,
+                            stopTurn = {
+                                onSessionInteraction()
+                                if (!connection.interruptHost()) connection.interrupt()
+                            },
+                            historyAvailable = reader.alternateOn,
+                            history = {
+                                onSessionInteraction()
+                                historyDialogOpen = true
+                                readerScope.launch { connection.enterHistory() }
+                            },
+                            reading = reading,
+                            readReply = {
+                                if (reading) {
+                                    speech.stop()
+                                    playback.clear()
+                                    reading = false
+                                    speakingKey = null
+                                } else {
+                                    val next = dev.multiprompt.companion.reader.ReadAloud.next(speakableReplies, replyCursor)
+                                    if (next != null) {
+                                        speech.speak(next.first.text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, playback.begin(true))
+                                        speakingKey = next.first.key
+                                        replyCursor = next.second
+                                        reading = true
+                                    } else {
+                                        android.widget.Toast.makeText(context, "No reply to read yet", android.widget.Toast.LENGTH_SHORT).show()
                                     }
                                 }
-                            }
-                            ReaderMenuPage.DISPLAY -> {
-                                if (session.isMultibot) {
-                                    KitMenuRow(
-                                        label = if (showToolCalls) "Hide tool calls" else "Show tool calls",
-                                        onClick = {
-                                            menuExpanded = false
-                                            showToolCalls = !showToolCalls
-                                        },
+                            },
+                            voiceMode = voiceModeOn,
+                            voiceModeToggle = {
+                                val next = !voiceModeOn
+                                voiceModeOn = next
+                                voiceModeStore.setEnabled(next)
+                                if (!next && reading) {
+                                    speech.stop()
+                                    playback.clear()
+                                    reading = false
+                                    speakingKey = null
+                                }
+                            },
+                            unread = unread,
+                            markRead = onMarkRead,
+                            resetAvailable = !session.isMultibot || session.multibotAgent == "shell",
+                            reset = {
+                                val reset = if (session.agent == AgentKind.CLAUDE || session.agent == AgentKind.CODEX || session.agent == AgentKind.PI) connection.resetConversation() else null
+                                readerScope.launch {
+                                    if (reset != null) {
+                                        val result = reset.await()
+                                        val message = when (result) {
+                                            dev.multiprompt.companion.reader.MessageActionResult.Applied -> "Chat reset"
+                                            dev.multiprompt.companion.reader.MessageActionResult.BlockedRecovery -> "Resolve unknown messages before reset"
+                                            dev.multiprompt.companion.reader.MessageActionResult.Unknown -> "Reset confirmation unknown"
+                                            is dev.multiprompt.companion.reader.MessageActionResult.Rejected -> result.reason
+                                        }
+                                        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        val confirmed = connection.resyncChat()
+                                        followRequest++
+                                        android.widget.Toast.makeText(context, if (confirmed) "Synced" else "Some messages could not be confirmed", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            switchAiAvailable = dev.multiprompt.companion.reader.SwitchAi.supported(
+                                ChatHistoryProtocol.hostedProvider(session.agent, session.hostSessionId),
+                                session.hostSessionId,
+                            ) || (session.isMultibot && session.multibotAgent != "shell"),
+                            switchAi = {
+                                connection.loadHarnesses()
+                                switchAiOpen = true
+                            },
+                            restartEnabled = !reader.sending && !working,
+                            restartSession = {
+                                if (reader.sending || working) {
+                                    android.widget.Toast.makeText(context, "Wait for the current turn before restarting.", android.widget.Toast.LENGTH_SHORT).show()
+                                } else {
+                                    onRestartMultibotSession(session)
+                                }
+                            },
+                            freshStartAvailable = dev.multiprompt.companion.reader.FreshStart.supported(
+                                ChatHistoryProtocol.hostedProvider(session.agent, session.hostSessionId),
+                                session.hostSessionId,
+                            ),
+                            freshStart = {
+                                val sent = connection.freshStart()
+                                android.widget.Toast.makeText(
+                                    context,
+                                    if (sent) dev.multiprompt.companion.reader.FreshStart.REQUESTED else "Fresh start is unavailable",
+                                    android.widget.Toast.LENGTH_SHORT,
+                                ).show()
+                            },
+                            restartNewestAvailable = dev.multiprompt.companion.reader.RestartNewest.supported(
+                                ChatHistoryProtocol.hostedProvider(session.agent, session.hostSessionId),
+                                session.hostSessionId,
+                            ),
+                            restartNewest = onRestartNewest,
+                            activeWorkers = session.multibotSubworkers.isNotEmpty(),
+                            workers = { workersOpen = true },
+                            archived = session.multibotArchived || archived,
+                            restore = if (session.multibotArchived) onRestore else onArchiveToggle,
+                            renameAvailable = session.agent != dev.multiprompt.companion.model.AgentKind.OTHER,
+                            rename = {
+                                renameDraft = session.displayName
+                                renameError = null
+                                renameDialogVisible = true
+                            },
+                            favorite = favorited,
+                            favoriteToggle = { onToggleFavorite?.invoke() },
+                            pinned = pinned,
+                            pinToggle = { onTogglePin?.invoke() },
+                            muted = muted,
+                            muteToggle = { onToggleMute?.invoke() },
+                            inboxExcluded = inboxExcluded,
+                            inboxExcludeToggle = { onToggleInboxExcluded?.invoke() },
+                            moveWorkspace = { moveWorkspaceOpen = true },
+                            markUnread = { onMarkUnread?.invoke() },
+                            done = onArchiveToggle,
+                            hibernated = hibernated,
+                            hibernate = { if (hibernated) onWake() else hibernateDialogVisible = true },
+                            pinnedPage = pinnedPage != null,
+                            pinPage = { pinPageOpen = true },
+                            computer = { setComputerOpen(!computerOpen) },
+                            terminalAvailable = !session.isMultibot || session.multibotAgent == "shell",
+                            terminal = onOpenTerminal,
+                            fontScale = transcriptZoom,
+                            fontSize = { transcriptZoom = onResetFontScale() },
+                            forget = onForget,
+                            loadOlder = {},
+                            reattach = onReattach,
+                            endAvailable = !session.isMultibot || session.multibotAgent == "shell",
+                            end = { endDialogVisible = true },
+                            dissolve = onDissolve,
+                        )
+                        val extras = buildList {
+                            add(
+                                PaletteCommand(
+                                    id = "model-current",
+                                    label = "Current: ${menuRuntimeLabel ?: runtimeDetails.label ?: "Unknown"}",
+                                    category = PaletteCategory.CHAT,
+                                    contexts = setOf(PaletteContext.CHAT),
+                                    keywords = listOf("model", "effort", "current"),
+                                    enabled = false,
+                                    onRun = {},
+                                ),
+                            )
+                            add(
+                                PaletteCommand(
+                                    id = "model-picker",
+                                    label = "Open model picker (/model)",
+                                    category = PaletteCategory.CHAT,
+                                    contexts = setOf(PaletteContext.CHAT),
+                                    keywords = listOf("model", "picker", "choose"),
+                                    onRun = { sendModelCommand("/model") },
+                                ),
+                            )
+                            if (session.agent == AgentKind.CLAUDE) {
+                                listOf("Opus", "Sonnet", "Fable").forEach { model ->
+                                    add(
+                                        PaletteCommand(
+                                            id = "model-${model.lowercase()}",
+                                            label = "Use Claude $model",
+                                            category = PaletteCategory.CHAT,
+                                            contexts = setOf(PaletteContext.CHAT),
+                                            keywords = listOf("model", "claude", model.lowercase()),
+                                            onRun = { sendModelCommand("/model ${model.lowercase()}") },
+                                        ),
                                     )
                                 }
-                                KitMenuRow(
-                                    label = if (technicalMode) "Hide terminal details" else "Show terminal details",
-                                    onClick = {
-                                        menuExpanded = false
-                                        onTechnicalModeChanged(!technicalMode)
-                                    },
-                                )
-                                KitMenuRow(
-                                    label = if (sunlightMode) "Day mode off" else "Day mode on",
-                                    onClick = {
-                                        menuExpanded = false
-                                        onSetAppTheme(if (sunlightMode) AppTheme.DARK else AppTheme.DAY)
-                                    },
-                                )
-                                KitMenuRow(
-                                    label = "Use default font size",
-                                    onClick = {
-                                        menuExpanded = false
-                                        transcriptZoom = onResetFontScale()
-                                    },
+                                listOf("low", "medium", "high", "xhigh", "max").forEach { level ->
+                                    add(
+                                        PaletteCommand(
+                                            id = "effort-$level",
+                                            label = "Set effort: $level",
+                                            category = PaletteCategory.CHAT,
+                                            contexts = setOf(PaletteContext.CHAT),
+                                            keywords = listOf("effort", "thinking", "reasoning", level),
+                                            onRun = { sendModelCommand("/effort $level") },
+                                        ),
+                                    )
+                                }
+                            }
+                            if (session.isMultibot) {
+                                add(
+                                    PaletteCommand(
+                                        id = "toggle-tool-calls",
+                                        label = if (showToolCalls) "Hide tool calls" else "Show tool calls",
+                                        category = PaletteCategory.CHAT,
+                                        contexts = setOf(PaletteContext.CHAT),
+                                        keywords = listOf("tools", "calls", "details"),
+                                        detail = if (showToolCalls) "On" else "Off",
+                                        onRun = { showToolCalls = !showToolCalls },
+                                    ),
                                 )
                             }
-                            ReaderMenuPage.MORE -> {
-                                KitMenuRow(
-                                    label = "Release notes",
-                                    onClick = { menuExpanded = false; onReleaseNotes() },
-                                )
-                                KitMenuRow(
+                            add(
+                                PaletteCommand(
+                                    id = "terminal-details",
+                                    label = if (technicalMode) "Hide terminal details" else "Show terminal details",
+                                    category = PaletteCategory.SETTINGS,
+                                    contexts = setOf(PaletteContext.CHAT),
+                                    keywords = listOf("terminal", "details", "technical"),
+                                    onRun = { onTechnicalModeChanged(!technicalMode) },
+                                ),
+                            )
+                            add(
+                                PaletteCommand(
+                                    id = "default-font",
+                                    label = "Use default font size",
+                                    category = PaletteCategory.SETTINGS,
+                                    contexts = setOf(PaletteContext.CHAT),
+                                    keywords = listOf("font", "size", "reset", "text"),
+                                    onRun = { transcriptZoom = onResetFontScale() },
+                                ),
+                            )
+                            add(
+                                PaletteCommand(
+                                    id = "estimate-accuracy",
                                     label = "Estimate accuracy",
-                                    onClick = {
-                                        menuExpanded = false
-                                        onShowEtaAccuracy()
+                                    category = PaletteCategory.SETTINGS,
+                                    contexts = setOf(PaletteContext.CHAT),
+                                    keywords = listOf("eta", "estimate", "accuracy"),
+                                    onRun = onShowEtaAccuracy,
+                                ),
+                            )
+                            add(
+                                PaletteCommand(
+                                    id = "copy-transcript",
+                                    label = "Copy raw transcript (${reader.output.count { it == '\n' } + 1} lines)",
+                                    category = PaletteCategory.CHAT,
+                                    contexts = setOf(PaletteContext.CHAT),
+                                    keywords = listOf("copy", "transcript", "raw"),
+                                    onRun = {
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        clipboard.setPrimaryClip(ClipData.newPlainText("$displayName transcript", reader.output))
                                     },
-                                )
-                                KitMenuRow(
-                                    label = "Copy raw transcript (${reader.output.count { it == '\n' } + 1} lines · " +
-                                        "alt ${if (reader.alternateOn) 1 else 0} · " +
-                                        "view ${scrollState.value}/${scrollState.maxValue})",
-                                    onClick = {
-                                        menuExpanded = false
-                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
-                                            as ClipboardManager
-                                        clipboard.setPrimaryClip(
-                                            ClipData.newPlainText("$displayName transcript", reader.output),
-                                        )
-                                    },
-                                )
-                                KitDivider()
-                                AppMenuItems(
-                                    signedIn = signedIn,
-                                    onSignIn = onSignIn,
-                                    onSignOut = onSignOut,
-                                    onDismiss = { menuExpanded = false },
-                                )
-                                KitMenuRow(
+                                ),
+                            )
+                            add(
+                                PaletteCommand(
+                                    id = "dictation-key",
                                     label = "Dictation API key",
-                                    onClick = {
-                                        menuExpanded = false
-                                        apiKeyDialogVisible = true
-                                    },
-                                )
-                                KitMenuRow(
+                                    category = PaletteCategory.SETTINGS,
+                                    contexts = setOf(PaletteContext.CHAT),
+                                    keywords = listOf("deepgram", "dictation", "key", "mic", "voice"),
+                                    onRun = { apiKeyDialogVisible = true },
+                                ),
+                            )
+                            add(
+                                PaletteCommand(
+                                    id = "screencast-key",
                                     label = "Screencast2 upload key",
-                                    onClick = {
-                                        menuExpanded = false
+                                    category = PaletteCategory.SETTINGS,
+                                    contexts = setOf(PaletteContext.CHAT),
+                                    keywords = listOf("screencast", "upload", "key", "image"),
+                                    onRun = {
                                         imageKeyDraft = ""
                                         imageKeyError = null
                                         imageKeyDialogVisible = true
                                     },
-                                )
-                            }
+                                ),
+                            )
                         }
+                        CommandPaletteSheet(
+                            commands = chatPaletteCommands(session, screenPalette, chatActions, extras),
+                            context = PaletteContext.CHAT,
+                            store = paletteStore,
+                            onDismiss = { menuExpanded = false },
+                        )
                     }
                 },
+
             )
         },
         bottomBar = {
@@ -5293,8 +5342,7 @@ internal fun ReaderScreen(
                         onSwitchAi = {
                             multibotOptionsOpen = false
                             connection.loadHarnesses()
-                            menuPage = ReaderMenuPage.SWITCH_AI
-                            menuExpanded = true
+                            switchAiOpen = true
                         },
                         onWorkers = {
                             multibotOptionsOpen = false
@@ -5701,6 +5749,7 @@ internal fun ReaderScreen(
                     title = pinnedPageLabel(pinnedPage!!),
                     onBack = { pageOpen = false },
                     onOpenInBrowser = { openPage(context, pinnedPage!!) },
+                    palette = screenPalette,
                     screen = { modifier -> PageScreen(pinnedPage!!, modifier) },
                 )
             } else if (computerOpen) {
@@ -5713,6 +5762,7 @@ internal fun ReaderScreen(
                     onWake = { readerScope.launch { computerViewer.wake(computerTarget) } },
                     onSleep = { computerViewer.sleep() },
                     onEditTarget = { computerTargetOpen = true },
+                    palette = screenPalette,
                     screen = { modifier ->
                         computerState.localPort?.takeIf { computerState.status == ComputerStatus.Live }?.let { port ->
                             ComputerScreen(

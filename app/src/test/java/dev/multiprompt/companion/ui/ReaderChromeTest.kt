@@ -144,7 +144,7 @@ class ReaderChromeTest {
         assertTrue("First message must start within 24dp below the bar, gap=${gap}dp", gap in 0f..24f)
         screenshot()
         compose.onNodeWithContentDescription("Session actions").performClick()
-        compose.onNodeWithText("Change ›").performScrollTo().performClick()
+        compose.onNodeWithText("Change ›").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Current: $modelLabel").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Current: $modelLabel · waiting for input").assertDoesNotExist()
     }

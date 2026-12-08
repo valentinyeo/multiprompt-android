@@ -42,7 +42,7 @@ class ClassicScreenTest {
 
     private fun openSettings() {
         compose.onNodeWithContentDescription("Session list actions").performClick()
-        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("Open Settings").performClick()
     }
 
     private fun settingsStyles(): List<TextStyle> = listOf(

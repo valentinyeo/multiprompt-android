@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -228,45 +229,36 @@ class ReaderActionsMenuTest {
         }
     }
 
-    @Test fun menuGroupsRowsUnderChatSessionAndDangerHeadings() {
+    @Test fun paletteGroupsRowsUnderThisViewAndGlobalSections() {
         render(material3 = true)
         openMenu()
-        val labels = listOf("CHAT", "SESSION", "DANGER")
+        val labels = listOf("THIS VIEW", "SESSIONS", "LOOK & SETTINGS")
         labels.forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
         compose.onNodeWithText("RECONNECT").assertDoesNotExist()
-        compose.onNodeWithText("Reattach session").assertDoesNotExist()
         val top = labels.map { compose.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
         assertEquals(top.sorted(), top)
-        val chatRows = listOf("Enter / approve", "Interrupt session", "Read reply", "Voice Mode", "Reset this chat")
         compose.onNodeWithText("Bot look").assertDoesNotExist()
-        val sessionRows = listOf("Rename", "Hibernate…", "Done", "Pin a page…", "Computer", "Open live terminal", "Hide from sidebar")
-        val dangerRows = listOf("End tmux session", "Dissolve")
-        val y = { text: String -> compose.onNodeWithText(text).fetchSemanticsNode().positionInRoot.y }
-        chatRows.forEach { assertTrue(it, y("CHAT") < y(it) && y(it) < y("SESSION")) }
-        sessionRows.forEach { assertTrue(it, y("SESSION") < y(it) && y(it) < y("DANGER")) }
-        dangerRows.forEach { assertTrue(it, y("DANGER") < y(it)) }
+        listOf("Enter / approve", "Interrupt session", "Read reply", "Voice Mode", "Reset this chat")
+            .forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
+        compose.onNodeWithTag("command-palette-search").assertIsDisplayed()
     }
 
-    @Test fun reconnectGroupShowsOnlyWhenTheChatIsDisconnected() {
+    @Test fun reconnectCommandIsAlwaysAvailableInThePalette() {
         render(material3 = true)
         f.field<MutableStateFlow<ReaderState>>(connection, "_state").value = ReaderState(status = ReaderStatus.Closed)
         openMenu()
-        compose.onNodeWithText("RECONNECT").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Reattach session").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Reattach / reconnect").performScrollTo().assertIsDisplayed()
     }
 
-    @Test fun overflowMenuIsClusteredIntoShortGroupsWithSubPages() {
-        render(material3 = true)
+    @Test fun paletteHoldsEveryChatActionInOneSearchableList() {
+        render(material3 = true, hostSessionId = "session-123")
         openMenu()
         listOf(
             "Enter / approve", "Interrupt session", "Open live terminal", "Rename", "Hibernate…", "Done",
-            "Dissolve", "Change ›", "Display", "More", "Reset this chat", "End tmux session", "Hide from sidebar",
+            "Dissolve", "Model / effort", "Reset this chat", "End tmux session", "Hide from sidebar",
+            "Search in chat", "Toggle dictation", "Copy Chat ID", "Copy latest code block",
         ).forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
-        listOf(
-            "Set effort: low", "Set effort: max", "Use Claude Opus", "Open model picker (/model)", "Day mode on",
-            "Show terminal details", "Use default font size", "Release notes", "Estimate accuracy", "Dictation API key",
-            "Screencast2 upload key", "Already read", "Current: Unknown",
-        ).forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+        compose.onNodeWithText("Already read").assertDoesNotExist()
     }
 
     @Test fun resyncChatEntryPreservesUnconfirmedMessagesAndClosesTheMenu() {
@@ -284,38 +276,32 @@ class ReaderActionsMenuTest {
         compose.onNodeWithText("Reset this chat").assertDoesNotExist()
     }
 
-    @Test fun modelAndEffortSubPageHoldsModelChoicesAndBackReturnsToTheMainMenu() {
+    @Test fun paletteHoldsModelAndEffortChoicesWithoutSubPages() {
         render(material3 = true)
         openMenu()
-        compose.onNodeWithText("Change ›").performScrollTo().performClick()
         listOf("Open model picker (/model)", "Use Claude Opus", "Use Claude Sonnet", "Use Claude Fable", "Set effort: low", "Set effort: max")
             .forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
-        compose.onNodeWithText("Enter / approve").assertDoesNotExist()
-        compose.onNodeWithText("‹ Back").performScrollTo().performClick()
-        compose.onNodeWithText("Enter / approve").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Set effort: low").assertDoesNotExist()
+        compose.onNodeWithText("Current: Unknown").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("‹ Back").assertDoesNotExist()
     }
 
-    @Test fun displayAndMoreSubPagesHoldTheRemainingOptions() {
+    @Test fun paletteHoldsDisplayAndMoreOptionsWithoutSubPages() {
         render(material3 = true)
         openMenu()
-        compose.onNodeWithText("Display").performScrollTo().performClick()
-        listOf("Show terminal details", "Day mode on", "Use default font size").forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
-        compose.onNodeWithText("‹ Back").performScrollTo().performClick()
-        compose.onNodeWithText("More").performScrollTo().performClick()
-        listOf("Release notes", "Estimate accuracy", "Dictation API key", "Screencast2 upload key")
+        listOf("Show terminal details", "Use default font size", "Release notes", "Estimate accuracy", "Dictation API key", "Screencast2 upload key")
             .forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
         compose.onNodeWithText("Copy raw transcript", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Theme: Day (Alabaster Paper)").performScrollTo().assertIsDisplayed()
     }
 
-    @Test fun reopeningTheMenuAlwaysStartsOnTheMainPage() {
+    @Test fun reopeningTheMenuAlwaysStartsEmpty() {
         render(material3 = true)
         openMenu()
-        compose.onNodeWithText("Display").performScrollTo().performClick()
-        compose.onNodeWithText("Day mode on").performScrollTo().performClick()
+        compose.onNodeWithText("Show terminal details").performScrollTo().performClick()
+        compose.onNodeWithTag("command-palette-search").assertDoesNotExist()
         openMenu()
+        compose.onNodeWithTag("command-palette-search").assertIsDisplayed()
         compose.onNodeWithText("Enter / approve").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Day mode on").assertDoesNotExist()
     }
 
     @Test fun restartOnNewestVersionIsHiddenForNonHostedChats() {

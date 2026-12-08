@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -62,7 +63,7 @@ class Material3LookTest(private val screen: M3Screen, private val sunlight: Bool
             val send = compose.onNodeWithContentDescription("Send prompt").fetchSemanticsNode().boundsInRoot
             assertEquals(Kit.ControlInnerSize.value, send.width, 0.01f)
             assertEquals(Kit.ControlInnerSize.value, send.height, 0.01f)
-            val field = compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot
+            val field = compose.onNode(hasSetTextAction() and !hasTestTag("command-palette-search")).fetchSemanticsNode().boundsInRoot
             assertEquals("composer=$field", Kit.ControlInnerSize.value, field.height, 0.01f)
             assertEquals("send=$send composer=$field", field.center.y, send.center.y, 0.01f)
             listOf("Archive", "Remind", "Wait").forEach { label ->

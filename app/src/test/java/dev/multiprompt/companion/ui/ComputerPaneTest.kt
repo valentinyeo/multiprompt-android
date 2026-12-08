@@ -11,6 +11,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -110,6 +112,16 @@ class ComputerPaneTest {
         compose.runOnIdle { assertEquals(false, shown?.enabled) }
         compose.onNodeWithText("Exit full screen").performClick()
         compose.onNodeWithText("View only").assertIsDisplayed()
+    }
+
+    @Test fun theComputerPaletteCarriesTheViewerActions() {
+        show(ComputerState(ComputerStatus.Live, localPort = 45123))
+        compose.onNodeWithContentDescription("Computer actions").performClick()
+        compose.onNodeWithTag("command-palette-search").assertIsDisplayed()
+        compose.onNodeWithTag("palette-cmd-computer-viewer-address").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("palette-cmd-computer-full-screen").assertIsDisplayed()
+        compose.onNodeWithTag("palette-cmd-computer-hide").assertIsDisplayed()
+        compose.onNodeWithTag("palette-cmd-new-session").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun firstOpenExplainsThatThereIsNoPictureYet() {
