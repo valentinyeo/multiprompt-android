@@ -1,6 +1,8 @@
 package dev.multiprompt.companion.ui
 
 import dev.multiprompt.companion.SessionBucket
+import dev.multiprompt.companion.account.FAVORITES_SPLIT_ID
+import dev.multiprompt.companion.account.FREQUENT_SPLIT_ID
 import dev.multiprompt.companion.model.TmuxSession
 import dev.multiprompt.companion.room.RoomEntry
 import dev.multiprompt.companion.room.RoomMemberEntry
@@ -169,7 +171,7 @@ class InboxTimelineTest {
     @Test fun pinnedSectionsKeepTheRoomsOut() {
         val groups = listOf(
             SessionGroup("Pinned", listOf(chat("pinned", 900)), pinned = true),
-            SessionGroup<String?>(null, listOf(chat("newest", 800), chat("older", 100))),
+            SessionGroup<TmuxSession>(null, listOf(chat("newest", 800), chat("older", 100))),
         )
         val merged = InboxTimeline.interleaveGroups(groups, listOf(room("r1", "Yard", 700_000)), reversed = false)
         assertEquals(listOf("pinned"), merged.first().items.map { (it as InboxRow.Session).session.name })
