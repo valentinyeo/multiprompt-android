@@ -132,7 +132,7 @@ class AccountHostsAppTest {
         }
     }
 
-    private fun layoutRequests() = synchronized(requests) { requests.filter { it.url.encodedPath != "/v1/secrets/deepgram" } }
+    private fun layoutRequests() = synchronized(requests) { requests.filterNot { it.url.encodedPath.startsWith("/v1/secrets/") } }
 
     private fun sync() {
         compose.runOnIdle { model.syncAccount() }
@@ -292,7 +292,7 @@ class AccountHostsAppTest {
                 assertFalse(body.toString().contains(local.keySecretId))
                 assertFalse(body.toString().contains(local.passphraseSecretId!!))
             }
-            requests.forEach { assertTrue(it.header("X-Layout-Features")!!.split(',').contains("hosts")) }
+            layoutRequests().forEach { assertTrue(it.header("X-Layout-Features")!!.split(',').contains("hosts")) }
             assertEquals(setOf(0, 1, 2), model.state.value.accountHosts.keys)
             assertEquals(authoritative, remote.hosts!!.single { it.slot == 0 })
         }

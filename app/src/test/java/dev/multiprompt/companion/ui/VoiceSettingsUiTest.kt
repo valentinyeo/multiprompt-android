@@ -112,6 +112,7 @@ class VoiceSettingsUiTest {
         compose.onNodeWithText("Save key").performClick()
         compose.onNodeWithText("This is not a Cohere API key. Copy the key without the Bearer prefix.").assertIsDisplayed()
         assertTrue(secrets.isEmpty())
+        compose.onNodeWithText("Cancel").performClick()
         compose.onNodeWithText("Not set").assertIsDisplayed()
     }
 
