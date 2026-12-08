@@ -1974,6 +1974,8 @@ internal fun SessionsScreen(
                         openRoom = null
                         onCloseRoom()
                     },
+                    dictation = dictation,
+                    onRequireDictationKey = { deepgramKeyOpen = true },
                 )
             }
         }
@@ -2240,15 +2242,15 @@ internal fun SessionsScreen(
         val stopObserving = drafts.observeDrafts { draftKeys = drafts.draftKeys() }
         onDispose { stopObserving() }
     }
-    val rooms = remember(state.rooms) { state.rooms.map(::roomSummary) }
-    val roomStrip: @Composable () -> Unit = {
-        rooms.forEach { room ->
-            RoomRow(room) {
-                openRoom = room
-                onOpenRoom(room.id)
-            }
-        }
-        KitListRow("New Room", onClick = { onOpenRoomEditor(null) })
+    val rooms = remember(state.rooms, state.sessionBucket, state.selectedWorkspaceId, state.unreadOnly, searching, normalizedQuery) {
+        InboxTimeline.visibleRooms(
+            rooms = state.rooms,
+            bucket = state.sessionBucket,
+            selectedWorkspaceId = state.selectedWorkspaceId,
+            unreadOnly = state.unreadOnly,
+            searching = searching,
+            query = normalizedQuery,
+        )
     }
     val pinnedSessions = if (state.pinnedSessionKeys.isEmpty()) emptyList() else visibleSessions.filter {
         SessionReadStore.key(it.hostId, it.name) in state.pinnedSessionKeys
@@ -2263,13 +2265,16 @@ internal fun SessionsScreen(
             reversedSessions,
         )
     }
+    val inboxGroups = remember(sessionGroups, rooms, reversedSessions) {
+        InboxTimeline.interleaveGroups(sessionGroups, rooms, reversedSessions)
+    }
     val collapsedKeys = remember(state.collapsedSectionKeys, normalizedQuery) {
         if (normalizedQuery.isNotBlank()) emptySet() else state.collapsedSectionKeys
     }
-    val sessionListEntries = sessionGroups.sumOf { group ->
-        (if (SessionGroups.collapsed(group, sessionGroups, collapsedKeys)) 0 else group.items.size) +
-            if (SessionGroups.heading(group, sessionGroups) != null) 1 else 0
-    } + matchingWorkspaces.size + (if (rooms.isNotEmpty()) 1 else 0) +
+    val sessionListEntries = inboxGroups.sumOf { group ->
+        (if (SessionGroups.collapsed(group, inboxGroups, collapsedKeys)) 0 else group.items.size) +
+            if (SessionGroups.heading(group, inboxGroups) != null) 1 else 0
+    } + matchingWorkspaces.size +
         state.hostErrors.count { (hostId, error) -> hostId !in state.cachedHostIds && !SshProblem.isKeyRejected(error) }
     val listEnd = remember { InboxListEnd() }
     val openSplitId = state.selectedWorkspaceId.takeIf { it == null || it in displayedWorkspaceSplitIds }
@@ -2278,9 +2283,9 @@ internal fun SessionsScreen(
             sessionListState.scrollToItem(0)
         }
     }
-    val newestRowKey = sessionGroups.firstNotNullOfOrNull { group ->
-        group.items.firstOrNull()?.takeUnless { SessionGroups.collapsed(group, sessionGroups, collapsedKeys) }
-    }?.let { "${it.hostId}:${it.name}" }
+    val newestRowKey = inboxGroups.firstNotNullOfOrNull { group ->
+        group.items.firstOrNull()?.takeUnless { SessionGroups.collapsed(group, inboxGroups, collapsedKeys) }
+    }?.let(::inboxRowKey)
     SideEffect {
         val atNewest = sessionListState.firstVisibleItemIndex == 0 && sessionListState.firstVisibleItemScrollOffset == 0
         if (listEnd.keepsNewestAtEnd(newestRowKey, atNewest)) sessionListState.requestScrollToItem(0)
@@ -2320,7 +2325,7 @@ internal fun SessionsScreen(
     val listBucket = state.sessionBucket
     val listFavorites = state.selectedWorkspaceId == FAVORITES_SPLIT_ID
     val listDissolved = remember(visibleDissolvedSessions) { visibleDissolvedSessions }
-    val listEmpty = visibleSessions.isEmpty() && listWorkspaceMatches.isEmpty() && listDissolved.isEmpty() && !state.refreshing
+    val listEmpty = visibleSessions.isEmpty() && rooms.isEmpty() && listWorkspaceMatches.isEmpty() && listDissolved.isEmpty() && !state.refreshing
     val listEmptyLabel = when {
         searching -> "No sessions match “$normalizedQuery”"
         listFavorites -> "No starred sessions"
@@ -2427,6 +2432,9 @@ internal fun SessionsScreen(
                             onRestartIdleChats = onRestartIdleChats,
                             onAiUsage = onShowAiUsage,
                             onReleaseNotes = onReleaseNotes,
+                            onNewRoom = if (state.hosts.any { it.backend == HostBackend.MULTIBOT }) {
+                                { onOpenRoomEditor(null) }
+                            } else null,
                         )
                     }
                 }
@@ -2608,18 +2616,15 @@ internal fun SessionsScreen(
                 contentPadding = PaddingValues(top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + Kit.ControlGap + 4.dp),
                 reverseLayout = reversedSessions,
             ) {
-                if (rooms.isNotEmpty()) {
-                    item(key = "rooms") { roomStrip() }
-                }
                 listHostErrors.forEach { (hostId, error) ->
                     if (hostId !in listCachedHostIds && !SshProblem.isKeyRejected(error)) {
                         item(key = "error-$hostId") { InlineError(error) }
                     }
                 }
-                sessionGroups.forEach { group ->
-                    val collapsed = SessionGroups.collapsed(group, sessionGroups, collapsedKeys)
+                inboxGroups.forEach { group ->
+                    val collapsed = SessionGroups.collapsed(group, inboxGroups, collapsedKeys)
                     val heading: () -> Unit = {
-                        val title = SessionGroups.heading(group, sessionGroups)
+                        val title = SessionGroups.heading(group, inboxGroups)
                         if (title != null) {
                             item(key = SessionGroups.key(group)) {
                                 val name = SessionGroups.renameTarget(group)
@@ -2644,7 +2649,15 @@ internal fun SessionsScreen(
                         }
                     }
                     if (!reversedSessions) heading()
-                    if (!collapsed) items(group.items, key = { "${it.hostId}:${it.name}" }) { session ->
+                    if (!collapsed) items(group.items, key = ::inboxRowKey) { row ->
+                        if (row is InboxRow.Room) {
+                            RoomRow(row.summary) {
+                                openRoom = row.summary
+                                onOpenRoom(row.entry.id)
+                            }
+                            return@items
+                        }
+                        val session = (row as InboxRow.Session).session
                         val key = SessionReadStore.key(session.hostId, session.name)
                         val tab = listAccountLayout?.let { AccountHostMap.tabFor(session, it, listAccountHosts) }
                         val starred = isFavoriteSession(session, listAccountLayout, listAccountHosts, listSyncedFavorites, listSyncedUnfavorited)
