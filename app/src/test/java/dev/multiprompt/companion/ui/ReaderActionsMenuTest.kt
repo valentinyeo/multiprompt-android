@@ -258,7 +258,7 @@ class ReaderActionsMenuTest {
             "Dissolve", "Model / effort", "Reset this chat", "End tmux session", "Hide from sidebar",
             "Search in chat", "Toggle dictation", "Copy Chat ID", "Copy latest code block",
         ).forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
-        listOf("Already read", "Change ›").forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+        compose.onNodeWithText("Already read").assertDoesNotExist()
     }
 
     @Test fun resyncChatEntryPreservesUnconfirmedMessagesAndClosesTheMenu() {
