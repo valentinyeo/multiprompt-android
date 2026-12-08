@@ -72,4 +72,33 @@ class SignInMenuTest {
         compose.onNodeWithText("Restart all idle chats").assertDoesNotExist()
         compose.runOnIdle { assertEquals(1, restarts) }
     }
+
+    @Test fun newRoomLivesInTheOverflowMenuAndNotInTheSessionList() {
+        var rooms = 0
+        compose.setContent {
+            MaterialTheme {
+                InboxOverflowMenu(
+                    onSettings = {}, onArrangeSplits = {}, onNewWorkspace = {}, onRefresh = {},
+                    onNewRoom = { rooms++ },
+                )
+            }
+        }
+        compose.onNodeWithText("New Room").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Session list actions").performClick()
+        compose.onNodeWithText("New Room").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("New Room").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(1, rooms) }
+    }
+
+    @Test fun theOverflowMenuHidesNewRoomWithoutAMultibotHost() {
+        compose.setContent {
+            MaterialTheme {
+                InboxOverflowMenu(
+                    onSettings = {}, onArrangeSplits = {}, onNewWorkspace = {}, onRefresh = {},
+                )
+            }
+        }
+        compose.onNodeWithContentDescription("Session list actions").performClick()
+        compose.onNodeWithText("New Room").assertDoesNotExist()
+    }
 }

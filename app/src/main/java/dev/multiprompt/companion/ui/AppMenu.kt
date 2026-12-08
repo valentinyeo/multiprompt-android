@@ -55,6 +55,7 @@ internal fun InboxOverflowMenu(
     onRestartIdleChats: () -> Unit = {},
     onAiUsage: () -> Unit = {},
     onReleaseNotes: () -> Unit = {},
+    onNewRoom: (() -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
@@ -99,6 +100,15 @@ internal fun InboxOverflowMenu(
                     onRestartIdleChats()
                 },
             )
+            if (onNewRoom != null) {
+                KitMenuRow(
+                    label = "New Room",
+                    onClick = {
+                        expanded = false
+                        onNewRoom()
+                    },
+                )
+            }
             KitMenuRow(
                 label = "AI usage",
                 onClick = {

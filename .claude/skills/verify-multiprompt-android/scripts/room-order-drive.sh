@@ -2,10 +2,10 @@
 room_order_send() {
     local text=$1 room=${2:-Order room} attempt
     python3 "$scripts/mpa" fill "Message $room" "$text"
-    python3 "$scripts/mpa" tap text Send || true
+    python3 "$scripts/mpa" tap desc Send || true
     for attempt in {1..30}; do
         if python3 "$scripts/mpa" read --select draft --value '' >/dev/null 2>&1; then return 0; fi
-        python3 "$scripts/mpa" tap text Send || true
+        python3 "$scripts/mpa" tap desc Send || true
         sleep 1
     done
     printf 'Room send stayed in the composer: %s\n' "$text" >&2

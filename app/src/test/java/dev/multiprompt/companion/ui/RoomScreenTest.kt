@@ -13,6 +13,8 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onNode
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -190,11 +192,11 @@ class RoomScreenTest {
                 }
             }
         }
-        compose.onNodeWithText("Message Launch room").performTextInput("hello")
+        compose.onNode(hasSetTextAction()).performTextInput("hello")
         compose.onNodeWithText("@SF Design Lead").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("hello @sf-design-lead ").assertIsDisplayed().performTextInput("now")
-        compose.onNodeWithText("Send").performClick()
+        compose.onNodeWithContentDescription("Send").performClick()
         compose.waitForIdle()
         assertEquals("hello @sf-design-lead now", sent)
     }
@@ -243,9 +245,9 @@ class RoomScreenTest {
                 }
             }
         }
-        compose.onNodeWithText("Message Launch room").performTextInput("hello @")
+        compose.onNode(hasSetTextAction()).performTextInput("hello @")
         compose.onNodeWithText("@sf-design-lead").assertIsDisplayed().performClick()
-        compose.onNodeWithText("Send").performClick()
+        compose.onNodeWithContentDescription("Send").performClick()
         compose.waitForIdle()
         assertTrue(sent == "hello @sf-design-lead")
     }
@@ -270,7 +272,7 @@ class RoomScreenTest {
         }
         val thread = compose.onNodeWithTag("room-thread").fetchSemanticsNode().boundsInRoot
         val bubble = compose.onNodeWithText("Thanks, shipping now").fetchSemanticsNode().boundsInRoot
-        compose.onNodeWithText("Message Launch room").performTextInput("hello @")
+        compose.onNode(hasSetTextAction()).performTextInput("hello @")
         compose.waitForIdle()
         compose.onNodeWithText("@sf-design-lead").assertIsDisplayed()
         val picker = compose.onNodeWithTag("room-mention-picker").fetchSemanticsNode().boundsInRoot
@@ -278,7 +280,7 @@ class RoomScreenTest {
         assertEquals("the agent list must not move a message", bubble, compose.onNodeWithText("Thanks, shipping now").fetchSemanticsNode().boundsInRoot)
         assertTrue("the agent list floats over the thread: picker=$picker thread=$thread", picker.top >= thread.top && picker.bottom <= thread.bottom)
         compose.onNodeWithText("@sf-design-lead").performClick()
-        compose.onNodeWithText("Send").performClick()
+        compose.onNodeWithContentDescription("Send").performClick()
         compose.waitForIdle()
         assertEquals("hello @sf-design-lead", sent)
     }
@@ -292,8 +294,8 @@ class RoomScreenTest {
                 }
             }
         }
-        compose.onNodeWithText("Message Launch room").performTextInput("keep me")
-        compose.onNodeWithText("Send").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("keep me")
+        compose.onNodeWithContentDescription("Send").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("keep me").assertIsDisplayed()
         compose.onNodeWithText("Agents are offline on this computer. Your message was not sent.").assertIsDisplayed()
@@ -410,6 +412,65 @@ class RoomScreenTest {
         compose.waitForIdle()
         compose.onNodeWithText("Former Agent").assertIsDisplayed()
         compose.onNodeWithText("Still here").assertIsDisplayed()
+    }
+
+    @Test fun theComposerMatchesTheRegularChatPillWithDictationAndACircularSend() {
+        compose.setContent {
+            MultipromptTheme(sunlight = false, material3 = false) {
+                Surface {
+                    RoomScreen(room, emptyList(), loading = false, exhausted = false, error = null, onLoadOlder = {}, onBack = {})
+                }
+            }
+        }
+        compose.onNodeWithTag("composer-pill").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Start dictation").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Send").assertIsDisplayed()
+        compose.onNodeWithTag("room-send-button").assertIsDisplayed()
+    }
+
+    @Test fun theComposerKeepsTheMicButtonWhenDictationIsNotWired() {
+        compose.setContent {
+            MultipromptTheme(sunlight = false, material3 = false) {
+                Surface {
+                    RoomScreen(room, emptyList(), loading = false, exhausted = false, error = null, onLoadOlder = {}, dictation = null, onBack = {})
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Start dictation").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("composer-pill").assertIsDisplayed()
+    }
+
+    @Test fun theComposerSendNeedsADraft() {
+        var sent = ""
+        compose.setContent {
+            MultipromptTheme(sunlight = false, material3 = false) {
+                Surface {
+                    RoomScreen(room, emptyList(), loading = false, exhausted = false, error = null, onLoadOlder = {}, onSend = { sent = it }, onBack = {})
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Send").performClick()
+        compose.waitForIdle()
+        assertEquals("", sent)
+        compose.onNode(hasSetTextAction()).performTextInput("ship it")
+        compose.onNodeWithContentDescription("Send").performClick()
+        compose.waitForIdle()
+        assertEquals("ship it", sent)
+    }
+
+    @Test fun anAgentAnswerReadsAsFullWidthProseWithItsNameAboveIt() {
+        showLines(listOf(RoomLine(1, room.members[0], "Morning plan is ready")))
+        val thread = compose.onNodeWithTag("room-thread").fetchSemanticsNode().boundsInRoot
+        val prose = compose.onNodeWithText("Morning plan is ready").fetchSemanticsNode().boundsInRoot
+        assertTrue("agent prose must fill the thread: prose=$prose thread=$thread", prose.width >= thread.width * 0.6f)
+    }
+
+    @Test fun myMessageStaysANarrowRightAlignedBubble() {
+        showLines(listOf(RoomLine(1, null, "Thanks, shipping now")))
+        val bubble = compose.onNodeWithText("Thanks, shipping now").fetchSemanticsNode().boundsInRoot
+        val limit = with(compose.density) { 300.dp.toPx() }
+        assertTrue("my bubble must stay narrow: width=${bubble.width}px limit=${limit}px", bubble.width <= limit + 1f)
     }
 
     @Test fun roomRowShowsTheRoomAndItsMembers() {

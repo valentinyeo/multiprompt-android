@@ -49,6 +49,25 @@ class AvatarFreeUiTest {
         compose.runOnIdle { assertEquals(true, opened) }
     }
 
+    @Test fun roomRowShowsThePreviewAndItsAgeWhenItHasOne() {
+        val room = RoomSummary(
+            "room",
+            "Planning",
+            listOf(RoomMember("one", "one", "Member One", 3)),
+            updatedAtMs = System.currentTimeMillis() - 2 * 60 * 60 * 1000L,
+            lastPreview = "Mock is ready",
+        )
+        compose.setContent {
+            MultipromptTheme(sunlight = false, material3 = false) {
+                RoomRow(room) { }
+            }
+        }
+        compose.onNodeWithText("Planning").assertIsDisplayed()
+        compose.onNodeWithText("Mock is ready").assertIsDisplayed()
+        compose.onNodeWithText("2h").assertIsDisplayed()
+        compose.onNodeWithText("Member One").assertDoesNotExist()
+    }
+
     @Test fun floatingReaderKeepsNavigationWithoutAFace() = reader(true)
 
     @Test fun alternateReaderKeepsNavigationAndModelWithoutAFace() = reader(false)
