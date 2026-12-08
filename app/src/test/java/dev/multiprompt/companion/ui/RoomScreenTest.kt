@@ -21,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import java.io.File
@@ -160,7 +161,8 @@ class RoomScreenTest {
                 }
             }
         }
-        compose.onNodeWithContentDescription("Edit room").performClick()
+        compose.onNodeWithContentDescription("Room actions").performClick()
+        compose.onNodeWithText("Edit room").performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(1, edits)
     }

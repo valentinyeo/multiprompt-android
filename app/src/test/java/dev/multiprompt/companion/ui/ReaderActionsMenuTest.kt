@@ -251,7 +251,7 @@ class ReaderActionsMenuTest {
     }
 
     @Test fun paletteHoldsEveryChatActionInOneSearchableList() {
-        render(material3 = true)
+        render(material3 = true, hostSessionId = "session-123")
         openMenu()
         listOf(
             "Enter / approve", "Interrupt session", "Open live terminal", "Rename", "Hibernate…", "Done",

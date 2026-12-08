@@ -98,7 +98,9 @@ class CommandPaletteTest {
         )
         val sections = CommandPaletteRanking.sections(commands, PaletteContext.INBOX, "", null, emptyMap())
         assertEquals(listOf("new-session"), sections.first().commands.map { it.id })
-        assertTrue(sections.size == 1)
+        assertEquals("This view", sections.first().title)
+        assertEquals(2, sections.size)
+        assertEquals(PaletteCategory.CHAT.label, sections[1].title)
     }
 
     @Test
