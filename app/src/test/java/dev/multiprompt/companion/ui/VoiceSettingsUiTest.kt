@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -64,7 +65,7 @@ class VoiceSettingsUiTest {
         compose.onNodeWithText("Not set").assertIsDisplayed()
 
         compose.onNodeWithText("Cohere Transcribe 2").performClick()
-        compose.onNodeWithText("Cohere key").assertIsDisplayed()
+        compose.onNodeWithText("Cohere Transcribe 2 key").assertIsDisplayed()
         compose.onNodeWithText("Deepgram key").assertDoesNotExist()
         compose.runOnIdle { assertEquals(VoiceProvider.COHERE, dictation.state.value.provider) }
 
@@ -94,8 +95,8 @@ class VoiceSettingsUiTest {
         val key = "cohere-test-key-aaaa-bbbb-cccc"
         compose.onNodeWithText("Cohere Transcribe 2").performClick()
         compose.onNodeWithText("Add key").performClick()
-        compose.onNodeWithContentDescription("Cohere API key").performTextInput(key)
-        compose.onNodeWithText("Save").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput(key)
+        compose.onNodeWithText("Save key").performClick()
         compose.waitUntil(5_000) { dictation.state.value.cohereConfigured }
         assertEquals(key, secrets["cohere_api_key"]?.toString(Charsets.UTF_8))
         assertEquals(listOf(key), uploads)
@@ -107,9 +108,9 @@ class VoiceSettingsUiTest {
         render()
         compose.onNodeWithText("Cohere Transcribe 2").performClick()
         compose.onNodeWithText("Add key").performClick()
-        compose.onNodeWithContentDescription("Cohere API key").performTextInput("Bearer nope")
-        compose.onNodeWithText("Save").performClick()
-        compose.onNodeWithText("This is not a Cohere Transcribe 2 API key. Copy the key without a prefix.").assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).performTextInput("Bearer nope")
+        compose.onNodeWithText("Save key").performClick()
+        compose.onNodeWithText("This is not a Cohere API key. Copy the key without the Bearer prefix.").assertIsDisplayed()
         assertTrue(secrets.isEmpty())
         compose.onNodeWithText("Not set").assertIsDisplayed()
     }
