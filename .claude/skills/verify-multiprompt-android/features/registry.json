@@ -1996,7 +1996,7 @@
       "match": []
     },
     "legacy.igsh-415": {
-      "description": "account-mapped sessions with input in 24 h, or three watch visits of at least 10 s in 6 h. Send input, return to **Frequent**, compare ordering; check watch-only fallback and **Settings \u2192 Newest sessions at bottom** separately.",
+      "description": "account-mapped sessions with human input in 48 h, an open in 12 h, or three separate opened minutes in 14 days, ranked by 24 h half-life frecency. Send input, return to **Frequent**, compare ordering; check watch-only fallback and **Settings \u2192 Newest sessions at bottom** separately.",
       "journey": null,
       "sideEffect": true,
       "match": []

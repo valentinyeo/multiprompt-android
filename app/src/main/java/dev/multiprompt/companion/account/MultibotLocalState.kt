@@ -74,7 +74,7 @@ object MultibotLocalState {
                 face = tab?.face,
                 lastUsedMs = tab?.used ?: 0L,
                 lastInputMs = listOfNotNull(tab?.input, activity?.lastInputMs).maxOrNull(),
-                visits = mergeVisits(tab?.visits, activity?.visits).orEmpty(),
+                visits = mergeFrequentVisits(tab?.visits, activity?.visits),
                 layoutOwned = tab != null,
                 mutedExplicit = mutedExplicit,
             )

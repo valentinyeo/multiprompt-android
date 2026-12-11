@@ -254,6 +254,7 @@ object MultibotProtocol {
         id = j.getString("id"), agent = j.getString("agent"), title = j.getString("title"), cwd = j.string("cwd"),
         sourcePath = j.getString("source_path"), updatedAtMs = j.getLong("updated_at_ms"), working = j.getBoolean("working"),
         lastAssistantId = j.string("last_assistant_id"), lastAssistantPreview = j.string("last_assistant_preview"), lastAssistantMs = j.long("last_assistant_ms"),
+        lastHumanInputMs = j.long("last_human_input_ms"),
         needsAttention = j.optBoolean("needs_attention"), archived = j.optBoolean("archived"), workspace = j.string("workspace"),
         subworkers = j.objects("subworkers") { s -> MultibotSubworker(s.getLong("pid"), s.getString("label"), s.string("ticket"), s.string("cwd"), s.string("runtime"), s.string("model"), s.long("started_at_ms")) },
         model = j.string("model"), effort = j.string("effort"), contextTokens = j.long("context_tokens"), contextLimit = j.long("context_limit"),
@@ -314,6 +315,7 @@ object MultibotProtocol {
         .putOpt("cwd_exists", cwdExists).putOpt("shell_attached", shellAttached)
         .putOpt("last_assistant_id", lastAssistantId).putOpt("last_assistant_preview", lastAssistantPreview)
         .putOpt("last_assistant_ms", lastAssistantMs).putOpt("model", model).putOpt("effort", effort)
+        .putOpt("last_human_input_ms", lastHumanInputMs)
         .putOpt("context_tokens", contextTokens).putOpt("context_limit", contextLimit).putOpt("workspace", workspace)
         .putOpt("repo_favicon_hash", repoFaviconHash)
         .putOpt("effective_permission", effectivePermission).putOpt("full_access_disabled", fullAccessDisabled.takeIf { it })
@@ -355,6 +357,7 @@ object MultibotProtocol {
 data class MultibotSessionSummary(
     val id: String, val agent: String, val title: String, val cwd: String?, val sourcePath: String, val updatedAtMs: Long, val working: Boolean,
     val lastAssistantId: String? = null, val lastAssistantPreview: String? = null, val lastAssistantMs: Long? = null,
+    val lastHumanInputMs: Long? = null,
     val needsAttention: Boolean = false, val archived: Boolean = false, val workspace: String? = null,
     val subworkers: List<MultibotSubworker> = emptyList(), val model: String? = null, val effort: String? = null,
     val contextTokens: Long? = null, val contextLimit: Long? = null, val todosDone: Int = 0, val todosTotal: Int = 0,
@@ -380,6 +383,7 @@ data class MultibotSessionSummary(
         multibotLastTurnOrigin = lastTurnOrigin, multibotWaitingForPermission = waitingForPermission,
         multibotEscalation = escalation, multibotBlockedReason = blockedReason,
         multibotLastAssistantId = lastAssistantId, multibotLastAssistantMs = lastAssistantMs,
+        multibotLastHumanInputMs = lastHumanInputMs,
         multibotEffectivePermission = effectivePermission, multibotFullAccessDisabled = fullAccessDisabled,
         multibotContextTokens = contextTokens, multibotContextLimit = contextLimit,
         multibotTodosDone = todosDone, multibotTodosTotal = todosTotal,
@@ -522,6 +526,7 @@ fun TmuxSession.toMultibotSummary(): MultibotSessionSummary = MultibotSessionSum
     escalation = multibotEscalation, blockedReason = multibotBlockedReason,
     lastAssistantId = multibotLastAssistantId,
     lastAssistantMs = multibotLastAssistantMs,
+    lastHumanInputMs = multibotLastHumanInputMs,
     lastAssistantPreview = preview.takeIf { it.isNotBlank() } ?: "New chat",
     archived = multibotArchived,
     workspace = workspaceName.takeIf { it.isNotBlank() },

@@ -1,8 +1,10 @@
 package dev.multiprompt.companion.account
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -152,6 +154,98 @@ class MultibotSyncMergeTest {
             val a = sidebar(field, mapOf("s" to SyncEntity("s", 40, null, sidebarValue(field, 1))))
             val b = sidebar(field, mapOf("s" to SyncEntity("s", 40, null, sidebarValue(field, 2))))
             assertTrue(field, pick(field, MultibotSyncMerge.merge(a, b)).getValue("s").sameContent(pick(field, MultibotSyncMerge.merge(b, a)).getValue("s")))
+        }
+    }
+
+    private fun meta(id: String, clock: Long, deleted: Long? = null, build: JSONObject.() -> Unit = {}) =
+        SyncEntity(id, clock, deleted, if (deleted == null) JSONObject().apply(build) else null)
+
+    private fun visitsOf(entity: SyncEntity): List<Long> {
+        val visits = entity.liveObject()!!.getJSONArray("frequent_visits_ms")
+        return (0 until visits.length()).map { visits.getLong(it) }
+    }
+
+    @Test
+    fun sessionMetaStaleClockConfigWinsWhileActivityStaysMonotonic() {
+        val stale = SyncSnapshot(sessionMeta = mapOf("s" to meta("s", 30) {
+            put("workspace_id", "ws-b").put("pinned", true)
+            put("last_input_ms", 100L).put("last_used_ms", 50L)
+            put("frequent_visits_ms", JSONArray(listOf(10L, 30L)))
+        }))
+        val active = SyncSnapshot(sessionMeta = mapOf("s" to meta("s", 20) {
+            put("workspace_id", "ws-a")
+            put("last_input_ms", 900L).put("last_used_ms", 800L)
+            put("frequent_visits_ms", JSONArray(listOf(20L, 40L)))
+        }))
+        listOf(MultibotSyncMerge.merge(stale, active), MultibotSyncMerge.merge(active, stale)).forEach { merged ->
+            val entity = merged.sessionMeta.getValue("s")
+            val value = entity.liveObject()!!
+            assertEquals(30L, entity.updatedAtMs)
+            assertEquals("ws-b", value.getString("workspace_id"))
+            assertTrue(value.getBoolean("pinned"))
+            assertEquals(900L, value.getLong("last_input_ms"))
+            assertEquals(800L, value.getLong("last_used_ms"))
+            assertEquals(listOf(10L, 20L, 30L, 40L), visitsOf(entity))
+        }
+    }
+
+    @Test
+    fun sessionMetaVisitsUnionAndKeepOnlyTheNewestHundredTwentyEight() {
+        val left = SyncSnapshot(sessionMeta = mapOf("s" to meta("s", 10) {
+            put("frequent_visits_ms", JSONArray((1L..100L).toList()))
+        }))
+        val right = SyncSnapshot(sessionMeta = mapOf("s" to meta("s", 10) {
+            put("frequent_visits_ms", JSONArray((101L..200L).toList()))
+        }))
+        val expected = (73L..200L).toList()
+        assertEquals(expected, visitsOf(MultibotSyncMerge.merge(left, right).sessionMeta.getValue("s")))
+        assertEquals(expected, visitsOf(MultibotSyncMerge.merge(right, left).sessionMeta.getValue("s")))
+    }
+
+    @Test
+    fun sessionMetaTombstoneWinsOverNewerActivity() {
+        val live = SyncSnapshot(sessionMeta = mapOf("s" to meta("s", 10) { put("last_input_ms", 900L) }))
+        val dead = SyncSnapshot(sessionMeta = mapOf("s" to meta("s", 20, deleted = 20)))
+        listOf(MultibotSyncMerge.merge(live, dead), MultibotSyncMerge.merge(dead, live)).forEach { merged ->
+            assertTrue(merged.sessionMeta.getValue("s").deleted)
+            assertNull(merged.sessionMeta.getValue("s").liveObject())
+        }
+        val equalClock = SyncSnapshot(sessionMeta = mapOf("s" to meta("s", 10, deleted = 10)))
+        listOf(MultibotSyncMerge.merge(live, equalClock), MultibotSyncMerge.merge(equalClock, live)).forEach { merged ->
+            assertTrue(merged.sessionMeta.getValue("s").deleted)
+            assertEquals(10L, merged.sessionMeta.getValue("s").effectiveClock)
+        }
+    }
+
+    @Test
+    fun sessionMetaMergeStaysCommutativeAssociativeAndIdempotent() {
+        val snapshots = listOf(
+            SyncSnapshot(sessionMeta = mapOf("s" to meta("s", 10) {
+                put("workspace_id", "a").put("pinned", true)
+                put("last_input_ms", 100L).put("frequent_visits_ms", JSONArray(listOf(10L, 30L)))
+            })),
+            SyncSnapshot(sessionMeta = mapOf("s" to meta("s", 30) {
+                put("workspace_id", "b").put("last_input_ms", 900L).put("last_used_ms", 800L)
+                put("frequent_visits_ms", JSONArray(listOf(20L)))
+            })),
+            SyncSnapshot(sessionMeta = mapOf("s" to meta("s", 30) {
+                put("workspace_id", "b").put("last_input_ms", 950L).put("last_used_ms", 0L)
+                put("frequent_visits_ms", JSONArray(listOf(40L)))
+            })),
+            SyncSnapshot(sessionMeta = mapOf("s" to meta("s", 30, deleted = 30))),
+            SyncSnapshot(sessionMeta = mapOf("s" to meta("s", 5) { put("last_used_ms", 5L) })),
+            SyncSnapshot(sessionMeta = mapOf("s" to meta("s", 30) { put("muted", false) })),
+        )
+        snapshots.forEach { a ->
+            assertTrue(MultibotSyncMerge.merge(a, a).sameContent(a))
+            snapshots.forEach { b ->
+                assertTrue(MultibotSyncMerge.merge(a, b).sameContent(MultibotSyncMerge.merge(b, a)))
+                snapshots.forEach { c ->
+                    val left = MultibotSyncMerge.merge(MultibotSyncMerge.merge(a, b), c)
+                    val right = MultibotSyncMerge.merge(a, MultibotSyncMerge.merge(b, c))
+                    assertTrue(left.sameContent(right))
+                }
+            }
         }
     }
 
