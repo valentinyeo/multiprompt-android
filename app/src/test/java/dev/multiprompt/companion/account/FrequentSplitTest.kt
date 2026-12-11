@@ -70,7 +70,7 @@ class FrequentSplitTest {
         assertFalse(ack.acknowledge(ack.edited, ack.edited.copy(revision = 3)).dirty)
     }
 
-    @Test fun oneLookInSixHoursQualifiesWithInclusiveBoundaryAndFuture() {
+    @Test fun oneLookInTwelveHoursQualifiesWithInclusiveBoundaryAndFuture() {
         val newest = tab.copy(session = "elsewhere", visits = listOf(now + 2 * hour))
         for ((visits, included) in listOf(
             listOf(now - hour) to true,
@@ -116,12 +116,90 @@ class FrequentSplitTest {
         ))
         val sessions = listOf(session.copy(name = "ONE"), typedThenOpened, openedThenTyped, openedLongAgo,
             session.copy(hostId = "c"), session.copy(name = "missing"))
-        assertEquals(listOf(openedThenTyped, typedThenOpened, sessions.first(), openedLongAgo),
+        assertEquals(listOf(typedThenOpened, openedThenTyped, sessions.first(), openedLongAgo),
             frequentSessions(sessions, stamped, mapping, now))
         assertTrue(frequentSessions(sessions, stamped, emptyMap(), now).isEmpty())
     }
 
-    @Test fun sharedV2FixtureOrdersBetaAlphaEpsilonGamma() {
+    @Test fun effectiveHumanInputTakesTheNewestOfTabSyncedAndServer() {
+        assertNull(effectiveHumanInputMs(null, null, null))
+        assertEquals(now, effectiveHumanInputMs(now - 2, now - 1, now))
+        assertEquals(now, effectiveHumanInputMs(now, null, null))
+        assertEquals(now, effectiveHumanInputMs(null, now, null))
+        assertEquals(now, effectiveHumanInputMs(null, null, now))
+    }
+
+    @Test fun serverHumanInputQualifiesAndRanksWithoutLegacyTabOrSyncedActivity() {
+        val typed = session.copy(name = "typed", multibotLastHumanInputMs = now - hour)
+        val visited = session.copy(name = "visited")
+        assertEquals(listOf("typed"), frequentSessions(listOf(typed, visited), null, mapping, now).map { it.name })
+        assertEquals(listOf("typed"), frequentSessions(listOf(visited, typed), null, mapping, now).map { it.name })
+        val visitedTab = layout.copy(tabs = listOf(tab.copy(session = "visited", visits = listOf(now - 10))))
+        assertEquals(listOf("typed", "visited"), frequentSessions(listOf(visited, typed), visitedTab, mapping, now).map { it.name })
+        val stale = session.copy(name = "stale", multibotLastHumanInputMs = now - INPUT_WINDOW - 1)
+        assertTrue(frequentSessions(listOf(stale), null, mapping, now).isEmpty())
+        assertEquals(listOf("stale"), frequentSessions(
+            listOf(stale), layout.copy(tabs = listOf(tab.copy(session = "stale", visits = listOf(now - hour)))), mapping, now,
+        ).map { it.name })
+    }
+
+    @Test fun decayHalvesEveryTwentyFourHoursAndHumanInputWeighsFour() {
+        assertEquals(1000L, frequentScore(listOf(now), null, now))
+        assertEquals(500L, frequentScore(listOf(now - 24 * hour), null, now))
+        assertEquals(250L, frequentScore(listOf(now - 48 * hour), null, now))
+        assertEquals(4000L, frequentScore(emptyList(), now, now))
+        assertEquals(2000L, frequentScore(emptyList(), now - 24 * hour, now))
+        assertTrue(frequentScore(emptyList(), now - 24 * hour, now) > frequentScore(listOf(now), null, now))
+        assertEquals(1000L, frequentScore(listOf(now + 5 * hour), null, now))
+        assertEquals(4000L, frequentScore(emptyList(), now + 5 * hour, now))
+        assertEquals(0.0, frequentDecayWeight(now - FREQUENT_HABIT_WINDOW_MS - 1, now), 0.0)
+        assertEquals(1.0, frequentDecayWeight(now + hour, now), 0.0)
+    }
+
+    @Test fun rapidDoubleClicksInsideOneMinuteBucketCountOnce() {
+        val earlier = now - 2 * 60 * 1000L
+        val later = earlier + 1_000L
+        assertEquals(frequentScore(listOf(later), null, now), frequentScore(listOf(earlier, later), null, now))
+        assertEquals(frequentScore(listOf(earlier), null, now), frequentScore(listOf(earlier, earlier), null, now))
+        val chained = frequentScore(listOf(earlier, later), null, now)
+        val separated = frequentScore(listOf(earlier, later + 60_000L), null, now)
+        assertTrue("separate minutes must outweigh one bucket", separated > chained)
+    }
+
+    @Test fun inputWindowIsFortyEightHoursAndVisitWindowIsTwelveHours() {
+        assertTrue(qualifiesForFrequent(emptyList(), now - INPUT_WINDOW, now))
+        assertFalse(qualifiesForFrequent(emptyList(), now - INPUT_WINDOW - 1, now))
+        assertTrue(qualifiesForFrequent(listOf(now - LOOK_WINDOW), null, now))
+        assertFalse(qualifiesForFrequent(listOf(now - LOOK_WINDOW - 1), null, now))
+        assertEquals(48 * 60 * 60 * 1000L, INPUT_WINDOW)
+        assertEquals(12 * 60 * 60 * 1000L, LOOK_WINDOW)
+        assertEquals(24 * 60 * 60 * 1000L, FREQUENT_HALF_LIFE_MS)
+        assertEquals(14 * 24 * 60 * 60 * 1000L, FREQUENT_HABIT_WINDOW_MS)
+    }
+
+    @Test fun threeDistinctMinuteVisitsInsideFourteenDaysQualifyWhenOlderThanTwelveHours() {
+        val habit = listOf(now - 13 * hour, now - 20 * hour, now - 30 * hour)
+        assertTrue(qualifiesForFrequent(habit, null, now))
+        assertFalse(qualifiesForFrequent(habit.take(2), null, now))
+        assertTrue(qualifiesForFrequent(listOf(now - 13 * hour, now - 13 * hour + 1_000L, now - 20 * hour, now - 30 * hour), null, now))
+        assertFalse(qualifiesForFrequent(listOf(now - 13 * hour, now - 13 * hour + 1_000L, now - 20 * hour), null, now))
+        assertFalse(qualifiesForFrequent(listOf(now - FREQUENT_HABIT_WINDOW_MS - 1, now - 20 * hour, now - 30 * hour), null, now))
+        assertEquals(listOf("habit"), frequentSessions(listOf(session.copy(name = "habit")),
+            layout.copy(tabs = listOf(tab.copy(session = "habit", visits = habit))), mapping, now).map { it.name })
+    }
+
+    @Test fun frequentVisitsCapAtOneHundredTwentyEightWhileLegacyLayoutKeepsEight() {
+        assertEquals(128, mergeFrequentVisits((1L..200L).toList()).size)
+        assertEquals((73L..200L).toList(), mergeFrequentVisits((1L..200L).toList()))
+        assertEquals(listOf(1L, 2L, 3L), mergeFrequentVisits(listOf(3L, 1L), null, listOf(2L, 1L)))
+        assertEquals(8, mergeVisits((1L..200L).toList())!!.size)
+        assertEquals((193L..200L).toList(), mergeVisits((1L..200L).toList()))
+        assertNull(mergeVisits(null, null))
+        assertEquals(frequentOrderKey(listOf(now - hour), now - 2), now - 2)
+        assertEquals(frequentOrderKey(listOf(now - hour), null), now - hour)
+    }
+
+    @Test fun sharedV2FixtureRanksByFrecencyGammaAlphaBetaEpsilonDelta() {
         val fixture = JSONObject(javaClass.getResource("/igsh-415-frequent.json")!!.readText())
         val layout = AccountLayout.parse(fixture.getJSONObject("layout"))
         val sessions = layout.tabs.map { session.copy(name = it.session) }

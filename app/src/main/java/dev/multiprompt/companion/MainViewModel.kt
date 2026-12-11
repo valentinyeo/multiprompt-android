@@ -97,7 +97,7 @@ import dev.multiprompt.companion.account.SyncLocalState
 import dev.multiprompt.companion.account.MultibotSyncExport
 import dev.multiprompt.companion.account.MultibotSyncStore
 import dev.multiprompt.companion.account.SyncSnapshot
-import dev.multiprompt.companion.account.mergeVisits
+import dev.multiprompt.companion.account.mergeFrequentVisits
 import dev.multiprompt.companion.account.MultibotSyncTokens
 import dev.multiprompt.companion.account.SyncRun
 import dev.multiprompt.companion.account.PendingLayout
@@ -2219,7 +2219,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun Map<String, SyncFrequentActivity>.visited(session: TmuxSession, startedAt: Long): Map<String, SyncFrequentActivity> {
         val key = SessionReadStore.key(session.hostId, session.name)
         val current = this[key] ?: SyncFrequentActivity()
-        return this + (key to current.copy(visits = mergeVisits(current.visits, listOf(startedAt)).orEmpty()))
+        return this + (key to current.copy(visits = mergeFrequentVisits(current.visits, listOf(startedAt))))
     }
 
     fun moveWorkspaceSplit(workspaceId: String?, delta: Int) {

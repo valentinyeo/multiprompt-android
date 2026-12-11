@@ -104,6 +104,21 @@ class SessionCacheStoreTest {
     }
 
     @Test
+    fun serverHumanInputRoundTripsAndDefaultsWhenMissing() {
+        val typed = session("a").copy(multibotSessionId = "s1", multibotLastHumanInputMs = 1_700_000_000_123L)
+        val decoded = SessionCacheCodec.decode("h1", SessionCacheCodec.encode(listOf(typed, session("b")))).associateBy { it.name }
+        assertEquals(1_700_000_000_123L, decoded.getValue("a").multibotLastHumanInputMs)
+        assertNull(decoded.getValue("b").multibotLastHumanInputMs)
+
+        val backing = FakeBacking()
+        SessionCacheStore(backing).save("h1", listOf(typed))
+        assertEquals(1_700_000_000_123L, SessionCacheStore(backing).load("h1").single().multibotLastHumanInputMs)
+
+        val legacy = SessionCacheCodec.decode("h1", """[{"name":"old","multibotSessionId":"s9","multibotAgent":"claude"}]""").single()
+        assertNull(legacy.multibotLastHumanInputMs)
+    }
+
+    @Test
     fun coldStartRestoresTheRepoFaviconHash() {
         val backing = FakeBacking()
         val hash = "c".repeat(64)

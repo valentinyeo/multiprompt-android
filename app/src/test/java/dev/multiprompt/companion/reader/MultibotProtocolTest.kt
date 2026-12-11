@@ -388,6 +388,31 @@ class MultibotProtocolTest {
         assertNull(undecided.multibotEffort)
     }
 
+    @Test fun lastHumanInputRoundTripsAndStaysOptionalOnTheWire() {
+        val typed = (event(
+            """{"event":"sessions","sessions":[{"id":"s1","agent":"claude","title":"demo","cwd":"/repo","source_path":"/p.jsonl","updated_at_ms":1000,"working":false,"last_human_input_ms":1800000000000}]}""",
+        ) as MultibotProtocol.Event.Sessions).sessions.single()
+        assertEquals(1_800_000_000_000L, typed.lastHumanInputMs)
+        val session = typed.toTmuxSession("h")
+        assertEquals(1_800_000_000_000L, session.multibotLastHumanInputMs)
+        assertEquals(1_800_000_000_000L, session.toMultibotSummary().lastHumanInputMs)
+        val wire = JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.SwitchHarness(
+            session.toMultibotSummary(), MultibotHarnessChoice("codex", null, "Codex"), MultibotHandoverContext(emptyList()),
+        ))).getJSONObject("session")
+        assertEquals(1_800_000_000_000L, wire.getLong("last_human_input_ms"))
+
+        val legacy = (event(
+            """{"event":"sessions","sessions":[{"id":"s1","agent":"claude","title":"demo","cwd":"/repo","source_path":"/p.jsonl","updated_at_ms":1000,"working":false}]}""",
+        ) as MultibotProtocol.Event.Sessions).sessions.single()
+        assertNull(legacy.lastHumanInputMs)
+        assertNull(legacy.toTmuxSession("h").multibotLastHumanInputMs)
+        val legacyWire = JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.SwitchHarness(
+            legacy, MultibotHarnessChoice("codex", null, "Codex"), MultibotHandoverContext(emptyList()),
+        ))).getJSONObject("session")
+        assertFalse(legacyWire.has("last_human_input_ms"))
+        assertEquals(1000L, legacy.toTmuxSession("h").multibotUpdatedAtMs)
+    }
+
     @Test fun daemonErrorsStayDistinctFromTransportFailures() {
         val rejection = MultibotProtocol.DaemonError("send_failed", "Session is archived; unarchive it before sending")
         assertTrue(rejection is Exception)

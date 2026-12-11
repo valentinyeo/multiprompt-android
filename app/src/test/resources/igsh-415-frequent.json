@@ -67,9 +67,10 @@
     ]
   },
   "expected": [
+    "delta",
+    "epsilon",
     "beta",
     "alpha",
-    "epsilon",
     "gamma"
   ]
 }

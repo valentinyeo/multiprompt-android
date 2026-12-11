@@ -1,5 +1,6 @@
 package dev.multiprompt.companion.account
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 const val MULTIBOT_SYNC_SCHEMA_VERSION = 1
@@ -208,6 +209,10 @@ internal fun safeClock(value: Any?): Long? {
         it in 0..MAX_SAFE_MS && number.toString().toBigDecimalOrNull()?.compareTo(it.toBigDecimal()) == 0
     }
 }
+
+internal fun frequentVisitsMs(value: JSONObject): List<Long> =
+    (value.opt("frequent_visits_ms") as? JSONArray)
+        ?.let { visits -> (0 until visits.length()).mapNotNull { safeClock(visits.opt(it)) } }.orEmpty()
 
 internal fun isSafeBasename(name: String): Boolean =
     name.isNotEmpty() && name.length <= 255 && !name.contains("..") &&

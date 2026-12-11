@@ -59,30 +59,26 @@ class FrequentInboxTest {
         }
     }
 
-    private fun assertGammaIsBottomRow() {
-        compose.onNodeWithText("alpha").assertIsDisplayed()
+    private fun assertFrecencyTailSitsOnTheSplitBar() {
         compose.onNodeWithText("gamma").assertIsDisplayed()
+        compose.onNodeWithText("alpha").assertIsDisplayed()
         compose.onNodeWithText("beta").assertIsDisplayed()
-        compose.onNodeWithText("delta").assertDoesNotExist()
-        compose.onNodeWithText("epsilon").assertIsDisplayed()
         compose.onNodeWithText("runner").assertDoesNotExist()
         val beta = compose.onNodeWithText("beta").fetchSemanticsNode().boundsInRoot
         val alpha = compose.onNodeWithText("alpha").fetchSemanticsNode().boundsInRoot
-        val epsilon = compose.onNodeWithText("epsilon").fetchSemanticsNode().boundsInRoot
         val gamma = compose.onNodeWithText("gamma").fetchSemanticsNode().boundsInRoot
         val split = compose.onNodeWithText("Frequent").fetchSemanticsNode().boundsInRoot
-        assertTrue("alpha must be below beta on screen", alpha.top >= beta.bottom)
-        assertTrue("epsilon opened after alpha's input must be below alpha on screen", epsilon.top >= alpha.bottom)
-        assertTrue("gamma must be below epsilon on screen", gamma.top >= epsilon.bottom)
-        assertTrue("gamma must be the session row nearest the split bar", split.top - gamma.bottom < split.top - alpha.bottom)
+        assertTrue("alpha must sit above gamma", alpha.bottom <= gamma.top)
+        assertTrue("beta must sit above alpha", beta.bottom <= alpha.top)
         assertTrue("split bar must be below gamma", split.top >= gamma.bottom)
+        assertTrue("gamma must be the session row nearest the split bar", split.top - gamma.bottom < split.top - alpha.bottom)
         assertTrue("gamma must be anchored next to the split bar, not at the top of an empty list",
-            split.top - gamma.bottom < gamma.top - alpha.top)
+            split.top - gamma.bottom < gamma.top - beta.top)
     }
 
     @Test fun frequentIsOutsideFavoritesAndFixtureGammaIsBottomWithReverseLayout() {
         render()
-        assertGammaIsBottomRow()
+        assertFrecencyTailSitsOnTheSplitBar()
         val frequent = compose.onNodeWithText("Frequent").fetchSemanticsNode().boundsInRoot
         val all = compose.onNodeWithText("All").fetchSemanticsNode().boundsInRoot
         val favorites = compose.onNodeWithText("Favorites").fetchSemanticsNode().boundsInRoot
@@ -94,14 +90,13 @@ class FrequentInboxTest {
         render()
         val gamma = compose.onNodeWithText("gamma").fetchSemanticsNode().boundsInRoot
         val alpha = compose.onNodeWithText("alpha").fetchSemanticsNode().boundsInRoot
-        val epsilon = compose.onNodeWithText("epsilon").fetchSemanticsNode().boundsInRoot
         val beta = compose.onNodeWithText("beta").fetchSemanticsNode().boundsInRoot
-        assertTrue(gamma.bottom <= epsilon.top && epsilon.bottom <= alpha.top && alpha.bottom <= beta.top)
+        assertTrue(gamma.bottom <= alpha.top && alpha.bottom <= beta.top)
     }
 
     @Test fun longFrequentListInitiallyShowsNewestAtBottomWithSettingOn() {
         val extended = layout.copy(tabs = layout.tabs + (1..30).map { index ->
-            layout.tabs.first().copy(name = "older_$index", session = "older_$index", input = fixture.getLong("now") - 20_000_000 - index)
+            layout.tabs.first().copy(name = "older_$index", session = "older_$index", input = fixture.getLong("now") - 144_000_000 - index)
         })
         state.value = state.value.copy(
             newestSessionsAtBottom = true,
@@ -109,7 +104,7 @@ class FrequentInboxTest {
             sessions = extended.tabs.map { TmuxSession(host.id, it.session, 1, 0, 0) },
         )
         render()
-        assertGammaIsBottomRow()
+        assertFrecencyTailSitsOnTheSplitBar()
         compose.onNodeWithText("older_30").assertDoesNotExist()
     }
 

@@ -47,6 +47,7 @@ data class TmuxSession(
     val multibotWaitingForPermission: Boolean = false,
     val multibotLastAssistantId: String? = null,
     val multibotLastAssistantMs: Long? = null,
+    val multibotLastHumanInputMs: Long? = null,
     val multibotEscalation: String? = null,
     val multibotBlockedReason: String? = null,
     val multibotEffectivePermission: String? = null,

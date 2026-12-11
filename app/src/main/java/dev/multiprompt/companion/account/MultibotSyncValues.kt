@@ -137,7 +137,6 @@ data class SyncSessionValue(
             val value = entity.liveObject() ?: return null
             val face = safeClock(value.opt("face"))?.toInt()
             if (face != null && face > 255) return null
-            val visits = value.opt("frequent_visits_ms") as? JSONArray
             return SyncSessionValue(
                 id = entity.id,
                 workspaceId = value.opt("workspace_id") as? String,
@@ -151,7 +150,7 @@ data class SyncSessionValue(
                 favicon = (value.opt("favicon") as? String)?.takeIf(::isSafeBasename),
                 lastUsedMs = safeClock(value.opt("last_used_ms")) ?: 0L,
                 lastInputMs = safeClock(value.opt("last_input_ms")),
-                visits = if (visits == null) emptyList() else (0 until visits.length()).mapNotNull { safeClock(visits.opt(it)) },
+                visits = frequentVisitsMs(value),
                 hibernatedIndefinitely = value.opt("hibernated_indefinitely") == true,
                 remindAtMs = safeClock(value.opt("remind_at_ms")),
                 hibernateWakeOnReply = value.opt("hibernate_wake_on_reply") == true,

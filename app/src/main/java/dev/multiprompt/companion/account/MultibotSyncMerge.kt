@@ -1,5 +1,6 @@
 package dev.multiprompt.companion.account
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 object MultibotSyncMerge {
@@ -8,7 +9,7 @@ object MultibotSyncMerge {
         hosts = mergeEntities(local.hosts, remote.hosts),
         workspaces = mergeEntities(local.workspaces, remote.workspaces),
         groups = mergeEntities(local.groups, remote.groups),
-        sessionMeta = mergeEntities(local.sessionMeta, remote.sessionMeta),
+        sessionMeta = mergeSessionMetaEntities(local.sessionMeta, remote.sessionMeta),
         favorites = mergeEntities(local.favorites, remote.favorites),
         inboxSplits = mergeEntity(local.inboxSplits, remote.inboxSplits),
         sectionCollapse = mergeEntity(local.sectionCollapse, remote.sectionCollapse),
@@ -25,6 +26,30 @@ object MultibotSyncMerge {
             mergeEntity(local[id], remote[id])?.let { out[it.id] = it }
         }
         return out
+    }
+
+    fun mergeSessionMetaEntities(local: Map<String, SyncEntity>, remote: Map<String, SyncEntity>): Map<String, SyncEntity> {
+        val out = LinkedHashMap<String, SyncEntity>()
+        (local.keys + remote.keys).forEach { id ->
+            mergeSessionMetaEntity(local[id], remote[id])?.let { out[it.id] = it }
+        }
+        return out
+    }
+
+    private fun mergeSessionMetaEntity(local: SyncEntity?, remote: SyncEntity?): SyncEntity? {
+        val winner = mergeEntity(local, remote) ?: return null
+        if (winner.deleted) return winner
+        val localObj = local?.liveObject() ?: return winner
+        val remoteObj = remote.liveObject() ?: return winner
+        val winnerObj = winner.liveObject() ?: return winner
+        val merged = copyJson(winnerObj)
+        listOfNotNull(safeClock(localObj.opt("last_input_ms")), safeClock(remoteObj.opt("last_input_ms")))
+            .maxOrNull()?.let { merged.put("last_input_ms", it) }
+        val lastUsed = maxOf(safeClock(localObj.opt("last_used_ms")) ?: 0L, safeClock(remoteObj.opt("last_used_ms")) ?: 0L)
+        if (lastUsed > 0L || merged.has("last_used_ms")) merged.put("last_used_ms", lastUsed)
+        val visits = mergeFrequentVisits(frequentVisitsMs(localObj), frequentVisitsMs(remoteObj))
+        if (visits.isNotEmpty()) merged.put("frequent_visits_ms", JSONArray(visits))
+        return winner.copy(value = merged)
     }
 
     fun mergeEntity(local: SyncEntity?, remote: SyncEntity?): SyncEntity? = when {

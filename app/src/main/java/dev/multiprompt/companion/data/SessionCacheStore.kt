@@ -68,6 +68,7 @@ internal object SessionCacheCodec {
                         multibotFullAccessDisabled = item.optBoolean("multibotFullAccessDisabled"),
                         multibotLastAssistantId = if (item.isNull("multibotLastAssistantId")) null else item.getString("multibotLastAssistantId"),
                         multibotLastAssistantMs = if (item.isNull("multibotLastAssistantMs")) null else item.getLong("multibotLastAssistantMs"),
+                        multibotLastHumanInputMs = if (item.isNull("multibotLastHumanInputMs")) null else item.getLong("multibotLastHumanInputMs"),
                         multibotArchived = item.optBoolean("multibotArchived"),
                         multibotArchiveKillProcess = item.optBoolean("multibotArchiveKillProcess"),
                         multibotUpdatedAtMs = item.optLong("multibotUpdatedAtMs"),
@@ -130,6 +131,7 @@ internal object SessionCacheCodec {
                     .put("multibotFullAccessDisabled", session.multibotFullAccessDisabled)
                     .put("multibotLastAssistantId", session.multibotLastAssistantId)
                     .put("multibotLastAssistantMs", session.multibotLastAssistantMs)
+                    .put("multibotLastHumanInputMs", session.multibotLastHumanInputMs)
                     .put("multibotArchived", session.multibotArchived)
                     .put("multibotArchiveKillProcess", session.multibotArchiveKillProcess)
                     .put("multibotUpdatedAtMs", session.multibotUpdatedAtMs)
