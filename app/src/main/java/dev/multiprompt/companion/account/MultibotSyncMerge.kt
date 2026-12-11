@@ -40,7 +40,7 @@ object MultibotSyncMerge {
         val winner = mergeEntity(local, remote) ?: return null
         if (winner.deleted) return winner
         val localObj = local?.liveObject() ?: return winner
-        val remoteObj = remote.liveObject() ?: return winner
+        val remoteObj = remote?.liveObject() ?: return winner
         val winnerObj = winner.liveObject() ?: return winner
         val merged = copyJson(winnerObj)
         listOfNotNull(safeClock(localObj.opt("last_input_ms")), safeClock(remoteObj.opt("last_input_ms")))
