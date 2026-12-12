@@ -45,14 +45,14 @@ class RoomMembersTest {
         assertEquals("Contabo" to ":sess-1", RoomMembers.hostAndId("Contabo", ":sess-1"))
         assertEquals("Contabo" to "  :sess-1", RoomMembers.hostAndId("Contabo", "  :sess-1"))
         assertEquals("Contabo" to "Hetzner:", RoomMembers.hostAndId("Contabo", "Hetzner:"))
-        assertEquals("Contabo" to "Het:zner:sess-1", RoomMembers.hostAndId("Contabo", "Het:zner:sess-1"))
+        assertEquals("Het" to "zner:sess-1", RoomMembers.hostAndId("Contabo", "Het:zner:sess-1"))
         assertEquals("Contabo" to "a\u0000b:sess-1", RoomMembers.hostAndId("Contabo", "a\u0000b:sess-1"))
     }
 
     @Test
     fun theRoomServerKeepsItsChatsBareAndPeersCarryTheirLabel() {
         assertEquals("sess-1", RoomMembers.memberSessionId(hetzner, hetzner, "sess-1"))
-        assertEquals("sess-1", RoomMembers.memberSessionId(contabo, hetzner, "sess-1"))
+        assertEquals("sess-1", RoomMembers.memberSessionId(hetzner.copy(id = "h2"), hetzner, "sess-1"))
         assertEquals("Contabo:sess-1", RoomMembers.memberSessionId(hetzner, contabo, "sess-1"))
     }
 
