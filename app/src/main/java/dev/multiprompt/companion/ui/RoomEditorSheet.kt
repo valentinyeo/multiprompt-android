@@ -39,6 +39,21 @@ internal fun roomCandidateColors(candidates: List<RoomCandidate>): List<RoomCand
 internal fun roomEditorError(target: RoomEditorTarget, name: String, selected: Collection<String>): String? =
     RoomDraft.nameError(name) ?: RoomDraft.membersError(selected)
 
+internal fun roomEditorHostLabel(target: RoomEditorTarget): String {
+    val labels = target.candidates
+        .map { it.hostLabel.trim() }
+        .filter { it.isNotEmpty() }
+        .distinctBy { it.lowercase() }
+    return if (labels.size > 1) "Bots across your servers" else target.hostLabel
+}
+
+internal fun roomCandidateDetail(candidate: RoomCandidate, hostLabel: String): String =
+    if (candidate.hostLabel.isNotBlank() && !candidate.hostLabel.equals(hostLabel, ignoreCase = true)) {
+        "${candidate.hostLabel} \u00b7 ${candidate.agent}"
+    } else {
+        candidate.agent
+    }
+
 @Composable
 internal fun RoomEditorSheet(
     target: RoomEditorTarget,
@@ -64,7 +79,7 @@ internal fun RoomEditorSheet(
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            target.hostLabel,
+            roomEditorHostLabel(target),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -112,7 +127,7 @@ internal fun RoomEditorSheet(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            candidate.agent,
+                            roomCandidateDetail(candidate, target.hostLabel),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

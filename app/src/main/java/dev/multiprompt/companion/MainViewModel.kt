@@ -1218,7 +1218,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val host = roomHost(roomId)?.takeIf { roomAccess.native(it) }
             ?: RoomHosts.candidates(current.accountHosts.values, current.hosts).firstOrNull { roomAccess.native(it) }
             ?: return
-        val candidates = roomEditorCandidates(host)
+        val candidates = roomEditorCandidates(host, room)
         _state.update {
             it.copy(
                 roomEditor = dev.multiprompt.companion.room.RoomEditorTarget(
@@ -1239,19 +1239,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(roomEditor = null, roomEditorError = null, roomEditorSaving = false) }
     }
 
-    private fun roomEditorCandidates(host: HostProfile): List<dev.multiprompt.companion.room.RoomCandidate> {
-        val live = _state.value.sessions.filter { session ->
-            session.hostId == host.id && session.isMultibot && !session.multibotArchived && session.multibotAgent != "shell"
-        }
-        return live.mapIndexed { index, session ->
-            dev.multiprompt.companion.room.RoomCandidate(
-                sessionId = session.multibotSessionId,
-                name = session.displayName,
-                agent = session.multibotAgent,
-                color = index,
-            )
-        }
-    }
+    private fun roomEditorCandidates(host: HostProfile, room: dev.multiprompt.companion.room.RoomEntry?): List<dev.multiprompt.companion.room.RoomCandidate> =
+        dev.multiprompt.companion.room.RoomMembers.candidates(
+            host,
+            _state.value.hosts,
+            _state.value.sessions,
+            room?.members.orEmpty(),
+        )
 
     fun createRoom(name: String, memberSessionIds: List<String>) {
         val editor = _state.value.roomEditor ?: return

@@ -1,5 +1,7 @@
 package dev.multiprompt.companion.room
 
+import dev.multiprompt.companion.model.HostProfile
+import dev.multiprompt.companion.model.TmuxSession
 import dev.multiprompt.companion.reader.MultibotProtocol
 import dev.multiprompt.companion.reader.RoomMessage
 import dev.multiprompt.companion.reader.RoomSummary
@@ -33,7 +35,13 @@ data class RoomEvent(
 
 data class RoomPage(val events: List<RoomEvent>, val nextAfter: Long)
 
-data class RoomCandidate(val sessionId: String, val name: String, val agent: String, val color: Int = 0)
+data class RoomCandidate(
+    val sessionId: String,
+    val name: String,
+    val agent: String,
+    val color: Int = 0,
+    val hostLabel: String = "",
+)
 
 data class RoomEditorTarget(
     val hostId: String,
@@ -44,6 +52,69 @@ data class RoomEditorTarget(
     val candidates: List<RoomCandidate>,
 ) {
     val editing: Boolean get() = roomId != null
+}
+
+object RoomMembers {
+    fun hostAndId(roomHostLabel: String, memberSessionId: String): Pair<String, String> {
+        val colon = memberSessionId.indexOf(':')
+        if (colon >= 0) {
+            val host = memberSessionId.substring(0, colon)
+            val inner = memberSessionId.substring(colon + 1)
+            if (host.trim().isNotEmpty() && host.none { it.isISOControl() } && inner.isNotEmpty()) return host to inner
+        }
+        return roomHostLabel to memberSessionId
+    }
+
+    fun memberSessionId(roomHost: HostProfile, sessionHost: HostProfile, rawSessionId: String): String =
+        if (sessionHost.id == roomHost.id || sessionHost.label.equals(roomHost.label, ignoreCase = true)) rawSessionId
+        else "${sessionHost.label}:$rawSessionId"
+
+    fun candidates(
+        roomHost: HostProfile,
+        hosts: List<HostProfile>,
+        sessions: List<TmuxSession>,
+        existingMembers: List<RoomMemberEntry> = emptyList(),
+    ): List<RoomCandidate> {
+        val hostsById = hosts.associateBy { it.id }
+        val live = sessions.filter { session ->
+            session.isMultibot && !session.multibotArchived && session.multibotAgent != "shell" &&
+                session.hostId in hostsById && session.multibotSessionId.isNotBlank()
+        }
+        val memberIds = existingMembers.mapTo(mutableSetOf()) { it.id }
+        val rows = ArrayList<Triple<RoomCandidate, Long, Boolean>>()
+        val liveIds = HashSet<String>()
+        live.forEach { session ->
+            val sessionHost = hostsById.getValue(session.hostId)
+            val wireId = memberSessionId(roomHost, sessionHost, session.multibotSessionId)
+            if (liveIds.add(wireId)) {
+                rows += Triple(
+                    RoomCandidate(sessionId = wireId, name = session.displayName, agent = session.multibotAgent, hostLabel = sessionHost.label),
+                    maxOf(session.multibotUpdatedAtMs, session.lastActivityEpochSeconds * 1000L),
+                    wireId in memberIds,
+                )
+            }
+        }
+        existingMembers.filterNot { it.id in liveIds }.forEach { member ->
+            val (memberHost, _) = hostAndId(roomHost.label, member.id)
+            rows += Triple(
+                RoomCandidate(
+                    sessionId = member.id,
+                    name = member.displayName.ifBlank { member.alias },
+                    agent = member.agent,
+                    hostLabel = memberHost,
+                ),
+                Long.MIN_VALUE,
+                true,
+            )
+        }
+        return rows
+            .sortedWith(
+                compareByDescending<Triple<RoomCandidate, Long, Boolean>> { it.third }
+                    .thenByDescending { it.second }
+                    .thenBy { it.first.name.lowercase() },
+            )
+            .mapIndexed { index, (candidate, _, _) -> candidate.copy(color = index) }
+    }
 }
 
 object RoomMapping {
