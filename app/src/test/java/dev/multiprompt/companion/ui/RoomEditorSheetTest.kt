@@ -163,4 +163,33 @@ class RoomEditorSheetTest {
         val colored = roomCandidateColors((0..9).map { RoomCandidate("s-$it", "Chat $it", "claude") })
         assertEquals(listOf(0, 1, 2, 3, 4, 5, 6, 7, 0, 1), colored.map { it.color })
     }
+
+    @Test fun aChatFromAnotherServerNamesItsServerInTheRow() {
+        var created: Pair<String, List<String>>? = null
+        val acrossServers = listOf(
+            RoomCandidate("s-1", "HT Product Lead", "claude", 0, "Hetzner"),
+            RoomCandidate("Contabo:s-9", "SF Design Lead", "codex", 1, "Contabo"),
+        )
+        compose.setContent {
+            MultipromptTheme(sunlight = false, material3 = false) {
+                Surface {
+                    RoomEditorSheet(
+                        target = RoomEditorTarget("host-a", "Hetzner", null, "", emptyList(), acrossServers),
+                        onDismiss = {},
+                        onCreate = { name, members -> created = name to members },
+                        onSave = { _, _ -> },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Bots across your servers").assertIsDisplayed()
+        compose.onNodeWithText("claude").assertIsDisplayed()
+        compose.onNodeWithText("Contabo \u00b7 codex").assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).performTextInput("Launch room")
+        compose.onNodeWithText("HT Product Lead").performClick()
+        compose.onNodeWithText("SF Design Lead").performClick()
+        compose.onNodeWithText("Create").performClick()
+        compose.waitForIdle()
+        assertEquals("Launch room" to listOf("s-1", "Contabo:s-9"), created)
+    }
 }
