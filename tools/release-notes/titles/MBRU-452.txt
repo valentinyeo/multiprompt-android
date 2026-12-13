@@ -1,0 +1,1 @@
+Android: Remove non-Desktop composer Steer bar and match Desktop queue Send now UX
