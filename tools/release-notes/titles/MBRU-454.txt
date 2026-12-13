@@ -1,0 +1,1 @@
+Android: Show live board-pulse telemetry pill in chat header

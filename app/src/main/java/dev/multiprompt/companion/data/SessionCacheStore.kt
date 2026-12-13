@@ -2,6 +2,7 @@ package dev.multiprompt.companion.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import dev.multiprompt.companion.model.BoardPulse
 import dev.multiprompt.companion.model.SessionWorker
 import dev.multiprompt.companion.model.TmuxSession
 import org.json.JSONArray
@@ -77,6 +78,16 @@ internal object SessionCacheCodec {
                         multibotContextLimit = if (item.isNull("multibotContextLimit")) null else item.getLong("multibotContextLimit"),
                         multibotTodosDone = item.optInt("multibotTodosDone"),
                         multibotTodosTotal = item.optInt("multibotTodosTotal"),
+                        multibotBoardPulse = item.optJSONObject("multibotBoardPulse")?.let { p ->
+                            BoardPulse(
+                                board = p.optString("board"), updatedAtMs = p.optLong("updatedAtMs"),
+                                open = p.optInt("open"), todo = p.optInt("todo"), doing = p.optInt("doing"),
+                                review = p.optInt("review"), other = p.optInt("other"),
+                                done1h = p.optInt("done1h"), done3h = p.optInt("done3h"), done12h = p.optInt("done12h"),
+                                loopArmed = p.optBoolean("loopArmed"),
+                                loopName = p.optString("loopName"), loopEvery = p.optString("loopEvery"),
+                            )
+                        },
                         multibotSubworkers = item.optJSONArray("multibotSubworkers")?.let { workers ->
                             (0 until workers.length()).map { workerIndex ->
                                 val worker = workers.getJSONObject(workerIndex)
@@ -140,6 +151,22 @@ internal object SessionCacheCodec {
                     .put("multibotContextLimit", session.multibotContextLimit)
                     .put("multibotTodosDone", session.multibotTodosDone)
                     .put("multibotTodosTotal", session.multibotTodosTotal)
+                    .put("multibotBoardPulse", session.multibotBoardPulse?.let { pulse ->
+                        JSONObject()
+                            .put("board", pulse.board)
+                            .put("updatedAtMs", pulse.updatedAtMs)
+                            .put("open", pulse.open)
+                            .put("todo", pulse.todo)
+                            .put("doing", pulse.doing)
+                            .put("review", pulse.review)
+                            .put("other", pulse.other)
+                            .put("done1h", pulse.done1h)
+                            .put("done3h", pulse.done3h)
+                            .put("done12h", pulse.done12h)
+                            .put("loopArmed", pulse.loopArmed)
+                            .put("loopName", pulse.loopName)
+                            .put("loopEvery", pulse.loopEvery)
+                    })
                     .put("multibotSubworkers", JSONArray().apply {
                         session.multibotSubworkers.forEach { worker ->
                             put(JSONObject().put("pid", worker.pid).put("label", worker.label)

@@ -10,6 +10,22 @@ data class SessionWorker(
     val startedAtMs: Long? = null,
 )
 
+data class BoardPulse(
+    val board: String = "",
+    val updatedAtMs: Long = 0L,
+    val open: Int = 0,
+    val todo: Int = 0,
+    val doing: Int = 0,
+    val review: Int = 0,
+    val other: Int = 0,
+    val done1h: Int = 0,
+    val done3h: Int = 0,
+    val done12h: Int = 0,
+    val loopArmed: Boolean = false,
+    val loopName: String = "",
+    val loopEvery: String = "",
+)
+
 data class TmuxSession(
     val hostId: String,
     val name: String,
@@ -56,6 +72,7 @@ data class TmuxSession(
     val multibotContextLimit: Long? = null,
     val multibotTodosDone: Int = 0,
     val multibotTodosTotal: Int = 0,
+    val multibotBoardPulse: BoardPulse? = null,
 ) {
     val isMultibot: Boolean get() = multibotSessionId.isNotBlank()
 

@@ -1,5 +1,6 @@
 package dev.multiprompt.companion.data
 
+import dev.multiprompt.companion.model.BoardPulse
 import dev.multiprompt.companion.model.TmuxSession
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -128,6 +129,28 @@ class SessionCacheStoreTest {
 
         assertEquals(hash, loaded.single().multibotRepoFaviconHash)
         assertEquals(hash, SessionCacheCodec.decode("h1", backing.values.getValue("host::h1")).single().multibotRepoFaviconHash)
+    }
+
+    @Test
+    fun boardPulseRoundTripsAndDefaultsWhenMissing() {
+        val pulse = BoardPulse(
+            board = "14063", updatedAtMs = 1_700_000_000_000L, open = 4, todo = 1, doing = 2,
+            review = 1, other = 0, done1h = 2, done3h = 6, done12h = 9,
+            loopArmed = true, loopName = "MBRU loop", loopEvery = "5m",
+        )
+        val decoded = SessionCacheCodec.decode(
+            "h1",
+            SessionCacheCodec.encode(listOf(session("a").copy(multibotSessionId = "s1", multibotBoardPulse = pulse), session("b"))),
+        ).associateBy { it.name }
+        assertEquals(pulse, decoded.getValue("a").multibotBoardPulse)
+        assertNull(decoded.getValue("b").multibotBoardPulse)
+
+        val backing = FakeBacking()
+        SessionCacheStore(backing).save("h1", listOf(session("a").copy(multibotSessionId = "s1", multibotBoardPulse = pulse)))
+        assertEquals(pulse, SessionCacheStore(backing).load("h1").single().multibotBoardPulse)
+
+        val legacy = SessionCacheCodec.decode("h1", """[{"name":"old","multibotSessionId":"s9","multibotAgent":"claude"}]""").single()
+        assertNull(legacy.multibotBoardPulse)
     }
 
     @Test

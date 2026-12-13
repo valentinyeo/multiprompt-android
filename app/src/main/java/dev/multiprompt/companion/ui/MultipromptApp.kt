@@ -3656,6 +3656,7 @@ internal fun ReaderTopBar(
     menuContent: @Composable () -> Unit,
     onBack: () -> Unit = {},
     onWorkers: (() -> Unit)? = null,
+    onBoardPulse: (() -> Unit)? = null,
 ) {
     var modelMenuExpanded by remember(session.hostId, session.name) { mutableStateOf(false) }
     if (LocalReaderStyle.current) {
@@ -3710,6 +3711,30 @@ internal fun ReaderTopBar(
                     Box {
                         KitRoundButton(onClick = onMenuClick, modifier = Modifier.minimumInteractiveComponentSize(), icon = Icons.Default.MoreVert, description = "Session actions")
                         menuContent()
+                    }
+                }
+            }
+            val boardPulse = session.multibotBoardPulse
+            if (boardPulse != null) {
+                val warning = boardPulseIsWarning(boardPulse)
+                val warningTint = Kit.AccentQueued
+                val openSheet = onBoardPulse
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Row(
+                        Modifier.padding(start = ReaderScreenPadding, end = ReaderScreenPadding, bottom = 8.dp)
+                            .testTag("reader-board-pulse-pill")
+                            .kitSurface(Kit.PillShape, border = if (warning) warningTint else null)
+                            .let { surface -> if (openSheet != null) surface.clickable(role = Role.Button, onClick = openSheet) else surface }
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            boardPulseLabel(boardPulse),
+                            style = Kit.Hint.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                            color = if (warning) warningTint else Kit.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
@@ -3904,6 +3929,10 @@ internal fun ReaderScreen(
     val aiStopped = AiStopped.stopped(connection.agent, session.paneCommand, reader.aiRestartRequestedAtMillis, aiClockMillis)
     var workersOpen by remember(session.hostId, session.name) { mutableStateOf(false) }
     if (workersOpen) ActiveWorkersSheet(session.multibotSubworkers, session.multibotWorking) { workersOpen = false }
+    var boardPulseOpen by remember(session.hostId, session.name) { mutableStateOf(false) }
+    if (boardPulseOpen) {
+        session.multibotBoardPulse?.let { BoardPulseSheet(it) { boardPulseOpen = false } }
+    }
     var chatInfoOpen by remember(session.hostId, session.name) { mutableStateOf(false) }
     if (chatInfoOpen) ChatInfoSheet(
         session = session,
@@ -4839,6 +4868,7 @@ internal fun ReaderScreen(
                 focusRequester = searchFocus,
             ) else if (!pageOpen && !computerOpen) ReaderTopBar(
                 onWorkers = { workersOpen = true },
+                onBoardPulse = { boardPulseOpen = true },
                 onBack = onBack,
                 session = session,
                 modelLabel = menuRuntimeLabel ?: runtimeDetails.label,
