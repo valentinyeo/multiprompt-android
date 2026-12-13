@@ -1,5 +1,6 @@
 package dev.multiprompt.companion.reader
 
+import dev.multiprompt.companion.model.BoardPulse
 import dev.multiprompt.companion.model.SessionWorker
 import dev.multiprompt.companion.model.TmuxSession
 import java.io.ByteArrayOutputStream
@@ -265,6 +266,14 @@ object MultibotProtocol {
         waitingForPermission = j.optBoolean("waiting_for_permission"),
         escalation = j.string("escalation"), blockedReason = j.string("blocked_reason"),
         effectivePermission = j.string("effective_permission"), fullAccessDisabled = j.optBoolean("full_access_disabled"),
+        boardPulse = j.optJSONObject("board_pulse")?.let { p -> BoardPulse(
+            board = p.string("board").orEmpty(), updatedAtMs = p.optLong("updated_at_ms", 0L),
+            open = p.optInt("open", 0), todo = p.optInt("todo", 0), doing = p.optInt("doing", 0),
+            review = p.optInt("review", 0), other = p.optInt("other", 0),
+            done1h = p.optInt("done_1h", 0), done3h = p.optInt("done_3h", 0), done12h = p.optInt("done_12h", 0),
+            loopArmed = p.optBoolean("loop_armed", false),
+            loopName = p.string("loop_name").orEmpty(), loopEvery = p.string("loop_every").orEmpty(),
+        ) },
     )
 
     private fun message(j: JSONObject): MultibotMessage {
@@ -366,6 +375,7 @@ data class MultibotSessionSummary(
     val lastTurnOrigin: String = "human", val waitingForPermission: Boolean = false,
     val escalation: String? = null, val blockedReason: String? = null,
     val effectivePermission: String? = null, val fullAccessDisabled: Boolean = false,
+    val boardPulse: BoardPulse? = null,
 ) {
     fun toTmuxSession(hostId: String): TmuxSession = TmuxSession(
         hostId = hostId, name = id, windows = 1, attachedClients = if (shellAttached == true) 1 else 0,
@@ -387,6 +397,7 @@ data class MultibotSessionSummary(
         multibotEffectivePermission = effectivePermission, multibotFullAccessDisabled = fullAccessDisabled,
         multibotContextTokens = contextTokens, multibotContextLimit = contextLimit,
         multibotTodosDone = todosDone, multibotTodosTotal = todosTotal,
+        multibotBoardPulse = boardPulse,
     )
 }
 
@@ -540,6 +551,7 @@ fun TmuxSession.toMultibotSummary(): MultibotSessionSummary = MultibotSessionSum
     contextLimit = multibotContextLimit,
     todosDone = multibotTodosDone,
     todosTotal = multibotTodosTotal,
+    boardPulse = multibotBoardPulse,
 )
 
 class LineAccumulator(private val maxLineBytes: Int = 8 * 1024 * 1024) {

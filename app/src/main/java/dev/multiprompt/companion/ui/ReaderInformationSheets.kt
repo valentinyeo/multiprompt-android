@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.multiprompt.companion.model.BoardPulse
 import dev.multiprompt.companion.model.SessionWorker
 import dev.multiprompt.companion.ssh.TmuxText
 import java.util.Locale
@@ -132,6 +133,27 @@ internal fun ActiveWorkersSheet(subworkers: List<SessionWorker>, parentWorking: 
                     }
                 }
             }
+        }
+        KitPrimaryButton("Close", onClick = onDismiss)
+    }
+}
+
+@Composable
+internal fun BoardPulseSheet(pulse: BoardPulse, onDismiss: () -> Unit) {
+    val warning = boardPulseIsWarning(pulse)
+    KitSheet(onDismiss = onDismiss) {
+        Text(boardPulseTitle(pulse), style = Kit.Heading, color = Kit.Text)
+        Column(
+            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(boardPulseOpenLine(pulse), style = Kit.Body, color = Kit.Text)
+            Text(boardPulseDoneLine(pulse), style = Kit.Body, color = Kit.Text)
+            Text(
+                boardPulseLoopLine(pulse),
+                style = Kit.Body,
+                color = if (warning) Kit.AccentQueued else Kit.Text,
+            )
         }
         KitPrimaryButton("Close", onClick = onDismiss)
     }

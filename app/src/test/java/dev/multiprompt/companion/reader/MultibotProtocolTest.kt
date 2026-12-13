@@ -1,6 +1,7 @@
 package dev.multiprompt.companion.reader
 
 import dev.multiprompt.companion.model.AgentKind
+import dev.multiprompt.companion.model.BoardPulse
 import dev.multiprompt.companion.model.MultibotHarness
 import dev.multiprompt.companion.model.AgentHarness
 import org.json.JSONObject
@@ -483,5 +484,35 @@ class MultibotProtocolTest {
         val incomplete = LineAccumulator()
         incomplete.append("partial".toByteArray())
         assertThrows(IllegalArgumentException::class.java) { incomplete.finish() }
+    }
+
+    @Test fun boardPulseIsOptionalOnLegacySummaries() {
+        val legacy = event("""{"event":"sessions","sessions":[{"id":"s1","agent":"claude","title":"demo","cwd":"/repo","source_path":"/p.jsonl","updated_at_ms":1000,"working":false}]}""") as MultibotProtocol.Event.Sessions
+        assertNull(legacy.sessions.single().boardPulse)
+        assertNull(legacy.sessions.single().toTmuxSession("host-one").multibotBoardPulse)
+        val nullPulse = event("""{"event":"session_updated","session":{"id":"s1","agent":"claude","title":"demo","cwd":"/repo","source_path":"/p.jsonl","updated_at_ms":1000,"working":false,"board_pulse":null}}""") as MultibotProtocol.Event.SessionUpdated
+        assertNull(nullPulse.session.boardPulse)
+    }
+
+    @Test fun boardPulseParsesEveryFieldAndRoundTripsThroughTmuxSession() {
+        val summary = (event(
+            """{"event":"session_updated","session":{"id":"s1","agent":"claude","title":"demo","cwd":"/repo","source_path":"/p.jsonl","updated_at_ms":1000,"working":false,"board_pulse":{"board":"14063","updated_at_ms":1700000000000,"open":5,"todo":2,"doing":1,"review":1,"other":1,"done_1h":3,"done_3h":7,"done_12h":11,"loop_armed":true,"loop_name":"MBRU loop","loop_every":"5m"}}}""",
+        ) as MultibotProtocol.Event.SessionUpdated).session
+        val expected = BoardPulse("14063", 1700000000000L, 5, 2, 1, 1, 1, 3, 7, 11, true, "MBRU loop", "5m")
+        assertEquals(expected, summary.boardPulse)
+        val session = summary.toTmuxSession("host-one")
+        assertEquals(expected, session.multibotBoardPulse)
+        assertEquals(expected, session.toMultibotSummary().boardPulse)
+    }
+
+    @Test fun boardPulseDefaultsEveryMissingField() {
+        val summary = (event(
+            """{"event":"session_updated","session":{"id":"s1","agent":"claude","title":"demo","cwd":"/repo","source_path":"/p.jsonl","updated_at_ms":1000,"working":false,"board_pulse":{"open":3}}}""",
+        ) as MultibotProtocol.Event.SessionUpdated).session
+        assertEquals(BoardPulse(open = 3), summary.boardPulse)
+        val nullStrings = (event(
+            """{"event":"session_updated","session":{"id":"s1","agent":"claude","title":"demo","cwd":"/repo","source_path":"/p.jsonl","updated_at_ms":1000,"working":false,"board_pulse":{"board":null,"loop_name":null,"loop_every":null}}}""",
+        ) as MultibotProtocol.Event.SessionUpdated).session.boardPulse
+        assertEquals(BoardPulse(), nullStrings)
     }
 }
