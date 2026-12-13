@@ -45,6 +45,7 @@ class BoardPulseUiTest {
         }
     }
 
+    @Composable
     private fun bar(session: TmuxSession, onBoardPulse: (() -> Unit)? = null) {
         ReaderTopBar(
             session = session,
@@ -102,7 +103,7 @@ class BoardPulseUiTest {
     @Test
     fun sheetBreaksThePulseDownAndCloses() {
         var dismissals = 0
-        compose.setContent { BoardPulseSheet(pulse) { dismissals++ } }
+        render { BoardPulseSheet(pulse) { dismissals++ } }
         sheetText("Board 14063").assertIsDisplayed()
         sheetText("Open: 2 (Todo 1, Doing 1, Review 0, Other 0)").assertIsDisplayed()
         sheetText("Done (1h / 3h / 12h): 0 / 1 / 3").assertIsDisplayed()
