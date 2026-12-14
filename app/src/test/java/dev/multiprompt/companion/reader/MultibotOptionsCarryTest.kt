@@ -97,7 +97,7 @@ class MultibotOptionsCarryTest {
     }
 
     @Test fun liveModelsSurviveASwitchAndKeepTheirDaemonLabel() {
-        val carried = MultibotOptions.carryOptionsTo("codex", MultibotSessionOptions(model = "opus", effort = "high"), emptyList(), null, liveModels)
+        val carried = MultibotOptions.carryOptionsTo("codex", MultibotSessionOptions(model = "gpt-6.2-sol", effort = "high"), emptyList(), null, liveModels)
         assertEquals("gpt-6.2-sol", carried.first.model)
         assertEquals("high", carried.first.effort)
         assertEquals(
