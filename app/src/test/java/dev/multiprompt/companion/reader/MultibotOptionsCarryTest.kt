@@ -59,4 +59,54 @@ class MultibotOptionsCarryTest {
         assertEquals(MultibotSessionOptions(model = null, effort = null, permission = "auto"), downToCursor.first)
         assertEquals(listOf("Effort"), downToCursor.second)
     }
+
+    private val liveModels = listOf(
+        MultibotModelChoice("codex", "gpt-6.2-sol", "GPT-6.2-Sol"),
+        MultibotModelChoice("codex", "gpt-6.1-sol", "GPT-6.1 Sol"),
+        MultibotModelChoice("claude", "claude-opus-5-5", "Opus 5.5"),
+        MultibotModelChoice("codex", "gpt-6.2-sol", "GPT-6.2-Sol again"),
+        MultibotModelChoice("codex", "", "No id"),
+    )
+
+    @Test fun liveHostModelsWinInDaemonOrderWithoutDuplicates() {
+        assertEquals(
+            listOf("GPT-6.2-Sol" to "gpt-6.2-sol", "GPT-6.1 Sol" to "gpt-6.1-sol"),
+            MultibotOptions.modelChoices("codex", emptyList(), liveModels).map { it.label to it.id },
+        )
+        assertEquals(
+            listOf("Opus 5.5" to "claude-opus-5-5"),
+            MultibotOptions.modelChoices("claude", piHarnesses, liveModels).map { it.label to it.id },
+        )
+        assertEquals(
+            listOf("pi-35" to "pi-35", "No label" to "pi-unlabelled"),
+            MultibotOptions.modelChoices("pi", emptyList(), listOf(
+                MultibotModelChoice("pi", "pi-35", ""),
+                MultibotModelChoice("pi", "pi-unlabelled", "No label"),
+            )).map { it.label to it.id },
+        )
+    }
+
+    @Test fun providersWithoutLiveModelsKeepTheBuiltInAliases() {
+        assertEquals(
+            listOf("Opus" to "opus", "Sonnet" to "sonnet", "Fable" to "fable", "Haiku" to "haiku"),
+            MultibotOptions.modelChoices("claude", emptyList(), liveModels.filter { it.agent == "pi" }).map { it.label to it.id },
+        )
+        assertEquals("gemini-4-neon", MultibotOptions.modelChoices("antigravity", emptyList(), liveModels).first().id)
+        assertEquals(listOf("pi-35", "pi-5"), MultibotOptions.modelChoices("pi", piHarnesses, liveModels).map { it.id })
+        assertTrue(MultibotOptions.modelChoices("cursor", emptyList(), liveModels).isEmpty())
+    }
+
+    @Test fun liveModelsSurviveASwitchAndKeepTheirDaemonLabel() {
+        val carried = MultibotOptions.carryOptionsTo("codex", MultibotSessionOptions(model = "gpt-6.2-sol", effort = "high"), emptyList(), null, liveModels)
+        assertEquals("gpt-6.2-sol", carried.first.model)
+        assertEquals("high", carried.first.effort)
+        assertEquals(
+            "gpt-6.1-sol",
+            MultibotOptions.carryOptionsTo("codex", MultibotSessionOptions(), emptyList(), "gpt-6.1-sol", liveModels).first.model,
+        )
+        assertNull(MultibotOptions.carryOptionsTo("codex", MultibotSessionOptions(model = "gpt-5.4"), emptyList(), null, liveModels).first.model)
+        assertNull(MultibotOptions.carryOptionsTo("codex", MultibotSessionOptions(), emptyList(), "gpt-5.4", liveModels).first.model)
+        assertEquals("GPT-6.2-Sol", MultibotOptions.modelLabel("codex", MultibotSessionOptions(model = "gpt-6.2-sol"), null, emptyList(), liveModels))
+        assertEquals("gpt-6.2-sol", MultibotOptions.modelLabel("codex", MultibotSessionOptions(model = "gpt-6.2-sol")))
+    }
 }

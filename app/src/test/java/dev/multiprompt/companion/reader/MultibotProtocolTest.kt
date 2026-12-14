@@ -243,6 +243,29 @@ class MultibotProtocolTest {
             ),
             harnesses.choices,
         )
+        assertTrue(harnesses.models.isEmpty())
+    }
+
+    @Test fun harnessesEventCarriesTheLiveModelsEveryProviderOffers(): Unit {
+        val harnesses = event(
+            """{"event":"harnesses","choices":[{"agent":"claude","label":"Claude"}],"models":[""" +
+                """{"agent":"codex","id":"gpt-6.2-sol","label":"GPT-6.2-Sol"},""" +
+                """{"agent":"claude","id":"claude-opus-5-5","label":"Opus 5.5"},""" +
+                """{"agent":"antigravity","id":"gemini-4-neon","label":"Gemini 4 Neon"},""" +
+                """{"agent":"pi","id":"pi-35","label":"Pi 3.5"},""" +
+                """{"agent":"pi","id":"pi-5"}]}""",
+        ) as MultibotProtocol.Event.Harnesses
+        assertEquals(
+            listOf(
+                MultibotModelChoice("codex", "gpt-6.2-sol", "GPT-6.2-Sol"),
+                MultibotModelChoice("claude", "claude-opus-5-5", "Opus 5.5"),
+                MultibotModelChoice("antigravity", "gemini-4-neon", "Gemini 4 Neon"),
+                MultibotModelChoice("pi", "pi-35", "Pi 3.5"),
+                MultibotModelChoice("pi", "pi-5", "pi-5"),
+            ),
+            harnesses.models,
+        )
+        assertEquals(listOf(MultibotHarnessChoice("claude", null, "Claude")), harnesses.choices)
     }
 
     @Test fun waveThreeSwitchAndCrossSessionRequestsMatchTheRustWire(): Unit {

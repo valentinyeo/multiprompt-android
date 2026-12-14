@@ -185,6 +185,8 @@ class SessionReaderConnection(
     private val harnessesRunning = AtomicBoolean(false)
     private val _harnesses = MutableStateFlow<List<MultibotHarnessChoice>>(emptyList())
     val harnesses: StateFlow<List<MultibotHarnessChoice>> = _harnesses.asStateFlow()
+    private val _harnessModels = MutableStateFlow<List<MultibotModelChoice>>(emptyList())
+    val harnessModels: StateFlow<List<MultibotModelChoice>> = _harnessModels.asStateFlow()
 
     val multibot: Boolean get() = host.backend == dev.multiprompt.companion.model.HostBackend.MULTIBOT
     var multibotSession: dev.multiprompt.companion.model.TmuxSession? = multibotSession
@@ -364,11 +366,17 @@ class SessionReaderConnection(
     }
 
     fun loadHarnesses() {
+        loadHarnesses { it.listHarnessesCatalog() }
+    }
+
+    internal fun loadHarnesses(fetch: suspend (MultibotConnection) -> MultibotProtocol.Event.Harnesses) {
         val connection = multibotConnection ?: return
         if (!multibot || agent == AgentKind.OTHER || !harnessesRunning.compareAndSet(false, true)) return
         scope.launch {
             try {
-                _harnesses.value = connection.listHarnesses()
+                val catalog = fetch(connection)
+                _harnesses.value = catalog.choices
+                _harnessModels.value = catalog.models
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -742,7 +750,7 @@ class SessionReaderConnection(
     }
 
     fun carryMultibotOptions(targetAgent: String, harnesses: List<MultibotHarnessChoice> = emptyList(), targetModel: String? = null): List<String> {
-        val (carried, dropped) = MultibotOptions.carryOptionsTo(targetAgent, _state.value.multibotOptions, harnesses, targetModel)
+        val (carried, dropped) = MultibotOptions.carryOptionsTo(targetAgent, _state.value.multibotOptions, harnesses, targetModel, _harnessModels.value)
         _state.update { it.copy(multibotOptions = carried) }
         return dropped
     }
@@ -754,6 +762,7 @@ class SessionReaderConnection(
         multibotHistory = null
         _chatHistorySource.value = null
         _harnesses.value = emptyList()
+        _harnessModels.value = emptyList()
         _state.update { it.copy(nativeSkills = emptyList(), skillsError = null, pendingPermissions = emptyList(), respondingPermissionId = null) }
         chatHistory(agent, session.workingDirectory)
         loadMultibotCommands()
