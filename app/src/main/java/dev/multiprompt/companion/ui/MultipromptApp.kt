@@ -5326,6 +5326,7 @@ internal fun ReaderScreen(
                         options = reader.multibotOptions,
                         harnesses = multibotHarnesses,
                         models = multibotModels,
+                        sessionModel = session.multibotModel,
                         workers = session.multibotSubworkers.size,
                         fullAccessDisabled = MultibotOptions.fullAccessDisabled(session),
                         hostPermission = session.multibotEffectivePermission,
@@ -7105,9 +7106,16 @@ internal fun MultibotOptionsPanel(
     fullAccessDisabled: Boolean = false,
     hostPermission: String? = null,
     models: List<MultibotModelChoice> = emptyList(),
+    sessionModel: String? = null,
 ) {
     val caps = MultibotOptions.capabilities(agent)
     val modelsList = remember(agent, harnesses, models) { MultibotOptions.modelChoices(agent, harnesses, models) }
+    val activeModel = MultibotOptions.effectiveModel(agent, options, sessionModel, modelsList)
+    val displayedModels = if (activeModel != null && modelsList.none { it.id.equals(activeModel, ignoreCase = true) }) {
+        modelsList + MultibotOptions.ModelChoice(activeModel, activeModel)
+    } else {
+        modelsList
+    }
     val permissionPills = MultibotOptions.composerPermissionChoices
     val effectivePermission = MultibotOptions.effectivePermission(options, fullAccessDisabled, hostPermission)
     Column(
@@ -7117,10 +7125,10 @@ internal fun MultibotOptionsPanel(
         if (caps.model || modelsList.isNotEmpty()) {
             KitSectionLabel("Model")
             KitRowPills(Modifier.testTag("options-model-pills")) {
-                modelsList.forEach { model ->
+                displayedModels.forEach { model ->
                     KitOptionPill(
                         text = model.label,
-                        selected = options.model == model.id,
+                        selected = activeModel != null && activeModel.equals(model.id, ignoreCase = true),
                         onClick = { onSelect(MultibotOptions.toggleModel(options, model.id)) },
                     )
                 }
