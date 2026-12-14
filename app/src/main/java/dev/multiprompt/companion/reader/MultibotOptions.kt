@@ -9,7 +9,7 @@ object MultibotOptions {
 
     data class Capabilities(val model: Boolean, val effort: Boolean, val maxEffort: Boolean, val permission: Boolean)
 
-    data class ModelChoice(val label: String, val id: String)
+    data class ModelChoice(val label: String, val id: String, val isDefault: Boolean = false)
 
     data class Choice<T>(val label: String, val value: T?)
     private val FULL = Capabilities(model = true, effort = true, maxEffort = true, permission = true)
@@ -83,8 +83,26 @@ object MultibotOptions {
         models: List<MultibotModelChoice> = emptyList(),
     ): List<ModelChoice> {
         val live = models.filter { it.agent == agent && it.id.isNotBlank() }.distinctBy { it.id }
-        if (live.isNotEmpty()) return live.map { ModelChoice(it.label.ifBlank { it.id }, it.id) }
+        if (live.isNotEmpty()) return live.map { ModelChoice(it.label.ifBlank { it.id }, it.id, it.isDefault) }
         return builtInModelChoices(agent, harnesses)
+    }
+
+    fun effectiveModel(
+        agent: String,
+        options: MultibotSessionOptions,
+        sessionModel: String?,
+        models: List<ModelChoice>,
+    ): String? {
+        options.model?.let { return it }
+        if (!sessionModel.isNullOrBlank()) {
+            models.firstOrNull { it.id.equals(sessionModel, ignoreCase = true) }?.let { return it.id }
+            val lower = sessionModel.lowercase()
+            builtInModelChoices(agent, emptyList())
+                .firstOrNull { lower.contains(it.id) || lower.contains(it.label.lowercase()) }
+                ?.let { return it.id }
+            return sessionModel
+        }
+        return models.firstOrNull { it.isDefault }?.id
     }
 
     private fun builtInModelChoices(agent: String, harnesses: List<MultibotHarnessChoice>): List<ModelChoice> = when (agent) {
@@ -175,8 +193,8 @@ object MultibotOptions {
         models: List<MultibotModelChoice> = emptyList(),
     ): String {
         options.model?.let { return modelLabel(agent, it, harnesses, models) }
-        session?.model?.let { return it }
-        return "System default"
+        session?.model?.takeIf { it.isNotBlank() }?.let { return modelLabel(agent, it, harnesses, models) }
+        return modelChoices(agent, harnesses, models).firstOrNull { it.isDefault }?.label ?: "System default"
     }
 
     private fun modelLabel(agent: String, id: String, harnesses: List<MultibotHarnessChoice>, models: List<MultibotModelChoice>): String =

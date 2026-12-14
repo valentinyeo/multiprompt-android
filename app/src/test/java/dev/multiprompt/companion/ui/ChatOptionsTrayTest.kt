@@ -192,6 +192,80 @@ class ChatOptionsTrayTest {
         compose.runOnIdle { assertNull(selected.model) }
     }
 
+    @Test fun theHostDefaultModelIsHighlightedEvenWhenItIsNotFirst() {
+        var selected by mutableStateOf(MultibotSessionOptions())
+        render {
+            MultibotOptionsPanel(
+                agent = "codex",
+                options = selected,
+                harnesses = emptyList(),
+                workers = 0,
+                onSelect = { selected = it },
+                onAddImage = {},
+                onAddFile = {},
+                onSwitchAi = {},
+                onWorkers = {},
+                models = listOf(
+                    MultibotModelChoice("codex", "gpt-6.3-astra", "GPT-6.3 Astra"),
+                    MultibotModelChoice("codex", "gpt-6.1-sol", "GPT-6.1 Sol", isDefault = true),
+                ),
+            )
+        }
+        compose.onNodeWithText("GPT-6.1 Sol").assertIsSelected()
+        compose.onNodeWithText("GPT-6.3 Astra").assertIsNotSelected()
+        compose.onNodeWithText("GPT-6.1 Sol").performClick()
+        compose.runOnIdle { assertEquals("gpt-6.1-sol", selected.model) }
+    }
+
+    @Test fun theSessionReportedModelBeatsTheHostDefault() {
+        var selected by mutableStateOf(MultibotSessionOptions())
+        render {
+            MultibotOptionsPanel(
+                agent = "codex",
+                options = selected,
+                harnesses = emptyList(),
+                workers = 0,
+                onSelect = { selected = it },
+                onAddImage = {},
+                onAddFile = {},
+                onSwitchAi = {},
+                onWorkers = {},
+                models = listOf(
+                    MultibotModelChoice("codex", "gpt-6.1-sol", "GPT-6.1 Sol", isDefault = true),
+                    MultibotModelChoice("codex", "gpt-6.3-astra", "GPT-6.3 Astra"),
+                ),
+                sessionModel = "gpt-6.3-astra",
+            )
+        }
+        compose.onNodeWithText("GPT-6.3 Astra").assertIsSelected()
+        compose.onNodeWithText("GPT-6.1 Sol").assertIsNotSelected()
+        compose.onNodeWithText("GPT-6.3 Astra").performClick()
+        compose.runOnIdle { assertEquals("gpt-6.3-astra", selected.model) }
+    }
+
+    @Test fun aSessionModelTheHostNoLongerListsStillGetsItsOwnPill() {
+        var selected by mutableStateOf(MultibotSessionOptions())
+        render {
+            MultibotOptionsPanel(
+                agent = "codex",
+                options = selected,
+                harnesses = emptyList(),
+                workers = 0,
+                onSelect = { selected = it },
+                onAddImage = {},
+                onAddFile = {},
+                onSwitchAi = {},
+                onWorkers = {},
+                models = listOf(MultibotModelChoice("codex", "gpt-6.3-astra", "GPT-6.3 Astra")),
+                sessionModel = "gpt-5.2-legacy",
+            )
+        }
+        compose.onNodeWithText("gpt-5.2-legacy").assertIsDisplayed().assertIsSelected()
+        compose.onNodeWithText("GPT-6.3 Astra").assertIsNotSelected()
+        compose.onNodeWithText("gpt-5.2-legacy").performClick()
+        compose.runOnIdle { assertEquals("gpt-5.2-legacy", selected.model) }
+    }
+
     @Test fun optionsPanelKeepsAddImageAddFileSwitchAiAndWorkersReachable() {
         var images = 0
         var files = 0

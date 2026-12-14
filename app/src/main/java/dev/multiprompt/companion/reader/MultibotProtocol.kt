@@ -246,7 +246,10 @@ object MultibotProtocol {
 
     private fun modelChoice(j: JSONObject): MultibotModelChoice {
         val id = j.getString("id")
-        return MultibotModelChoice(agent = j.getString("agent"), id = id, label = j.string("label") ?: id)
+        return MultibotModelChoice(
+            agent = j.getString("agent"), id = id, label = j.string("label") ?: id,
+            isDefault = j.optBoolean("is_default", false),
+        )
     }
 
     private fun permissionPrompt(j: JSONObject) = MultibotPermissionPrompt(
@@ -456,7 +459,7 @@ data class MultibotSlashCommand(
 
 data class MultibotHarnessChoice(val agent: String, val model: String? = null, val label: String)
 
-data class MultibotModelChoice(val agent: String, val id: String, val label: String)
+data class MultibotModelChoice(val agent: String, val id: String, val label: String, val isDefault: Boolean = false)
 
 data class MultibotHandoverTurn(val role: String, val text: String)
 

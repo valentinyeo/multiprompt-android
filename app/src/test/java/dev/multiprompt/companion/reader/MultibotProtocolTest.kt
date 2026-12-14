@@ -268,6 +268,23 @@ class MultibotProtocolTest {
         assertEquals(listOf(MultibotHarnessChoice("claude", null, "Claude")), harnesses.choices)
     }
 
+    @Test fun harnessesModelsCarryTheHostDefaultFlag(): Unit {
+        val harnesses = event(
+            """{"event":"harnesses","choices":[],"models":[""" +
+                """{"agent":"codex","id":"gpt-6.1-sol","label":"GPT-6.1 Sol","is_default":true},""" +
+                """{"agent":"codex","id":"gpt-6.3-astra","label":"GPT-6.3 Astra"}]}""",
+        ) as MultibotProtocol.Event.Harnesses
+        assertEquals(
+            listOf(
+                MultibotModelChoice("codex", "gpt-6.1-sol", "GPT-6.1 Sol", isDefault = true),
+                MultibotModelChoice("codex", "gpt-6.3-astra", "GPT-6.3 Astra"),
+            ),
+            harnesses.models,
+        )
+        assertTrue(harnesses.models.first().isDefault)
+        assertFalse(harnesses.models.last().isDefault)
+    }
+
     @Test fun waveThreeSwitchAndCrossSessionRequestsMatchTheRustWire(): Unit {
         val summary = MultibotSessionSummary(
             id = "s1", agent = "antigravity", title = "My chat", cwd = "/repo", sourcePath = "/p.jsonl",

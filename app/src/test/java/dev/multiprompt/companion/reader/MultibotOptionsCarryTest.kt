@@ -109,4 +109,51 @@ class MultibotOptionsCarryTest {
         assertEquals("GPT-6.2-Sol", MultibotOptions.modelLabel("codex", MultibotSessionOptions(model = "gpt-6.2-sol"), null, emptyList(), liveModels))
         assertEquals("gpt-6.2-sol", MultibotOptions.modelLabel("codex", MultibotSessionOptions(model = "gpt-6.2-sol")))
     }
+
+    private val defaultedModels = listOf(
+        MultibotOptions.ModelChoice("GPT-6.3 Astra", "gpt-6.3-astra"),
+        MultibotOptions.ModelChoice("GPT-6.1 Sol", "gpt-6.1-sol", isDefault = true),
+    )
+
+    @Test fun effectiveModelPrefersExplicitThenSessionThenTheHostDefault() {
+        assertEquals(
+            "gpt-6.3-astra",
+            MultibotOptions.effectiveModel("codex", MultibotSessionOptions(model = "gpt-6.3-astra"), "gpt-6.1-sol", defaultedModels),
+        )
+        assertEquals("gpt-6.1-sol", MultibotOptions.effectiveModel("codex", MultibotSessionOptions(), "gpt-6.1-sol", defaultedModels))
+        assertEquals("gpt-6.1-sol", MultibotOptions.effectiveModel("codex", MultibotSessionOptions(), "   ", defaultedModels))
+        assertEquals("gpt-6.1-sol", MultibotOptions.effectiveModel("codex", MultibotSessionOptions(), null, defaultedModels))
+        assertNull(
+            MultibotOptions.effectiveModel(
+                "codex",
+                MultibotSessionOptions(),
+                null,
+                listOf(MultibotOptions.ModelChoice("GPT-6.3 Astra", "gpt-6.3-astra")),
+            ),
+        )
+    }
+
+    @Test fun anExactSessionModelBeatsAContainingAlias() {
+        assertEquals(
+            "gpt-6.2-sol",
+            MultibotOptions.effectiveModel("codex", MultibotSessionOptions(), "GPT-6.2-SOL", liveModels.map { MultibotOptions.ModelChoice(it.label, it.id) }),
+        )
+        assertEquals("gpt-6.1-sol", MultibotOptions.effectiveModel("codex", MultibotSessionOptions(), "openai/gpt-6.1-sol-preview", emptyList()))
+        assertEquals("opus", MultibotOptions.effectiveModel("claude", MultibotSessionOptions(), "Opus latest", emptyList()))
+        assertEquals("some-unknown-model", MultibotOptions.effectiveModel("codex", MultibotSessionOptions(), "some-unknown-model", emptyList()))
+    }
+
+    @Test fun theModelLabelFallsBackToTheHostDefaultAndTheSessionModel() {
+        val reported = MultibotSessionSummary("s1", "codex", "demo", "/repo", "/p.jsonl", 1000, false, model = "gpt-6.1-sol")
+        val defaultModels = listOf(
+            MultibotModelChoice("codex", "gpt-6.3-astra", "GPT-6.3 Astra"),
+            MultibotModelChoice("codex", "gpt-6.1-sol", "GPT-6.1 Sol", isDefault = true),
+        )
+        assertEquals("GPT-6.1 Sol", MultibotOptions.modelLabel("codex", MultibotSessionOptions(), null, emptyList(), defaultModels))
+        assertEquals("System default", MultibotOptions.modelLabel("codex", MultibotSessionOptions()))
+        assertEquals("System default", MultibotOptions.modelLabel("codex", MultibotSessionOptions(), reported.copy(model = null)))
+        assertEquals("System default", MultibotOptions.modelLabel("codex", MultibotSessionOptions(), reported.copy(model = " ")))
+        assertEquals("GPT-6.1 Sol", MultibotOptions.modelLabel("codex", MultibotSessionOptions(), reported, emptyList(), liveModels))
+        assertEquals("GPT-6.1-SOL", MultibotOptions.modelLabel("codex", MultibotSessionOptions(), reported.copy(model = "GPT-6.1-SOL"), emptyList(), liveModels))
+    }
 }

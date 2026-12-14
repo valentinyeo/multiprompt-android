@@ -1,0 +1,1 @@
+Android: Highlight host default model and session model in chat options
