@@ -26,6 +26,7 @@ object MultibotOptions {
         current: MultibotSessionOptions,
         harnesses: List<MultibotHarnessChoice> = emptyList(),
         targetModel: String? = null,
+        models: List<MultibotModelChoice> = emptyList(),
     ): Pair<MultibotSessionOptions, List<String>> {
         val caps = capabilities(targetAgent)
         var carried = current
@@ -33,7 +34,7 @@ object MultibotOptions {
         if (!caps.model) {
             carried = carried.copy(model = null)
         } else {
-            val offered = modelChoices(targetAgent, harnesses).map { it.id }
+            val offered = modelChoices(targetAgent, harnesses, models).map { it.id }
             val target = wireModel(targetModel)
             val picked = wireModel(carried.model)
             val next = when {
@@ -76,11 +77,22 @@ object MultibotOptions {
         permission = options.permission.takeUnless { it == FULL_ACCESS && fullAccessDisabled(session) },
     ).takeUnless { it.isEmpty }
 
-    fun modelChoices(agent: String, harnesses: List<MultibotHarnessChoice> = emptyList()): List<ModelChoice> = when (agent) {
+    fun modelChoices(
+        agent: String,
+        harnesses: List<MultibotHarnessChoice> = emptyList(),
+        models: List<MultibotModelChoice> = emptyList(),
+    ): List<ModelChoice> {
+        val live = models.filter { it.agent == agent && it.id.isNotBlank() }.distinctBy { it.id }
+        if (live.isNotEmpty()) return live.map { ModelChoice(it.label.ifBlank { it.id }, it.id) }
+        return builtInModelChoices(agent, harnesses)
+    }
+
+    private fun builtInModelChoices(agent: String, harnesses: List<MultibotHarnessChoice>): List<ModelChoice> = when (agent) {
         "claude" -> listOf(
             ModelChoice("Opus", "opus"),
             ModelChoice("Sonnet", "sonnet"),
             ModelChoice("Fable", "fable"),
+            ModelChoice("Haiku", "haiku"),
         )
         "codex" -> listOf(
             ModelChoice("GPT-6.1 Sol", "gpt-6.1-sol"),
@@ -155,14 +167,20 @@ object MultibotOptions {
     fun effortLabel(options: MultibotSessionOptions, session: MultibotSessionSummary? = null): String =
         options.effort ?: session?.effort ?: "Medium"
 
-    fun modelLabel(agent: String, options: MultibotSessionOptions, session: MultibotSessionSummary? = null, harnesses: List<MultibotHarnessChoice> = emptyList()): String {
-        options.model?.let { return modelLabel(agent, it, harnesses) }
+    fun modelLabel(
+        agent: String,
+        options: MultibotSessionOptions,
+        session: MultibotSessionSummary? = null,
+        harnesses: List<MultibotHarnessChoice> = emptyList(),
+        models: List<MultibotModelChoice> = emptyList(),
+    ): String {
+        options.model?.let { return modelLabel(agent, it, harnesses, models) }
         session?.model?.let { return it }
         return "System default"
     }
 
-    private fun modelLabel(agent: String, id: String, harnesses: List<MultibotHarnessChoice>): String =
-        modelChoices(agent, harnesses).firstOrNull { it.id == id }?.label ?: id
+    private fun modelLabel(agent: String, id: String, harnesses: List<MultibotHarnessChoice>, models: List<MultibotModelChoice>): String =
+        modelChoices(agent, harnesses, models).firstOrNull { it.id == id }?.label ?: id
 
     fun permissionLabel(options: MultibotSessionOptions): String =
         permissionChoices.firstOrNull { it.value == options.permission }?.label ?: DEFAULT_PERMISSION_LABEL

@@ -78,7 +78,7 @@ object MultibotProtocol {
         data class SessionInterrupted(val sessionId: String, val ok: Boolean, val detail: String) : Event
         data class SessionSpawned(val session: MultibotSessionSummary) : Event
         data class Commands(val agent: String, val cwd: String?, val items: List<MultibotSlashCommand>) : Event
-        data class Harnesses(val choices: List<MultibotHarnessChoice>) : Event
+        data class Harnesses(val choices: List<MultibotHarnessChoice>, val models: List<MultibotModelChoice> = emptyList()) : Event
         data class HarnessSwitched(val previous: MultibotSessionSummary, val session: MultibotSessionSummary) : Event
         data class PermissionRequest(val prompt: MultibotPermissionPrompt) : Event
         data class PermissionResolved(val sessionId: String, val requestId: String) : Event
@@ -215,7 +215,7 @@ object MultibotProtocol {
             "session_interrupted" -> Event.SessionInterrupted(json.getString("session_id"), json.optBoolean("ok"), json.optString("detail"))
             "session_spawned" -> Event.SessionSpawned(summary(json.getJSONObject("session")))
             "commands" -> Event.Commands(json.getString("agent"), json.string("cwd"), json.objects("items", ::slashCommand))
-            "harnesses" -> Event.Harnesses(json.objects("choices", ::harnessChoice))
+            "harnesses" -> Event.Harnesses(json.objects("choices", ::harnessChoice), json.objects("models", ::modelChoice))
             "harness_switched" -> Event.HarnessSwitched(summary(json.getJSONObject("previous")), summary(json.getJSONObject("session")))
             "permission_request" -> Event.PermissionRequest(permissionPrompt(json.getJSONObject("prompt")))
             "permission_resolved" -> Event.PermissionResolved(json.getString("session_id"), json.getString("request_id"))
@@ -243,6 +243,11 @@ object MultibotProtocol {
     private fun harnessChoice(j: JSONObject) = MultibotHarnessChoice(
         agent = j.getString("agent"), model = j.string("model"), label = j.getString("label"),
     )
+
+    private fun modelChoice(j: JSONObject): MultibotModelChoice {
+        val id = j.getString("id")
+        return MultibotModelChoice(agent = j.getString("agent"), id = id, label = j.string("label") ?: id)
+    }
 
     private fun permissionPrompt(j: JSONObject) = MultibotPermissionPrompt(
         sessionId = j.getString("session_id"), requestId = j.getString("request_id"), agent = j.optString("agent"),
@@ -450,6 +455,8 @@ data class MultibotSlashCommand(
 )
 
 data class MultibotHarnessChoice(val agent: String, val model: String? = null, val label: String)
+
+data class MultibotModelChoice(val agent: String, val id: String, val label: String)
 
 data class MultibotHandoverTurn(val role: String, val text: String)
 

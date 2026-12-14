@@ -344,8 +344,10 @@ class MultibotConnection internal constructor(
     suspend fun listCommands(agent: String, cwd: String?): List<MultibotSlashCommand> =
         (request(MultibotProtocol.Request.ListCommands(agent, cwd)) { it is MultibotProtocol.Event.Commands } as MultibotProtocol.Event.Commands).items
 
-    suspend fun listHarnesses(): List<MultibotHarnessChoice> =
-        (request(MultibotProtocol.Request.ListHarnesses) { it is MultibotProtocol.Event.Harnesses } as MultibotProtocol.Event.Harnesses).choices
+    suspend fun listHarnessesCatalog(): MultibotProtocol.Event.Harnesses =
+        request(MultibotProtocol.Request.ListHarnesses) { it is MultibotProtocol.Event.Harnesses } as MultibotProtocol.Event.Harnesses
+
+    suspend fun listHarnesses(): List<MultibotHarnessChoice> = listHarnessesCatalog().choices
 
     suspend fun switchHarness(
         session: MultibotSessionSummary,

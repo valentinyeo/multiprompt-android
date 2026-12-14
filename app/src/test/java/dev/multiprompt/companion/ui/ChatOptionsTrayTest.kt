@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import dev.multiprompt.companion.model.SessionWorker
 import dev.multiprompt.companion.model.TmuxSession
+import dev.multiprompt.companion.reader.MultibotModelChoice
 import dev.multiprompt.companion.reader.MultibotOptions
 import dev.multiprompt.companion.reader.MultibotQueuedPrompt
 import dev.multiprompt.companion.reader.MultibotSessionOptions
@@ -158,6 +159,37 @@ class ChatOptionsTrayTest {
         compose.runOnIdle { assertNull(selected.effort) }
         compose.onNodeWithText("Sonnet").performClick()
         compose.runOnIdle { assertEquals("sonnet", selected.model) }
+    }
+
+    @Test fun optionsPanelOffersTheLiveModelsTheHostDiscovered() {
+        var selected by mutableStateOf(MultibotSessionOptions())
+        render {
+            MultibotOptionsPanel(
+                agent = "codex",
+                options = selected,
+                harnesses = emptyList(),
+                workers = 0,
+                onSelect = { selected = it },
+                onAddImage = {},
+                onAddFile = {},
+                onSwitchAi = {},
+                onWorkers = {},
+                models = listOf(
+                    MultibotModelChoice("codex", "gpt-6.2-sol", "GPT-6.2-Sol"),
+                    MultibotModelChoice("codex", "gpt-6.2-terra", "GPT-6.2 Terra"),
+                    MultibotModelChoice("claude", "claude-opus-5-5", "Opus 5.5"),
+                ),
+            )
+        }
+        compose.onNodeWithText("GPT-6.2-Sol").assertIsDisplayed()
+        compose.onNodeWithText("Opus 5.5").assertDoesNotExist()
+        compose.onNodeWithText("GPT-6.1 Sol").assertDoesNotExist()
+        compose.onNodeWithText("GPT-6.2-Sol").performClick()
+        compose.runOnIdle { assertEquals("gpt-6.2-sol", selected.model) }
+        compose.onNodeWithText("GPT-6.2-Sol").assertIsSelected()
+        compose.onNodeWithText("GPT-6.2 Terra").assertExists().assertIsNotSelected()
+        compose.onNodeWithText("GPT-6.2-Sol").performClick()
+        compose.runOnIdle { assertNull(selected.model) }
     }
 
     @Test fun optionsPanelKeepsAddImageAddFileSwitchAiAndWorkersReachable() {

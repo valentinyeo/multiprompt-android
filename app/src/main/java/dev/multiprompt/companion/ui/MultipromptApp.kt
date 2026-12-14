@@ -19,6 +19,7 @@ import dev.multiprompt.companion.reader.ChatHistoryProtocol
 import dev.multiprompt.companion.reader.MessageIdentity
 import dev.multiprompt.companion.reader.MultibotHarnessChoice
 import dev.multiprompt.companion.reader.MultibotMentions
+import dev.multiprompt.companion.reader.MultibotModelChoice
 import dev.multiprompt.companion.reader.MultibotOptions
 import dev.multiprompt.companion.reader.MultibotQueuedPrompt
 import dev.multiprompt.companion.reader.MultibotSessionOptions
@@ -4037,6 +4038,7 @@ internal fun ReaderScreen(
     }
     var showToolCalls by remember(session.hostId, session.name) { mutableStateOf(false) }
     val multibotHarnesses by connection.harnesses.collectAsState()
+    val multibotModels by connection.harnessModels.collectAsState()
     var multibotOptionsOpen by remember(connection) { mutableStateOf(false) }
     var apiKeyDialogVisible by remember(connection) { mutableStateOf(false) }
     val screenPalette = palette ?: PaletteActions(
@@ -5323,6 +5325,7 @@ internal fun ReaderScreen(
                         agent = session.multibotAgent,
                         options = reader.multibotOptions,
                         harnesses = multibotHarnesses,
+                        models = multibotModels,
                         workers = session.multibotSubworkers.size,
                         fullAccessDisabled = MultibotOptions.fullAccessDisabled(session),
                         hostPermission = session.multibotEffectivePermission,
@@ -7101,19 +7104,20 @@ internal fun MultibotOptionsPanel(
     modifier: Modifier = Modifier,
     fullAccessDisabled: Boolean = false,
     hostPermission: String? = null,
+    models: List<MultibotModelChoice> = emptyList(),
 ) {
     val caps = MultibotOptions.capabilities(agent)
-    val models = remember(agent, harnesses) { MultibotOptions.modelChoices(agent, harnesses) }
+    val modelsList = remember(agent, harnesses, models) { MultibotOptions.modelChoices(agent, harnesses, models) }
     val permissionPills = MultibotOptions.composerPermissionChoices
     val effectivePermission = MultibotOptions.effectivePermission(options, fullAccessDisabled, hostPermission)
     Column(
         modifier.fillMaxWidth().kitSurface(Kit.CardShape).padding(horizontal = Kit.SideChange, vertical = Kit.ControlGap),
         verticalArrangement = Arrangement.spacedBy(Kit.ControlGap),
     ) {
-        if (caps.model) {
+        if (caps.model || modelsList.isNotEmpty()) {
             KitSectionLabel("Model")
             KitRowPills(Modifier.testTag("options-model-pills")) {
-                models.forEach { model ->
+                modelsList.forEach { model ->
                     KitOptionPill(
                         text = model.label,
                         selected = options.model == model.id,
