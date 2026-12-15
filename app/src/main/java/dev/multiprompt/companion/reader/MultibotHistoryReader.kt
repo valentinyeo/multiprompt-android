@@ -104,17 +104,21 @@ class MultibotHistoryReader(
     }
 
     private suspend fun loadOlderWhileAtTop() {
+        var consecutiveErrors = 0
         while (coroutineContext.isActive && canLoadOlder()) {
             val history = _state.value.history
             val page = try {
-                connection.readOlderHistory(session, history.start, knownProbe = history.probe.takeIf { it.isNotBlank() })
+                connection.readOlderHistory(session, history.start)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 _state.update { it.copy(connectionError = failure.message ?: "Could not load older messages") }
+                consecutiveErrors++
+                if (consecutiveErrors > MAX_OLDER_RETRIES) return
                 delay(RETRY_BACKOFF_MS)
-                return
+                continue
             }
+            consecutiveErrors = 0
             _state.update { it.copy(history = it.history.applyMultibot(session.hostId, page, older = true), connectionError = null) }
             if (_state.value.history.start >= history.start) return
         }
@@ -142,5 +146,6 @@ class MultibotHistoryReader(
 
     private companion object {
         const val RETRY_BACKOFF_MS = 1_000L
+        const val MAX_OLDER_RETRIES = 2
     }
 }
