@@ -2,6 +2,7 @@ package dev.multiprompt.companion.data
 
 import dev.multiprompt.companion.account.AccountLayout
 import dev.multiprompt.companion.account.AccountTab
+import dev.multiprompt.companion.account.SyncFrequentActivity
 import dev.multiprompt.companion.model.HostProfile
 import dev.multiprompt.companion.model.TmuxSession
 import org.junit.Assert.assertEquals
@@ -263,5 +264,44 @@ class SessionSearchTest {
         val busy = session.copy(name = "b", lastActivityEpochSeconds = 9_999, outputActivityEpochSeconds = 9_999)
 
         assertEquals(listOf("a", "b"), SessionSearch.newestFirst(listOf(busy, quiet)).map { it.name })
+    }
+
+    @Test
+    fun multibotHumanInputAndSyncedVisitsLiftTheChatAheadOfOlderReplies() {
+        val olderReply = multibot("older", 100_000).copy(multibotLastAssistantMs = 100_000)
+        val humanInput = multibot("human", 50_000).copy(multibotLastAssistantMs = 50_000, multibotLastHumanInputMs = 200_000)
+        assertEquals(listOf("human", "older"), SessionSearch.newestFirst(listOf(olderReply, humanInput)).map { it.name })
+
+        val visited = multibot("visited", 10_000).copy(multibotLastAssistantMs = 10_000)
+        assertEquals(listOf("older", "visited"), SessionSearch.newestFirst(listOf(olderReply, visited)).map { it.name })
+        val activity = mapOf(
+            SessionReadStore.key("host-1", "visited") to SyncFrequentActivity(lastInputMs = 300_000, visits = listOf(250_000)),
+        )
+        assertEquals(
+            listOf("visited", "older"),
+            SessionSearch.newestFirst(listOf(olderReply, visited), frequentActivity = activity).map { it.name },
+        )
+    }
+
+    @Test
+    fun multibotWakeTimestampSortsAheadOfOlderRepliesOnlyOnceDue() {
+        val olderReply = multibot("older", 100_000).copy(multibotLastAssistantMs = 100_000)
+        val waiting = multibot("waiting", 10_000).copy(multibotLastAssistantMs = 10_000)
+        val key = SessionReadStore.key("host-1", "waiting")
+        val due = mapOf(key to SessionLifecycle(remindAtMs = 250_000))
+        assertEquals(
+            listOf("waiting", "older"),
+            SessionSearch.newestFirst(listOf(olderReply, waiting), lifecycles = due, nowMillis = 300_000).map { it.name },
+        )
+        val later = mapOf(key to SessionLifecycle(remindAtMs = 350_000))
+        assertEquals(
+            listOf("older", "waiting"),
+            SessionSearch.newestFirst(listOf(olderReply, waiting), lifecycles = later, nowMillis = 300_000).map { it.name },
+        )
+        val woke = mapOf(key to SessionLifecycle(wokeAtMs = 400_000))
+        assertEquals(
+            listOf("waiting", "older"),
+            SessionSearch.newestFirst(listOf(olderReply, waiting), lifecycles = woke, nowMillis = 300_000).map { it.name },
+        )
     }
 }

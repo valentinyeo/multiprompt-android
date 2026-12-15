@@ -1670,30 +1670,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else null
         sessions.filter { SessionReadStore.key(it.hostId, it.name) == frontKey && sessionReads.isUnread(it) }
             .forEach(sessionReads::markRead)
-        val unreadKeys = sessions
-            .filterNot { isInboxExcludedSession(it, current.syncedInboxExcludedSessionKeys) }
-            .filterNot {
-                isMutedSession(
-                    it,
-                    current.accountLayout,
-                    mapping,
-                    current.syncedMutedSessionKeys,
-                    current.syncedUnmutedSessionKeys,
-                )
-            }
-            .filter { SessionReadStore.key(it.hostId, it.name) !in archivedKeys }
-            .filter(SessionReadStore::waitingForReply)
-            .filter(sessionReads::isUnread)
-            .mapTo(mutableSetOf()) { SessionReadStore.key(it.hostId, it.name) }
+        val unreadKeys = computeUnreadSessionKeys(sessions, archivedKeys, current, mapping)
         val replied = mutableSetOf<String>()
         val unreadCounts = sessions.associate { session ->
             val key = SessionReadStore.key(session.hostId, session.name)
             val stored = sessionReads.unreadCountState(session)
+            val unread = sessionReads.isUnread(session)
             val counted = if (answered[session.hostId]?.error == null && session.hostId in answered) UnreadCount.step(
                 stored,
                 activity = session.replyActivityEpochSeconds,
-                waiting = SessionReadStore.waitingForReply(session),
-                unread = sessionReads.isUnread(session),
+                waiting = (session.isMultibot && key in unreadKeys) || SessionReadStore.waitingForReply(session),
+                unread = unread,
             ) else stored
             if (counted != stored) sessionReads.saveUnreadCountState(session, counted)
             if (counted.count > stored.count) replied += key
@@ -1750,6 +1737,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             refreshing = !final,
         ))
     }
+
+    private fun computeUnreadSessionKeys(
+        sessions: List<TmuxSession>,
+        archivedKeys: Set<String>,
+        state: AppUiState,
+        mapping: Map<Int, HostProfile>,
+    ): Set<String> = sessions
+        .filterNot { isInboxExcludedSession(it, state.syncedInboxExcludedSessionKeys) }
+        .filterNot {
+            isMutedSession(
+                it,
+                state.accountLayout,
+                mapping,
+                state.syncedMutedSessionKeys,
+                state.syncedUnmutedSessionKeys,
+            )
+        }
+        .filter { SessionReadStore.key(it.hostId, it.name) !in archivedKeys }
+        .filter { session ->
+            if (session.isMultibot) sessionReads.isUnread(session)
+            else SessionReadStore.waitingForReply(session) && sessionReads.isUnread(session)
+        }
+        .mapTo(mutableSetOf()) { SessionReadStore.key(it.hostId, it.name) }
 
     private fun warmReader(key: String, create: () -> SessionReaderConnection): SessionReaderConnection {
         sweepWarmReaders(except = key)
@@ -3806,16 +3816,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             sessionReads.applyReadStatePlan(session, plan)
             plans[key] = plan
         }
-        val nowUnread = state.sessions.map { SessionReadStore.key(it.hostId, it.name) to it }
-            .filter { (key, session) -> key in plans && sessionReads.isUnread(session) }
-            .mapTo(mutableSetOf()) { it.first }
         val archived = plans.filterValues { it.archive != null }.keys
         val restored = plans.filterValues { it.restore }.keys
         finishedWorkspaceArchiveChoices(applied)
         val archivedWorkspaces = applied.syncedWorkspaceNames.takeIf { it.isNotEmpty() }
             ?.let { workspaceStore.syncHidden(applied.hiddenWorkspaces) } ?: state.archivedWorkspaceIds
         _state.update { current ->
-            val synced = current.withSynced(
+            val base = current.withSynced(
                 applied,
                 applied.syncedWorkspaces,
                 mapping,
@@ -3824,8 +3831,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 pinnedSessionKeys = pins,
                 sessionFavicons = (current.sessionFavicons - clearedFavicons) + iconPaths,
                 collapsedSectionKeys = collapsed ?: current.collapsedSectionKeys,
-                unreadSessionKeys = current.unreadSessionKeys - plans.keys + nowUnread,
-                unreadCounts = current.unreadCounts - (plans.keys - nowUnread),
                 archivedSessionKeys = current.archivedSessionKeys - restored + archived,
                 syncedHibernatedSessionKeys = applied.hibernatedSessionKeys,
                 sessionLifecycles = current.sessionLifecycles + applied.sessionLifecycle.mapValues { (_, synced) ->
@@ -3838,6 +3843,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         dissolvedAtMs = synced.dissolvedAtMs,
                     )
                 },
+            )
+            val unreadKeys = computeUnreadSessionKeys(base.sessions, base.archivedSessionKeys, base, mapping)
+            val synced = base.copy(
+                unreadSessionKeys = unreadKeys,
+                unreadCounts = current.unreadCounts.filterKeys { it in unreadKeys },
             )
             if (archivedWorkspaces != synced.archivedWorkspaceIds) synced.withArchivedWorkspaceIds(archivedWorkspaces)
             else synced.withVisibleSelection()
@@ -3969,9 +3979,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .let { sessions ->
             if (state.selectedWorkspaceId == FREQUENT_SPLIT_ID) {
                 frequentSessions(sessions, state.accountLayout, state.accountHosts, System.currentTimeMillis(), state.syncedFrequentActivity)
-            } else SessionSearch.newestFirst(sessions, state.sessionInteractionEpochSeconds, state.accountLayout, state.accountHosts)
+            } else SessionSearch.newestFirst(
+                sessions, state.sessionInteractionEpochSeconds, state.accountLayout, state.accountHosts,
+                state.syncedFrequentActivity, state.sessionLifecycles, System.currentTimeMillis(),
+            )
         }
-        .let { InboxOrder.topToBottom(it, state.pinnedSessionKeys, state.newestSessionsAtBottom) }
+        .let { sessions ->
+            val multibotKeys = sessions.filter { it.isMultibot }.mapTo(mutableSetOf()) { SessionReadStore.key(it.hostId, it.name) }
+            val inboxPinned = state.pinnedSessionKeys.filterNot { it in multibotKeys }
+            InboxOrder.topToBottom(sessions, inboxPinned, state.newestSessionsAtBottom)
+        }
 
     private companion object {
         const val ROOM_POLL_MS = 4_000L

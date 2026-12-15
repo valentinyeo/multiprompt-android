@@ -155,21 +155,23 @@ object MultibotSyncExport {
 
     private fun boundary(read: SyncLocalRead, previous: SyncEntity?, now: Long): SyncEntity? {
         val seconds = read.stored.readAtSeconds.coerceAtLeast(0L)
+        val readMs = maxOf(read.stored.readAtMs, seconds * 1000L)
         val manual = read.stored.manualUnread
-        if (previous == null && seconds == 0L && !manual) return null
+        if (previous == null && seconds == 0L && readMs == 0L && !manual) return null
         val defaults = JSONObject().put("last_read_assistant_id", JSONObject.NULL).put("last_read_ms", 0L)
             .put("manual_unread", JSONObject.NULL)
         val fresh = previous == null || previous.deleted
-        val clock = if (fresh && !manual) seconds * 1000 else now
+        val clock = if (fresh && !manual) readMs else now
         return entity(read.key, previous, defaults, clock) { value ->
-            val forward = seconds > (safeClock(value.opt("last_read_ms")) ?: 0L) / 1000
+            val previousMs = safeClock(value.opt("last_read_ms")) ?: 0L
+            val forward = readMs > previousMs
             val wasManual = value.opt("manual_unread") == true
             if (forward) {
-                value.put("last_read_ms", seconds * 1000)
-                read.readAssistantId?.let { value.put("last_read_assistant_id", it) }
+                value.put("last_read_ms", readMs)
+                (read.readAssistantId ?: read.stored.lastReadAssistantId)?.let { value.put("last_read_assistant_id", it) }
             }
             if (manual && !wasManual) value.put("manual_unread", true)
-            if (!manual && wasManual && forward) value.put("manual_unread", false)
+            if (!manual && wasManual && readMs >= previousMs) value.put("manual_unread", false)
         }
     }
 

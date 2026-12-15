@@ -82,4 +82,23 @@ class InboxOrderFreezeTest {
         assertEquals(listOf(a, updated), display.sessions)
         assertEquals(1, display.pendingUpdatesCount)
     }
+
+    @Test
+    fun prependNewPutsArrivalsAtTheNewestEndInsteadOfTheTop() {
+        val frozen = InboxOrderFreeze.snapshot(listOf(a, b, c))
+        val d = session("d", 200)
+        val latest = listOf(d, c, a)
+        val tracked = frozen.includeNew(latest, prependNew = true)
+        assertEquals(listOf(d, a, c), tracked.display(latest, prependNew = true).sessions)
+        assertEquals(listOf(a, c, d), frozen.display(latest).sessions)
+    }
+
+    @Test
+    fun multibotHumanInputCountsAsAnActivityChange() {
+        val frozen = InboxOrderFreeze.snapshot(listOf(a, b))
+        val updated = b.copy(multibotLastHumanInputMs = 200_000L)
+        val display = frozen.display(listOf(a, updated))
+        assertEquals(listOf(a, updated), display.sessions)
+        assertEquals(1, display.pendingUpdatesCount)
+    }
 }

@@ -237,16 +237,49 @@ class MultibotSyncSidebarTest {
     fun boundaryPlanOnlyMovesReadForwardAndHonoursManualUnread() {
         val stored = StoredReadState(readAtSeconds = 2_000)
         assertEquals(ReadStatePlan.NONE, MultibotSyncReads.plan(stored, boundary(1, 1_999_999L), null))
-        assertEquals(ReadStatePlan(readAtSeconds = 2_500), MultibotSyncReads.plan(stored, boundary(1, 2_500_400L), null))
+        assertEquals(
+            ReadStatePlan(readAtSeconds = 2_500, readAtMs = 2_500_400L, lastReadAssistantId = "m1"),
+            MultibotSyncReads.plan(stored, boundary(1, 2_500_400L), null),
+        )
         assertEquals(ReadStatePlan(manualUnread = true), MultibotSyncReads.plan(stored, boundary(1, 1_000L, manual = true), null))
 
         val marked = StoredReadState(readAtSeconds = 2_000, manualUnread = true)
         assertEquals(ReadStatePlan.NONE, MultibotSyncReads.plan(marked, boundary(1, 1_500_000L, manual = false), null))
         assertEquals(
-            ReadStatePlan(readAtSeconds = 2_100, manualUnread = false),
+            ReadStatePlan(readAtSeconds = 2_100, manualUnread = false, lastReadAssistantId = "m1"),
             MultibotSyncReads.plan(marked, boundary(1, 2_100_000L, manual = false), null),
         )
         assertEquals(ReadStatePlan.NONE, MultibotSyncReads.plan(stored, SyncEntity(key, 9, 9, null), null))
+    }
+
+    @Test
+    fun boundaryPlanClearsStaleManualUnreadAtEqualMillisecondsAndTracksAssistantId() {
+        val stored = StoredReadState(
+            readAtSeconds = 2_000,
+            manualUnread = true,
+            readAtMs = 2_000_000,
+            lastReadAssistantId = "m1",
+        )
+        assertEquals(
+            ReadStatePlan(manualUnread = false),
+            MultibotSyncReads.plan(stored, boundary(1, 2_000_000L, manual = false, assistant = "m1"), null),
+        )
+        assertEquals(
+            ReadStatePlan(readAtSeconds = 2_000, readAtMs = 2_000_000, manualUnread = false, lastReadAssistantId = "m2"),
+            MultibotSyncReads.plan(stored, boundary(1, 2_000_000L, manual = false, assistant = "m2"), null),
+        )
+    }
+
+    @Test
+    fun boundaryExportKeepsMillisecondReadTimeAndStoredAssistantId() {
+        val precise = StoredReadState(readAtSeconds = 1, readAtMs = 1_234_567L, lastReadAssistantId = "m9")
+        val entity = MultibotSyncExport.snapshot(
+            SyncSnapshot.EMPTY,
+            SyncLocalState(reads = listOf(SyncLocalRead(key, precise, null))),
+            10L,
+        ).unreadBoundaries.getValue(key).liveObject()!!
+        assertEquals(1_234_567L, entity.getLong("last_read_ms"))
+        assertEquals("m9", entity.getString("last_read_assistant_id"))
     }
 
     @Test
@@ -275,6 +308,8 @@ class MultibotSyncSidebarTest {
             readAtSeconds = plan.readAtSeconds ?: before.readAtSeconds,
             manualUnread = plan.manualUnread ?: before.manualUnread,
             waiting = plan.archive ?: before.waiting,
+            readAtMs = plan.readAtMs,
+            lastReadAssistantId = plan.lastReadAssistantId,
         )
         assertEquals(1_730_000_000L, after.readAtSeconds)
         assertEquals(StoredWaiting(1_730_000_000_456L, 1_729_999_999L, "m1"), after.waiting)

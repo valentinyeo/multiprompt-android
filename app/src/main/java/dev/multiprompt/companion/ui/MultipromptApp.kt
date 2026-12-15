@@ -2285,6 +2285,8 @@ internal fun SessionsScreen(
                 favorite = isFavoriteSession(session, state),
             )
         }
+    val multibotKeys = matchingSessions.filter { it.isMultibot }.mapTo(mutableSetOf()) { SessionReadStore.key(it.hostId, it.name) }
+    val inboxPinnedKeys = state.pinnedSessionKeys.filterNot { it in multibotKeys }
     val reversedSessions = !searching && state.newestSessionsAtBottom
     val sortedSessions = when {
         searching -> SessionSearch.rankPalette(
@@ -2293,7 +2295,10 @@ internal fun SessionsScreen(
         state.selectedWorkspaceId == FREQUENT_SPLIT_ID -> frequentSessions(
             matchingSessions, state.accountLayout, state.accountHosts, etaNowMillis, state.syncedFrequentActivity,
         )
-        else -> SessionSearch.newestFirst(matchingSessions, state.sessionInteractionEpochSeconds, state.accountLayout, state.accountHosts)
+        else -> SessionSearch.newestFirst(
+            matchingSessions, state.sessionInteractionEpochSeconds, state.accountLayout, state.accountHosts,
+            state.syncedFrequentActivity, state.sessionLifecycles, System.currentTimeMillis(),
+        )
     }
     val matchingWorkspaces = if (searching) {
         SessionSearch.rankWorkspaces(state.workspaces, state.archivedWorkspaceIds, normalizedQuery)
@@ -2313,12 +2318,14 @@ internal fun SessionsScreen(
         }
     }
     val freezeInbox = state.sessionBucket == SessionBucket.OPEN && normalizedQuery.isBlank() && !refreshOrderWhenSettled
-    val frozenDisplay = remember(frozenOrder, sortedSessions) { frozenOrder.display(sortedSessions) }
+    val frozenDisplay = remember(frozenOrder, sortedSessions, reversedSessions) {
+        frozenOrder.display(sortedSessions, prependNew = reversedSessions)
+    }
     SideEffect {
-        if (freezeInbox) frozenOrder = frozenOrder.includeNew(sortedSessions)
+        if (freezeInbox) frozenOrder = frozenOrder.includeNew(sortedSessions, prependNew = reversedSessions)
     }
     val visibleSessions = if (searching) sortedSessions else InboxOrder.display(
-        if (freezeInbox) frozenDisplay.sessions else sortedSessions, state.pinnedSessionKeys, reversedSessions,
+        if (freezeInbox) frozenDisplay.sessions else sortedSessions, inboxPinnedKeys, reversedSessions,
     )
     val reorderInbox by rememberUpdatedState<() -> Unit> {
         if (frozenDisplay.pendingUpdatesCount > 0) {
@@ -2377,8 +2384,8 @@ internal fun SessionsScreen(
             query = normalizedQuery,
         )
     }
-    val pinnedSessions = if (state.pinnedSessionKeys.isEmpty()) emptyList() else visibleSessions.filter {
-        SessionReadStore.key(it.hostId, it.name) in state.pinnedSessionKeys
+    val pinnedSessions = if (inboxPinnedKeys.isEmpty()) emptyList() else visibleSessions.filter {
+        SessionReadStore.key(it.hostId, it.name) in inboxPinnedKeys
     }
     val sessionGroups = remember(visibleSessions, state.accountLayout, state.accountHosts, state.selectedWorkspaceId, pinnedSessions, reversedSessions, searching) {
         if (searching) listOfNotNull(SessionGroup(null, visibleSessions).takeIf { visibleSessions.isNotEmpty() }) else SessionGroups.withPinned(
@@ -3357,7 +3364,13 @@ private fun SessionCard(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        val activityLabel = sessionActivityLabel(session.lastActivityEpochSeconds, System.currentTimeMillis() / 1000)
+                        val displayActivitySeconds = if (session.isMultibot) {
+                            ((session.multibotLastAssistantMs ?: session.multibotUpdatedAtMs) / 1000L)
+                                .takeIf { it > 0L } ?: session.lastActivityEpochSeconds
+                        } else {
+                            session.lastActivityEpochSeconds
+                        }
+                        val activityLabel = sessionActivityLabel(displayActivitySeconds, System.currentTimeMillis() / 1000)
                         if (activityLabel.isNotEmpty()) {
                             Text(
                                 activityLabel,

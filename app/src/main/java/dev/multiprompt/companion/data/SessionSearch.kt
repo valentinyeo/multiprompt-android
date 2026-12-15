@@ -2,6 +2,7 @@ package dev.multiprompt.companion.data
 
 import dev.multiprompt.companion.account.AccountHostMap
 import dev.multiprompt.companion.account.AccountLayout
+import dev.multiprompt.companion.account.SyncFrequentActivity
 import dev.multiprompt.companion.model.HostProfile
 import dev.multiprompt.companion.model.TmuxSession
 import dev.multiprompt.companion.model.Workspace
@@ -13,8 +14,11 @@ object SessionSearch {
         interactionEpochSeconds: Map<String, Long> = emptyMap(),
         layout: AccountLayout? = null,
         mapping: Map<Int, HostProfile> = emptyMap(),
+        frequentActivity: Map<String, SyncFrequentActivity> = emptyMap(),
+        lifecycles: Map<String, SessionLifecycle> = emptyMap(),
+        nowMillis: Long = System.currentTimeMillis(),
     ): List<TmuxSession> = sessions
-        .map { session -> session to rank(session, interactionEpochSeconds, layout, mapping) }
+        .map { session -> session to rank(session, interactionEpochSeconds, layout, mapping, frequentActivity, lifecycles, nowMillis) }
         .sortedWith(
             compareByDescending<Pair<TmuxSession, Rank>> { it.second.used }
                 .thenBy { it.second.position }
@@ -55,17 +59,28 @@ object SessionSearch {
         interactionEpochSeconds: Map<String, Long>,
         layout: AccountLayout?,
         mapping: Map<Int, HostProfile>,
+        frequentActivity: Map<String, SyncFrequentActivity> = emptyMap(),
+        lifecycles: Map<String, SessionLifecycle> = emptyMap(),
+        nowMillis: Long = System.currentTimeMillis(),
     ): Rank {
+        val sessionKey = SessionReadStore.key(session.hostId, session.name)
         val tab = layout?.let { AccountHostMap.tabFor(session, it, mapping) }
         val layoutUsed = (tab?.used ?: 0L) / 1000
-        val localUsed = interactionEpochSeconds[SessionReadStore.key(session.hostId, session.name)] ?: 0L
+        val localUsed = interactionEpochSeconds[sessionKey] ?: 0L
         val position = if (layout != null && tab != null) layout.tabs.indexOf(tab) else Int.MAX_VALUE
         val used = if (session.isMultibot) {
-            maxOf(
+            val activity = frequentActivity[sessionKey]
+            val syncedVisitMs = maxOf(activity?.lastInputMs ?: 0L, activity?.visits?.maxOrNull() ?: 0L)
+            val lastActivityMs = session.multibotLastAssistantMs ?: session.multibotUpdatedAtMs
+            val lastVisitMs = maxOf(
                 localUsed * 1000L,
                 layoutUsed * 1000L,
-                session.multibotLastAssistantMs ?: session.multibotUpdatedAtMs,
+                session.multibotLastHumanInputMs ?: 0L,
+                syncedVisitMs,
             )
+            val lifecycle = lifecycles[sessionKey]
+            val wakeMs = lifecycle?.let { it.remindAtMs?.takeIf { at -> at <= nowMillis } ?: it.wokeAtMs } ?: 0L
+            maxOf(lastActivityMs, lastVisitMs, wakeMs)
         } else {
             maxOf(localUsed, layoutUsed) * 1000L
         }

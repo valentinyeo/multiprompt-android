@@ -5,12 +5,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -35,6 +37,19 @@ import org.robolectric.annotation.Config
 class PinnedChatsUiTest {
     @get:Rule val compose = createComposeRule()
     private val host = HostProfile("host-1", "Hetzner", "vps", username = "valentin", keySecretId = "key")
+    private fun multibot(name: String, atMs: Long) = TmuxSession(
+        hostId = host.id,
+        name = name,
+        windows = 1,
+        attachedClients = 0,
+        lastActivityEpochSeconds = atMs / 1000,
+        outputActivityEpochSeconds = atMs / 1000,
+        multibotSessionId = name,
+        multibotAgent = "claude",
+        multibotUpdatedAtMs = atMs,
+        multibotLastAssistantMs = atMs,
+        replyAtEpochSeconds = atMs / 1000,
+    )
     private val first = TmuxSession(host.id, "alpha", 1, 0, 300)
     private val second = TmuxSession(host.id, "beta", 1, 0, 200)
     private val state = mutableStateOf(
@@ -166,6 +181,43 @@ class PinnedChatsUiTest {
         compose.onNodeWithText("alpha").assertIsDisplayed()
         assertTrue(topY("beta") < topY("alpha"))
         compose.onNodeWithText("row-40").assertDoesNotExist()
+    }
+
+    @Test
+    fun desktopPinnedMultibotChatsKeepRecencyOrderAtTheBottom() {
+        val oldest = multibot("oldest", 1_700_000_000_000L)
+        val middle = multibot("middle", 1_700_000_100_000L)
+        val newest = multibot("newest", 1_700_000_200_000L)
+        state.value = AppUiState(
+            hosts = listOf(host),
+            sessions = listOf(oldest, middle, newest),
+            pinnedSessionKeys = listOf(PinnedChats.key(newest)),
+            newestSessionsAtBottom = true,
+        )
+        render()
+
+        assertTrue(topY("oldest") < topY("middle"))
+        assertTrue(topY("middle") < topY("newest"))
+    }
+
+    @Test
+    fun multibotRowShowsLastAssistantTimeInsteadOfBackgroundUpdateTime() {
+        val now = System.currentTimeMillis()
+        val replyMs = now - 12L * 24 * 60 * 60 * 1000
+        val session = multibot("design", now).copy(
+            multibotLastAssistantMs = replyMs,
+            replyAtEpochSeconds = replyMs / 1000,
+        )
+        state.value = AppUiState(
+            hosts = listOf(host),
+            sessions = listOf(session),
+            newestSessionsAtBottom = true,
+        )
+        render()
+
+        val expected = sessionActivityLabel(replyMs / 1000, now / 1000)
+        assertTrue(expected.endsWith("d"))
+        compose.onNodeWithTag("Session activity", useUnmergedTree = true).assertTextEquals(expected)
     }
 
     @Test
