@@ -77,6 +77,49 @@ class MultibotHistoryPagingTest {
         }
     }
 
+    @Test fun olderPagesSendTheTailOffsetWithoutTheEofProbeAndKeepTheTailProbe(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        val gate = ChatPollGate()
+        val reader = MultibotHistoryReader(connection, session, gate, {}, {})
+        try {
+            gate.acquire()
+            transport.next("watch_session")
+            transport.emit(
+                """{"event":"history","session_id":"same","messages":[{"id":"t1","role":"user","text":"Tail"}],""" +
+                    """"oldest_offset":1000,"latest_offset":2000,"has_more":true,"probe_sha256":"eof-probe"}""",
+            )
+            withTimeout(5_000) { reader.state.first { it.loaded } }
+            reader.nearTop(true)
+            val first = transport.next("read_history")
+            assertEquals(1000L, first.getLong("before_offset"))
+            assertTrue(first.isNull("known_probe"))
+            transport.emit(
+                """{"event":"history","session_id":"same","messages":[{"id":"m1","role":"user","text":"Middle page"}],""" +
+                    """"oldest_offset":500,"latest_offset":1000,"has_more":true,"probe_sha256":"mid-probe"}""",
+            )
+            withTimeout(5_000) { reader.state.first { it.history.start == 500L } }
+            assertEquals("eof-probe", reader.state.value.history.probe)
+            val second = transport.next("read_history")
+            assertEquals(500L, second.getLong("before_offset"))
+            assertTrue(second.isNull("known_probe"))
+            transport.emit(
+                """{"event":"history","session_id":"same","messages":[{"id":"m0","role":"user","text":"First page"}],""" +
+                    """"oldest_offset":0,"latest_offset":500,"has_more":false,"probe_sha256":"start-probe"}""",
+            )
+            withTimeout(5_000) { reader.state.first { it.history.start == 0L && !it.history.more } }
+            val history = reader.state.value.history
+            assertEquals(listOf("First page", "Middle page", "Tail"), history.messages.map { it.text })
+            assertEquals("eof-probe", history.probe)
+            assertEquals(2000L, history.offset)
+            assertTrue(transport.requests.tryReceive().isFailure)
+        } finally {
+            reader.close()
+            gate.close()
+            connection.close()
+        }
+    }
+
     @Test fun aPageThatDoesNotAdvanceTheStartStopsTheLoop(): Unit = runBlocking {
         val transport = Transport()
         val connection = MultibotConnection("h", { transport }, 5_000)

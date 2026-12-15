@@ -106,7 +106,7 @@ data class ChatHistory(
         val live = if (older) multibotQueued else reconcileMultibotQueued(multibotQueued.filterNot { it.text.isBlank() }, messages)
         return copy(sid = page.sessionId, multibotHostId = hostId, multibotMessages = messages,
             start = if (keepStart) start else page.oldestOffset ?: 0, offset = if (older) offset else page.latestOffset ?: 0,
-            more = if (keepStart) true else page.hasMore, probe = page.probeSha256 ?: probe, multibotTodos = if (older) multibotTodos else page.todos,
+            more = if (keepStart) true else page.hasMore, probe = if (older) probe else (page.probeSha256 ?: probe), multibotTodos = if (older) multibotTodos else page.todos,
             multibotFileSize = page.fileSize ?: multibotFileSize, multibotFileMtimeMs = page.fileMtimeMs ?: multibotFileMtimeMs,
             multibotQueued = live)
     }

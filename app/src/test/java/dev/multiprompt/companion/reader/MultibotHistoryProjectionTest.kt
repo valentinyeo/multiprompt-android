@@ -33,12 +33,13 @@ class MultibotHistoryProjectionTest {
         assertEquals(300L, history.offset)
         assertTrue(history.more)
         assertEquals("new", history.probe)
-        val older = MultibotProtocol.Event.History("s", listOf(MultibotMessage("old", "assistant", "Older"), MultibotMessage("a", "user", "Question")), 0, 100, false, probeSha256 = "new")
+        val older = MultibotProtocol.Event.History("s", listOf(MultibotMessage("old", "assistant", "Older"), MultibotMessage("a", "user", "Question")), 0, 100, false, probeSha256 = "older-probe")
         history = history.applyMultibot("host", older, older = true)
         assertEquals(listOf("Older", "Question", "Partial answer", "Next"), history.messages.map { it.text })
         assertFalse(history.more)
         assertEquals(0L, history.start)
         assertEquals(300L, history.offset)
+        assertEquals("new", history.probe)
         assertEquals(4, history.messages.map { it.key }.toSet().size)
     }
 
