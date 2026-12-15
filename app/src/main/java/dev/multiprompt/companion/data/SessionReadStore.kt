@@ -31,7 +31,7 @@ class SessionReadStore(context: Context) {
             session.multibotLastAssistantId != storedAssistantId
         val hasNewMs = (session.multibotLastAssistantMs != null && session.multibotLastAssistantMs > storedMs) ||
             (session.multibotLastAssistantId == null && session.multibotLastAssistantMs == null &&
-                !session.multibotWorking && session.multibotUpdatedAtMs > storedMs)
+                !session.multibotWorking && maxOf(session.multibotUpdatedAtMs, session.replyActivityEpochSeconds * 1000L) > storedMs)
         val hasNew = if (hasBoundary) {
             hasNewId || hasNewMs
         } else {

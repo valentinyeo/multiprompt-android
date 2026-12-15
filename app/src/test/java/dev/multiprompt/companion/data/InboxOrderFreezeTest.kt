@@ -96,7 +96,7 @@ class InboxOrderFreezeTest {
     @Test
     fun multibotHumanInputCountsAsAnActivityChange() {
         val frozen = InboxOrderFreeze.snapshot(listOf(a, b))
-        val updated = b.copy(multibotLastHumanInputMs = 500)
+        val updated = b.copy(multibotLastHumanInputMs = 200_000L)
         val display = frozen.display(listOf(a, updated))
         assertEquals(listOf(a, updated), display.sessions)
         assertEquals(1, display.pendingUpdatesCount)

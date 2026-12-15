@@ -2317,31 +2317,28 @@ internal fun SessionsScreen(
             refreshOrderWhenSettled = false
         }
     }
-    val atNewest by remember(sessionListState) {
-        derivedStateOf {
-            sessionListState.firstVisibleItemIndex == 0 && sessionListState.firstVisibleItemScrollOffset == 0
-        }
-    }
     val freezeInbox = state.sessionBucket == SessionBucket.OPEN && normalizedQuery.isBlank() && !refreshOrderWhenSettled
     val frozenDisplay = remember(frozenOrder, sortedSessions, reversedSessions) {
         frozenOrder.display(sortedSessions, prependNew = reversedSessions)
     }
-    LaunchedEffect(freezeInbox, atNewest, sortedSessions) {
-        if (freezeInbox && atNewest) frozenOrder = frozenOrder.refresh(sortedSessions)
+    SideEffect {
+        if (freezeInbox) frozenOrder = frozenOrder.includeNew(sortedSessions, prependNew = reversedSessions)
     }
-    var lastInboxInteractions by remember { mutableStateOf(state.sessionInteractionEpochSeconds) }
-    LaunchedEffect(state.sessionInteractionEpochSeconds) {
-        if (state.sessionInteractionEpochSeconds != lastInboxInteractions) {
-            lastInboxInteractions = state.sessionInteractionEpochSeconds
+    val visibleSessions = if (searching) sortedSessions else InboxOrder.display(
+        if (freezeInbox) frozenDisplay.sessions else sortedSessions, inboxPinnedKeys, reversedSessions,
+    )
+    val reorderInbox by rememberUpdatedState<() -> Unit> {
+        if (frozenDisplay.pendingUpdatesCount > 0) {
             frozenOrder = frozenOrder.refresh(sortedSessions)
         }
     }
-    SideEffect {
-        if (freezeInbox && !atNewest) frozenOrder = frozenOrder.includeNew(sortedSessions, prependNew = reversedSessions)
+    LaunchedEffect(freezeInbox) {
+        if (!freezeInbox) return@LaunchedEffect
+        while (true) {
+            delay(INBOX_REORDER_INTERVAL_MS)
+            reorderInbox()
+        }
     }
-    val visibleSessions = if (searching) sortedSessions else InboxOrder.display(
-        if (freezeInbox && !atNewest) frozenDisplay.sessions else sortedSessions, inboxPinnedKeys, reversedSessions,
-    )
     val refreshInbox = {
         movedToDone = null
         frozenOrder = frozenOrder.refresh(sortedSessions)
@@ -2422,6 +2419,7 @@ internal fun SessionsScreen(
         group.items.firstOrNull()?.takeUnless { SessionGroups.collapsed(group, inboxGroups, collapsedKeys) }
     }?.let(::inboxRowKey)
     SideEffect {
+        val atNewest = sessionListState.firstVisibleItemIndex == 0 && sessionListState.firstVisibleItemScrollOffset == 0
         if (listEnd.keepsNewestAtEnd(newestRowKey, atNewest)) sessionListState.requestScrollToItem(0)
     }
     val listHostErrors = remember(state.hostErrors) { state.hostErrors }
@@ -6909,6 +6907,7 @@ private fun parentRemotePath(path: String): String {
 }
 private const val DOUBLE_TAP_TIMEOUT_MS = 320L
 private const val UPDATE_POLL_INTERVAL_MS = 5 * 60 * 1000L
+private const val INBOX_REORDER_INTERVAL_MS = 30_000L
 private const val DRAFT_SAVE_DEBOUNCE_MS = 600L
 private const val DONE_UNDO_TAB_MS = 3_500L
 
