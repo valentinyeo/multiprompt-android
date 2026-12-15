@@ -11,14 +11,19 @@ object MultibotSyncReads {
 
     private fun withBoundary(plan: ReadStatePlan, stored: StoredReadState, boundary: SyncEntity?): ReadStatePlan {
         val value = boundary?.liveObject() ?: return plan
-        val seconds = (safeClock(value.opt("last_read_ms")) ?: 0L) / 1000
+        val lastReadMs = safeClock(value.opt("last_read_ms")) ?: 0L
+        val seconds = lastReadMs / 1000
         val manual = value.opt("manual_unread") == true
-        val forward = !manual && seconds > stored.readAtSeconds
+        val assistantId = value.opt("last_read_assistant_id") as? String
+        val newAssistant = assistantId != null && assistantId != stored.lastReadAssistantId
+        val forward = !manual && (lastReadMs > stored.readAtMs || (lastReadMs >= stored.readAtMs && newAssistant))
         return plan.copy(
             readAtSeconds = seconds.takeIf { forward },
+            readAtMs = lastReadMs.takeIf { forward } ?: 0L,
+            lastReadAssistantId = assistantId.takeIf { forward },
             manualUnread = when {
                 manual && !stored.manualUnread -> true
-                !manual && stored.manualUnread && forward -> false
+                !manual && stored.manualUnread && lastReadMs >= stored.readAtMs -> false
                 else -> null
             },
         )

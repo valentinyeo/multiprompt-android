@@ -151,7 +151,7 @@ object MultibotLocalState {
                 SyncLocalRead(
                     key = canonical,
                     stored = stored,
-                    readAssistantId = session.multibotLastAssistantId
+                    readAssistantId = stored.lastReadAssistantId ?: session.multibotLastAssistantId
                         ?.takeIf { session.replyActivityEpochSeconds <= stored.readAtSeconds },
                     waitingForPermission = session.multibotWaitingForPermission,
                 )

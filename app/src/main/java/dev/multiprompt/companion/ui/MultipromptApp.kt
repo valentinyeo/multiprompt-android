@@ -2285,6 +2285,8 @@ internal fun SessionsScreen(
                 favorite = isFavoriteSession(session, state),
             )
         }
+    val multibotKeys = matchingSessions.filter { it.isMultibot }.mapTo(mutableSetOf()) { SessionReadStore.key(it.hostId, it.name) }
+    val inboxPinnedKeys = state.pinnedSessionKeys.filterNot { it in multibotKeys }
     val reversedSessions = !searching && state.newestSessionsAtBottom
     val sortedSessions = when {
         searching -> SessionSearch.rankPalette(
@@ -2293,7 +2295,10 @@ internal fun SessionsScreen(
         state.selectedWorkspaceId == FREQUENT_SPLIT_ID -> frequentSessions(
             matchingSessions, state.accountLayout, state.accountHosts, etaNowMillis, state.syncedFrequentActivity,
         )
-        else -> SessionSearch.newestFirst(matchingSessions, state.sessionInteractionEpochSeconds, state.accountLayout, state.accountHosts)
+        else -> SessionSearch.newestFirst(
+            matchingSessions, state.sessionInteractionEpochSeconds, state.accountLayout, state.accountHosts,
+            state.syncedFrequentActivity, state.sessionLifecycles, System.currentTimeMillis(),
+        )
     }
     val matchingWorkspaces = if (searching) {
         SessionSearch.rankWorkspaces(state.workspaces, state.archivedWorkspaceIds, normalizedQuery)
@@ -2312,26 +2317,31 @@ internal fun SessionsScreen(
             refreshOrderWhenSettled = false
         }
     }
-    val freezeInbox = state.sessionBucket == SessionBucket.OPEN && normalizedQuery.isBlank() && !refreshOrderWhenSettled
-    val frozenDisplay = remember(frozenOrder, sortedSessions) { frozenOrder.display(sortedSessions) }
-    SideEffect {
-        if (freezeInbox) frozenOrder = frozenOrder.includeNew(sortedSessions)
+    val atNewest by remember(sessionListState) {
+        derivedStateOf {
+            sessionListState.firstVisibleItemIndex == 0 && sessionListState.firstVisibleItemScrollOffset == 0
+        }
     }
-    val visibleSessions = if (searching) sortedSessions else InboxOrder.display(
-        if (freezeInbox) frozenDisplay.sessions else sortedSessions, state.pinnedSessionKeys, reversedSessions,
-    )
-    val reorderInbox by rememberUpdatedState<() -> Unit> {
-        if (frozenDisplay.pendingUpdatesCount > 0) {
+    val freezeInbox = state.sessionBucket == SessionBucket.OPEN && normalizedQuery.isBlank() && !refreshOrderWhenSettled
+    val frozenDisplay = remember(frozenOrder, sortedSessions, reversedSessions) {
+        frozenOrder.display(sortedSessions, prependNew = reversedSessions)
+    }
+    LaunchedEffect(freezeInbox, atNewest, sortedSessions) {
+        if (freezeInbox && atNewest) frozenOrder = frozenOrder.refresh(sortedSessions)
+    }
+    var lastInboxInteractions by remember { mutableStateOf(state.sessionInteractionEpochSeconds) }
+    LaunchedEffect(state.sessionInteractionEpochSeconds) {
+        if (state.sessionInteractionEpochSeconds != lastInboxInteractions) {
+            lastInboxInteractions = state.sessionInteractionEpochSeconds
             frozenOrder = frozenOrder.refresh(sortedSessions)
         }
     }
-    LaunchedEffect(freezeInbox) {
-        if (!freezeInbox) return@LaunchedEffect
-        while (true) {
-            delay(INBOX_REORDER_INTERVAL_MS)
-            reorderInbox()
-        }
+    SideEffect {
+        if (freezeInbox && !atNewest) frozenOrder = frozenOrder.includeNew(sortedSessions, prependNew = reversedSessions)
     }
+    val visibleSessions = if (searching) sortedSessions else InboxOrder.display(
+        if (freezeInbox && !atNewest) frozenDisplay.sessions else sortedSessions, inboxPinnedKeys, reversedSessions,
+    )
     val refreshInbox = {
         movedToDone = null
         frozenOrder = frozenOrder.refresh(sortedSessions)
@@ -2377,8 +2387,8 @@ internal fun SessionsScreen(
             query = normalizedQuery,
         )
     }
-    val pinnedSessions = if (state.pinnedSessionKeys.isEmpty()) emptyList() else visibleSessions.filter {
-        SessionReadStore.key(it.hostId, it.name) in state.pinnedSessionKeys
+    val pinnedSessions = if (inboxPinnedKeys.isEmpty()) emptyList() else visibleSessions.filter {
+        SessionReadStore.key(it.hostId, it.name) in inboxPinnedKeys
     }
     val sessionGroups = remember(visibleSessions, state.accountLayout, state.accountHosts, state.selectedWorkspaceId, pinnedSessions, reversedSessions, searching) {
         if (searching) listOfNotNull(SessionGroup(null, visibleSessions).takeIf { visibleSessions.isNotEmpty() }) else SessionGroups.withPinned(
@@ -2412,7 +2422,6 @@ internal fun SessionsScreen(
         group.items.firstOrNull()?.takeUnless { SessionGroups.collapsed(group, inboxGroups, collapsedKeys) }
     }?.let(::inboxRowKey)
     SideEffect {
-        val atNewest = sessionListState.firstVisibleItemIndex == 0 && sessionListState.firstVisibleItemScrollOffset == 0
         if (listEnd.keepsNewestAtEnd(newestRowKey, atNewest)) sessionListState.requestScrollToItem(0)
     }
     val listHostErrors = remember(state.hostErrors) { state.hostErrors }
@@ -3357,7 +3366,13 @@ private fun SessionCard(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        val activityLabel = sessionActivityLabel(session.lastActivityEpochSeconds, System.currentTimeMillis() / 1000)
+                        val displayActivitySeconds = if (session.isMultibot) {
+                            ((session.multibotLastAssistantMs ?: session.multibotUpdatedAtMs) / 1000L)
+                                .takeIf { it > 0L } ?: session.lastActivityEpochSeconds
+                        } else {
+                            session.lastActivityEpochSeconds
+                        }
+                        val activityLabel = sessionActivityLabel(displayActivitySeconds, System.currentTimeMillis() / 1000)
                         if (activityLabel.isNotEmpty()) {
                             Text(
                                 activityLabel,
@@ -6894,7 +6909,6 @@ private fun parentRemotePath(path: String): String {
 }
 private const val DOUBLE_TAP_TIMEOUT_MS = 320L
 private const val UPDATE_POLL_INTERVAL_MS = 5 * 60 * 1000L
-private const val INBOX_REORDER_INTERVAL_MS = 30_000L
 private const val DRAFT_SAVE_DEBOUNCE_MS = 600L
 private const val DONE_UNDO_TAB_MS = 3_500L
 
