@@ -91,6 +91,51 @@ class MultibotConnectionTest {
         }
     }
 
+    @Test fun rewatchingSameSessionAfterTranscriptRotationSupersedesOldWatcherWithoutUnwatch(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        val rotated = session.copy(multibotSourcePath = "/new.jsonl")
+        val firstEvents = Channel<MultibotProtocol.Event>(8)
+        val secondEvents = Channel<MultibotProtocol.Event>(8)
+        val first = launch { connection.watchSession(session) { firstEvents.trySend(it).getOrThrow() } }
+        var second: kotlinx.coroutines.Job? = null
+        try {
+            assertEquals("/p", transport.next("watch_session").getString("source_path"))
+            transport.emit("""{"event":"history","session_id":"same","messages":[],"oldest_offset":0,"latest_offset":0}""")
+            assertTrue(withTimeout(5_000) { firstEvents.receive() } is MultibotProtocol.Event.History)
+            second = launch { connection.watchSession(rotated) { secondEvents.trySend(it).getOrThrow() } }
+            val request = transport.next("watch_session")
+            assertEquals("same", request.getString("session_id"))
+            assertEquals("/new.jsonl", request.getString("source_path"))
+            first.join()
+            assertTrue(transport.sent.none { it == "unwatch_session" })
+            transport.emit("""{"event":"history","session_id":"same","messages":[{"id":"n","role":"assistant","text":"New"}],"oldest_offset":0,"latest_offset":10}""")
+            val history = withTimeout(5_000) { secondEvents.receive() } as MultibotProtocol.Event.History
+            assertEquals("New", history.messages.single().text)
+            assertTrue(transport.sent.none { it == "unwatch_session" })
+        } finally {
+            second?.cancel()
+            second?.join()
+            first.cancel()
+            connection.close()
+        }
+    }
+
+    @Test fun cancellingTheOnlyWatcherSendsUnwatchSession(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        val events = Channel<MultibotProtocol.Event>(8)
+        val watcher = launch { connection.watchSession(session) { events.trySend(it).getOrThrow() } }
+        try {
+            transport.next("watch_session")
+            transport.emit("""{"event":"history","session_id":"same","messages":[],"oldest_offset":0,"latest_offset":0}""")
+            assertTrue(withTimeout(5_000) { events.receive() } is MultibotProtocol.Event.History)
+            watcher.cancel()
+            watcher.join()
+            assertEquals("same", transport.next("unwatch_session").getString("session_id"))
+        } finally { connection.close() }
+    }
+
     @Test fun createProjectDirRoundTripsAndSurfacesDaemonFailure(): Unit = runBlocking {
         val transport = Transport()
         val connection = MultibotConnection("h", { transport }, 5_000)

@@ -1,0 +1,1 @@
+Re-watch rotated transcript on in-place session restart

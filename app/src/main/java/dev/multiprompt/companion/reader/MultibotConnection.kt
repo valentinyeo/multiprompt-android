@@ -263,7 +263,7 @@ class MultibotConnection internal constructor(
     suspend fun watchSession(session: TmuxSession, onEvent: (MultibotProtocol.Event) -> Unit) {
         require(session.hostId == hostId && session.isMultibot && session.multibotAgent != "shell")
         val events = Channel<MultibotProtocol.Event>(32)
-        check(watchers.putIfAbsent(session.multibotSessionId, events) == null) { "This Multibot chat already has a reader" }
+        watchers.put(session.multibotSessionId, events)?.close()
         try {
             val initial = request(MultibotProtocol.Request.WatchSession(session.multibotSessionId, session.multibotSourcePath, session.multibotAgent)) {
                 it is MultibotProtocol.Event.History && it.sessionId == session.multibotSessionId
@@ -271,9 +271,11 @@ class MultibotConnection internal constructor(
             onEvent(initial)
             for (event in events) onEvent(event)
         } finally {
-            watchers.remove(session.multibotSessionId, events)
+            val removed = watchers.remove(session.multibotSessionId, events)
             events.cancel()
-            withContext(NonCancellable) { withTimeoutOrNull(2_000) { runCatching { unwatchSession(session.multibotSessionId) } } }
+            if (removed) {
+                withContext(NonCancellable) { withTimeoutOrNull(2_000) { runCatching { unwatchSession(session.multibotSessionId) } } }
+            }
         }
     }
 
