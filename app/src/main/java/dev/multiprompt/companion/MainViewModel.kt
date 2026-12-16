@@ -559,6 +559,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                             val latest = lastSessionResults + (host.id to result)
                                             lastSessionResults = latest
                                             _state.update { current -> applyRefresh(current, current.hosts, emptyMap(), latest, final = true) }
+                                            val updatedSessions = sessions.filter { it.isMultibot }.associateBy { it.multibotSessionId }
+                                            for (reader in (listOfNotNull(_state.value.reader) + warmReaders.values).distinct()) {
+                                                val current = reader.multibotSession?.takeIf { it.hostId == host.id } ?: continue
+                                                updatedSessions[current.multibotSessionId]?.let { reader.syncMultibotSession(it) }
+                                            }
                                             sessionCache.save(host.id, sessions)
                                         }
                                     }
@@ -2729,6 +2734,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun moveWarmReader(from: String, to: String) {
+        if (from == to) {
+            if (to in warmReaders) warmReaderTouchedAt[to] = System.currentTimeMillis()
+            return
+        }
         val reader = warmReaders.remove(from) ?: return
         warmReaderTouchedAt.remove(from)
         warmReaders[to] = reader

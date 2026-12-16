@@ -755,6 +755,20 @@ class SessionReaderConnection(
         return dropped
     }
 
+    fun syncMultibotSession(updated: dev.multiprompt.companion.model.TmuxSession): Boolean {
+        val current = multibotSession ?: return false
+        if (!multibot || !updated.isMultibot || current.hostId != updated.hostId || current.multibotSessionId != updated.multibotSessionId) {
+            return false
+        }
+        val rotated = current.multibotSourcePath != updated.multibotSourcePath || current.multibotAgent != updated.multibotAgent
+        if (rotated) {
+            resubscribeMultibot(updated)
+            return true
+        }
+        multibotSession = updated
+        return false
+    }
+
     fun resubscribeMultibot(session: dev.multiprompt.companion.model.TmuxSession) {
         require(session.isMultibot)
         multibotSession = session
