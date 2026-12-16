@@ -63,6 +63,18 @@ test('a commit without its ticket is refused', () => {
   assert.throws(() => ticketFor('MUBO-0: nothing'), /must start with its ticket/);
 });
 
+test('parenthesized ticket suffixes are accepted with or without a PR number', () => {
+  const titles = { 'MBRU-479': 'Re-watch rotated transcript on in-place session restart' };
+  assert.equal(ticketFor('fix(multibot): re-watch rotated transcript on in-place session restart (MBRU-479) (#694)'), 'MBRU-479');
+  assert.equal(ticketFor('fix(multibot): re-watch rotated transcript on in-place session restart (MBRU-479)'), 'MBRU-479');
+  assert.deepEqual(noteLines(['fix(multibot): re-watch rotated transcript on in-place session restart (MBRU-479) (#694)'], titles), [
+    '- MBRU-479 Re-watch rotated transcript on in-place session restart',
+  ]);
+  assert.throws(() => ticketFor('fix(multibot): something (MBRU-0)'), /must start with its ticket/);
+  assert.throws(() => ticketFor('fix(multibot): something (#694)'), /must start with its ticket/);
+  assert.throws(() => noteLines(['fix(multibot): something without a ticket (#694)'], titles), /must start with its ticket/);
+});
+
 test('a ticket missing from the title list is refused', () => {
   assert.throws(() => noteLines(['IGSH-1: something'], catalog), /needs its exact ticket title/);
   assert.throws(() => noteLines(['IGSH-1: something'], { 'IGSH-1': ' padded' }), /needs its exact ticket title/);
