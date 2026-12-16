@@ -1,0 +1,1 @@
+Show posted timestamp in message long-press menu

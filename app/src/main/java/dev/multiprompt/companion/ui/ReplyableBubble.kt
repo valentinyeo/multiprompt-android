@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MarkChatUnread
 import androidx.compose.material.icons.filled.Reply
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.ui.graphics.SolidColor
@@ -46,6 +47,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -97,6 +99,7 @@ internal fun ReplyableBubble(
     onReaction: ((ChatReactions.Emoji) -> Unit)? = null,
     onCancel: (() -> Unit)? = null,
     compact: Boolean = false,
+    postedAtMs: Long? = null,
     content: @Composable (selectable: Boolean) -> Unit,
 ) {
     var selectable by remember { mutableStateOf(false) }
@@ -251,6 +254,18 @@ internal fun ReplyableBubble(
                             putExtra(Intent.EXTRA_TEXT, report)
                         }, "Report message"))
                         confirm("Choose where to share")
+                    }
+                }
+                val posted = remember(postedAtMs, menuExpanded) { MessageTimestamp.format(postedAtMs) }
+                if (posted != null) {
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(Kit.Divider))
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp).testTag("message-context-timestamp"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Default.Schedule, contentDescription = null, tint = Kit.TextMuted, modifier = Modifier.size(14.dp))
+                        Text(posted, style = Kit.Hint, color = Kit.TextMuted)
                     }
                 }
                 Spacer(Modifier.height(12.dp))
