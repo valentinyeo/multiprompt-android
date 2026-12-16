@@ -503,7 +503,8 @@ internal fun ChatHistoryList(
                         { onCancelPending(message) }
                     } else null,
                     findHits = hitsByMessage[messageIndex].orEmpty(),
-                    activeHit = activeFind?.takeIf { it.message == messageIndex })
+                    activeHit = activeFind?.takeIf { it.message == messageIndex },
+                    postedAtMs = MessageTimestamp.resolveEpochMs(message.multibot?.timestampMs, message.timestamp))
                 if (onEditPending != null && QueuedEdit.shows(message)) {
                     Row(Modifier.fillMaxWidth().padding(top = 6.dp).testTag("edit-waiting-${message.key}"), horizontalArrangement = Arrangement.End) {
                         KitSecondaryButton("Edit", { onEditPending(message) })
@@ -557,6 +558,7 @@ private fun HistoryBubble(
     sessionTodos: List<MultibotTodoItem> = emptyList(),
     onSelectPromptOption: PromptOptionSender? = null,
     showToolCalls: Boolean = false,
+    postedAtMs: Long? = null,
 ) {
     val fontSize = chatFontSize((14f * fontScale).sp, fontScale)
     val isUser = role == "user"
@@ -604,7 +606,7 @@ private fun HistoryBubble(
             onReply = { onReply(it, isUser) }, gate = gate,
             messageId = messageId, sessionName = sessionName, onMarkUnread = onMarkUnread,
             highlighted = highlighted, reactions = reactions, onReaction = onReaction, onCancel = onCancel,
-            compact = MultibotRowContent.isToolOnly(multibotMessage, text, delivery)) {
+            compact = MultibotRowContent.isToolOnly(multibotMessage, text, delivery), postedAtMs = postedAtMs) {
             if (reply != null) ReplyReference(reply, sunlight, fontScale) { onJump(reply) }
             if (delivery == PendingPrompts.WAITING_LABEL) {
                 KitMatchCount(delivery)

@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 class PendingPrompts {
-    data class Entry(val id: String, val text: String, val issuing: Boolean = false, val error: String? = null)
+    data class Entry(val id: String, val text: String, val issuing: Boolean = false, val error: String? = null, val createdAtMs: Long = System.currentTimeMillis())
 
     private val _state = MutableStateFlow<List<Entry>>(emptyList())
     val state = _state.asStateFlow()

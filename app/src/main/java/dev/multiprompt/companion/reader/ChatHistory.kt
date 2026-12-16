@@ -191,7 +191,7 @@ data class ChatHistory(
         val host = replica?.host ?: HostStream()
         val cards = if (sent == null) scoped.filter { it.state != MessageProtocol.State.CANCELLED && !clearedMessage(it) }.sortedBy { it.position }.map { row ->
             val notSent = notSent(row, now, seen[row.id])
-            Card(ChatHistoryMessage(MessageIdentity.shared(row.id), "user", row.text, "", 0, 0, row.id,
+            Card(ChatHistoryMessage(MessageIdentity.shared(row.id), "user", row.text, if (row.created > 0.0) java.time.Instant.ofEpochMilli((row.created * 1000.0).toLong()).toString() else "", 0, 0, row.id,
                 pending = !notSent && row.state in setOf(MessageProtocol.State.QUEUED, MessageProtocol.State.SENT),
                 delivery = if (notSent) NOT_SENT else null,
                 notSentDetail = if (notSent) NotSentReason.plainText(row.receipt) else null,
@@ -206,10 +206,10 @@ data class ChatHistory(
                 held.filter { it.sid.isEmpty() || it.sid == sid } + local.filter { it.messageId.isNotEmpty() })
                 .distinctBy { it.messageId }.sortedBy { it.sentAtMillis }
             local.filter { it.messageId.isEmpty() }.distinctBy { it.localId }.map { prompt ->
-                Card(ChatHistoryMessage(MessageIdentity.local(prompt.localId), "user", prompt.text, "", 0, 0, delivery = "Local · unconfirmed"))
+                Card(ChatHistoryMessage(MessageIdentity.local(prompt.localId), "user", prompt.text, if (prompt.sentAtMillis > 0L) java.time.Instant.ofEpochMilli(prompt.sentAtMillis).toString() else "", 0, 0, delivery = "Local · unconfirmed"))
             } + own.map { prompt ->
                 val delivery = deliveryState(prompt)
-                Card(ChatHistoryMessage(MessageIdentity.held(prompt.messageId), "user", prompt.text, "", 0, 0, prompt.messageId,
+                Card(ChatHistoryMessage(MessageIdentity.held(prompt.messageId), "user", prompt.text, if (prompt.sentAtMillis > 0L) java.time.Instant.ofEpochMilli(prompt.sentAtMillis).toString() else "", 0, 0, prompt.messageId,
                     pending = delivery !in setOf(QueuedMessages.Delivery.CANCELLED, QueuedMessages.Delivery.DELIVERED),
                     delivery = when (delivery) {
                         QueuedMessages.Delivery.CANCELLED -> "Cancelled"
@@ -319,7 +319,7 @@ data class ChatHistory(
         waiting.distinctBy { it.id }.filter { entry ->
             entry.id !in canonical && projected.values.none { it.role == "user" && it.requestId == entry.id }
         }.forEach { entry ->
-            projected[MessageIdentity.shared(entry.id)] = ChatHistoryMessage(MessageIdentity.shared(entry.id), "user", entry.text, "", 0, 0, entry.id,
+            projected[MessageIdentity.shared(entry.id)] = ChatHistoryMessage(MessageIdentity.shared(entry.id), "user", entry.text, if (entry.createdAtMs > 0L) java.time.Instant.ofEpochMilli(entry.createdAtMs).toString() else "", 0, 0, entry.id,
                 pending = entry.error == null, delivery = if (entry.error == null) PendingPrompts.WAITING_LABEL else NOT_SENT)
         }
         unmatched.filter { it.turn == host.turn }.forEach(::appendReply)
