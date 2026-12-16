@@ -229,6 +229,9 @@ internal fun RoomScreen(
     onBack: () -> Unit,
     dictation: DeepgramDictation? = null,
     onRequireDictationKey: () -> Unit = {},
+    fontScale: Float = 1f,
+    extraMentionChats: List<MentionChat> = emptyList(),
+    onSessionLink: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val sessionKey = "room:${room.id}"
@@ -281,7 +284,9 @@ internal fun RoomScreen(
         val text = roomDraftWithMention(draft.text, alias)
         draft = TextFieldValue(text, TextRange(text.length))
     }
-    val mentionChats = remember(room.members) { roomMentionChats(room.members) }
+    val mentionChats = remember(room.members, extraMentionChats) {
+        (extraMentionChats + roomMentionChats(room.members)).distinctBy { it.name }
+    }
     val idleLevel = remember { MutableStateFlow(0f) }
     val dictationLevel = dictation?.level ?: idleLevel
     val sendEnabled = draft.text.isNotBlank() && !sending
@@ -396,7 +401,7 @@ internal fun RoomScreen(
                         }
                     }
                     items(lines, key = { it.seq }) { line ->
-                        RoomLineRow(line, mentionChats)
+                        RoomLineRow(line, mentionChats, fontScale, onSessionLink)
                     }
                 }
             }
@@ -427,7 +432,10 @@ internal fun RoomScreen(
                 }
             }
         }
-        val composerText = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
+        val composerText = MaterialTheme.typography.bodyLarge.copy(
+            color = MaterialTheme.colorScheme.onSurface,
+            fontFamily = chatFontFamily(),
+        )
         val shownError = listOfNotNull(microphoneError, dictationState.error, error)
             .firstOrNull { it != dismissedError }
         androidx.compose.runtime.LaunchedEffect(microphoneError, dictationState.error, error) {
@@ -510,8 +518,16 @@ internal fun RoomScreen(
 }
 
 @Composable
-private fun RoomLineRow(line: RoomLine, mentionChats: List<MentionChat>) {
+private fun RoomLineRow(
+    line: RoomLine,
+    mentionChats: List<MentionChat>,
+    fontScale: Float,
+    onSessionLink: ((String) -> Unit)?,
+) {
     val mine = line.author == null
+    val sunlight = LocalSunlight.current
+    val fontSize = chatFontSize((14f * fontScale).sp, fontScale)
+    val textColor = chatTextColor(sunlight)
     Column(
         Modifier.fillMaxWidth(),
         horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
@@ -525,10 +541,11 @@ private fun RoomLineRow(line: RoomLine, mentionChats: List<MentionChat>) {
             ) {
                 MarkdownText(
                     text = line.text,
-                    fontSize = MaterialTheme.typography.bodyMedium.fontSize,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    linkColor = chatLinkColor(LocalSunlight.current),
+                    fontSize = fontSize,
+                    color = textColor,
+                    linkColor = chatLinkColor(sunlight),
                     mentionChats = mentionChats,
+                    onSessionLink = onSessionLink,
                     fillWidth = false,
                 )
             }
@@ -536,7 +553,11 @@ private fun RoomLineRow(line: RoomLine, mentionChats: List<MentionChat>) {
             line.author?.let { author ->
                 Text(
                     author.name,
+                    modifier = if (onSessionLink != null && author.id.isNotBlank()) {
+                        Modifier.clickable(onClickLabel = "Open ${author.name}") { onSessionLink(author.id) }
+                    } else Modifier,
                     style = MaterialTheme.typography.labelMedium,
+                    fontFamily = chatFontFamily(),
                     color = botColor(author.color),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -545,10 +566,11 @@ private fun RoomLineRow(line: RoomLine, mentionChats: List<MentionChat>) {
             Box(Modifier.fillMaxWidth().padding(top = 2.dp)) {
                 MarkdownText(
                     text = line.text,
-                    fontSize = MaterialTheme.typography.bodyMedium.fontSize,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    linkColor = chatLinkColor(LocalSunlight.current),
+                    fontSize = fontSize,
+                    color = textColor,
+                    linkColor = chatLinkColor(sunlight),
                     mentionChats = mentionChats,
+                    onSessionLink = onSessionLink,
                     fillWidth = true,
                 )
             }

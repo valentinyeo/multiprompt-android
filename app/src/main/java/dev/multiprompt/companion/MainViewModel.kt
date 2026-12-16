@@ -241,6 +241,9 @@ data class AppUiState(
 
     fun mentionChats(current: TmuxSession): List<MentionChat> =
         if (current.isMultibot) MultibotMentions.chats(inboxSessions, hosts, current) else ChatMention.chats(inboxSessions, current)
+
+    fun allMentionChats(): List<MentionChat> =
+        inboxSessions.flatMap { mentionChats(it) }.distinctBy { it.name }
     val showFrequentSplit: Boolean get() = syncedInboxSplits?.frequent ?: accountLayout?.settings?.get("frequent") ?: true
     val showFavoritesSplit: Boolean get() = syncedInboxSplits?.favorites ?: accountLayout?.settings?.get("favorites") ?: true
     val showAllSplit: Boolean get() = syncedInboxSplits?.all ?: accountLayout?.settings?.get("all") ?: true
@@ -2994,8 +2997,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openMentionedSession(sessionName: String) {
-        val session = _state.value.sessions.firstOrNull { it.name == sessionName }
-            ?: _state.value.inboxSessions.firstOrNull { it.name == sessionName }
+        val current = _state.value
+        val session = resolveMentionedSession(sessionName, current.sessions, current.hosts)
+            ?: resolveMentionedSession(sessionName, current.inboxSessions, current.hosts)
             ?: return
         openExistingSession(session)
     }
@@ -4006,4 +4010,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         const val RESTARTING = "Restarting session…"
         const val RESTART_FAILED = "Could not restart the session"
     }
+}
+
+internal fun resolveMentionedSession(
+    target: String,
+    sessions: List<TmuxSession>,
+    hosts: List<HostProfile>,
+): TmuxSession? {
+    val exact = sessions.firstOrNull { it.name == target || it.multibotSessionId == target }
+    if (exact != null) return exact
+    val colon = target.indexOf(':')
+    val prefixed = colon > 0 && colon < target.length - 1
+    val label = if (prefixed) target.substring(0, colon) else ""
+    val id = if (prefixed) target.substring(colon + 1) else target
+    if (prefixed) {
+        val byHost = sessions.firstOrNull { session ->
+            hosts.firstOrNull { it.id == session.hostId }?.label?.equals(label, ignoreCase = true) == true &&
+                (session.name == id || session.multibotSessionId == id)
+        }
+        if (byHost != null) return byHost
+        val byId = sessions.firstOrNull { it.name == id || it.multibotSessionId == id }
+        if (byId != null) return byId
+    }
+    return sessions.firstOrNull { it.displayName.equals(target, ignoreCase = true) }
 }
