@@ -1,0 +1,1 @@
+Android: Match Room chat typography to regular chat and make session names clickable

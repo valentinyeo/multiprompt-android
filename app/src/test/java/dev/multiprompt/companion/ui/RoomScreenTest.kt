@@ -7,8 +7,10 @@ import android.os.Looper
 import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -23,6 +25,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import java.io.File
@@ -34,6 +37,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import dev.multiprompt.companion.reader.MentionChat
 import dev.multiprompt.companion.room.RoomEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -202,17 +206,87 @@ class RoomScreenTest {
         assertEquals("hello @sf-design-lead now", sent)
     }
 
+    @Test fun roomMessagesMatchTheRegularChatFontSize() {
+        compose.setContent {
+            MultipromptTheme(sunlight = false, readerStyle = true) {
+                Surface {
+                    RoomScreen(
+                        room,
+                        listOf(RoomLine(1, room.members[0], "Agent room message"), RoomLine(2, null, "My room message")),
+                        loading = false,
+                        exhausted = false,
+                        error = null,
+                        onLoadOlder = {},
+                        onBack = {},
+                        fontScale = 1.5f,
+                    )
+                }
+            }
+        }
+        listOf("Agent room message", "My room message").forEach { label ->
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(label).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val style = layouts.single().layoutInput.style
+            assertEquals(24f, style.fontSize.value)
+            assertEquals(FontFamily.SansSerif, style.fontFamily)
+        }
+    }
+
+    @Test fun tappingAnInlineSessionMentionOpensThatSession() {
+        var opened: String? = null
+        showLines(listOf(RoomLine(1, null, "Ask HT Product Lead before merging")), onSessionLink = { opened = it })
+        compose.onNodeWithText("HT Product Lead").performClick()
+        compose.waitForIdle()
+        assertEquals("m1", opened)
+    }
+
+    @Test fun tappingASpeakerNameOpensThatSession() {
+        var opened: String? = null
+        showLines(listOf(RoomLine(1, room.members[0], "Morning plan is ready")), onSessionLink = { opened = it })
+        compose.onNodeWithText("HT Product Lead").performClick()
+        compose.waitForIdle()
+        assertEquals("m1", opened)
+    }
+
+    @Test fun extraMentionChatsLinkNonMemberSessions() {
+        var opened: String? = null
+        showLines(
+            listOf(RoomLine(1, null, "Ask HT Flags Lead to check")),
+            extraMentionChats = listOf(MentionChat("HT Flags Lead", "flags-session")),
+            onSessionLink = { opened = it },
+        )
+        compose.onNodeWithText("HT Flags Lead").performClick()
+        compose.waitForIdle()
+        assertEquals("flags-session", opened)
+    }
+
     private fun assertMentionChip(text: AnnotatedString, label: String) {
         val chip = text.getStringAnnotations(0, text.length).single { it.tag == "androidx.compose.foundation.text.inlineContent" }
         assertEquals(label, text.substring(chip.start, chip.end))
         assertTrue(compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty())
     }
 
-    private fun showLines(lines: List<RoomLine>) {
+    private fun showLines(
+        lines: List<RoomLine>,
+        fontScale: Float = 1f,
+        extraMentionChats: List<MentionChat> = emptyList(),
+        onSessionLink: ((String) -> Unit)? = null,
+    ) {
         compose.setContent {
             MultipromptTheme(sunlight = false, material3 = false) {
                 Surface {
-                    RoomScreen(room, lines, loading = false, exhausted = false, error = null, onLoadOlder = {}, onBack = {})
+                    RoomScreen(
+                        room,
+                        lines,
+                        loading = false,
+                        exhausted = false,
+                        error = null,
+                        onLoadOlder = {},
+                        onBack = {},
+                        fontScale = fontScale,
+                        extraMentionChats = extraMentionChats,
+                        onSessionLink = onSessionLink,
+                    )
                 }
             }
         }

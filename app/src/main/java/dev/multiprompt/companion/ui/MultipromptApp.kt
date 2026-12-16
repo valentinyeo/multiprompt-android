@@ -750,6 +750,7 @@ private fun AppScreens(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
                     onReleaseNotes = viewModel::openReleaseNotes,
                     onOpenRoom = viewModel::openRoom,
                     onCloseRoom = viewModel::closeRoom,
+                    onOpenMentionedSession = viewModel::openMentionedSession,
                     onLoadOlderRoomEvents = viewModel::loadOlderRoomEvents,
                     onSendRoomMessage = viewModel::sendRoomMessage,
                     onOpenRoomEditor = viewModel::openRoomEditor,
@@ -1541,6 +1542,7 @@ internal fun SessionsScreen(
     onRestoreWorkspace: (String) -> Unit = {},
     onOpenRoom: (String) -> Unit = {},
     onCloseRoom: () -> Unit = {},
+    onOpenMentionedSession: (String) -> Unit = {},
     onLoadOlderRoomEvents: () -> Unit = {},
     onSendRoomMessage: (String) -> Unit = {},
     onOpenRoomEditor: (String?) -> Unit = {},
@@ -1640,6 +1642,7 @@ internal fun SessionsScreen(
         }
     }
     val inboxVisible = settingsPage == SettingsPage.HIDDEN && openRoom == null && !state.editorVisible
+    val roomAllMentionChats = remember(state.inboxSessions, state.hosts) { state.allMentionChats() }
     val dissolvedKeys = state.sessionLifecycles.filterValues { it.dissolved }.keys
     DisposableEffect(inboxVisible) {
         onInboxVisibilityChanged(inboxVisible)
@@ -2101,6 +2104,13 @@ internal fun SessionsScreen(
                     },
                     dictation = dictation,
                     onRequireDictationKey = { voiceSettingsOpen = true },
+                    fontScale = readerDefaultFontScale,
+                    extraMentionChats = roomAllMentionChats,
+                    onSessionLink = { target ->
+                        openRoom = null
+                        onCloseRoom()
+                        onOpenMentionedSession(target)
+                    },
                 )
             }
         }
@@ -5634,7 +5644,10 @@ internal fun ReaderScreen(
                         busy = reader.sending || sendAfterDictation || pendingPromptAction != null || recordingPrompt,
                         draftEmpty = prompt.isEmpty() && imageAttachments.isEmpty() && !dictationActive,
                     ) == ComposerSlot.STOP
-                    val composerText = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
+                    val composerText = MaterialTheme.typography.bodyLarge.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontFamily = chatFontFamily(),
+                    )
                     val skillSpans = remember(prompt, pillSkills) { TypingProbe.measure("skillSpans") { NativeSkills.spans(prompt, pillSkills) } }
                     val skillText = remember(skillSpans, sunlightMode) {
                         if (skillSpans.isEmpty()) VisualTransformation.None else SkillPillText(skillSpans, skillAccent(sunlightMode))
