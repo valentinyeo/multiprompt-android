@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ticketPrefix = /^((?:IGSH|HYCI|MUBO|MBRU)-[1-9]\d*):\s+\S/;
+const ticketSuffix = /\(((?:IGSH|HYCI|MUBO|MBRU)-[1-9]\d*)\)(?:\s+\(#\d+\))?$/;
 const titleFile = /^((?:IGSH|HYCI|MUBO|MBRU)-[1-9]\d*)\.txt$/;
 const filler = /checks and fixes|no visible change|no source changes|^(?:fix(?:es)?|update[sd]?|misc|cleanup|wip|chore)\.?$/i;
 
@@ -27,7 +28,7 @@ export function ticketTitle(id, catalog) {
 }
 
 export function ticketFor(subject) {
-  const match = ticketPrefix.exec(subject);
+  const match = ticketPrefix.exec(subject) ?? ticketSuffix.exec(subject);
   if (!match) throw new Error(`Commit "${subject}" must start with its ticket, like "IGSH-1684: what changed"`);
   return match[1];
 }
