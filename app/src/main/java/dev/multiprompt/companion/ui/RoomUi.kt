@@ -333,7 +333,7 @@ internal fun RoomScreen(
                 KitRoundButton(onClick = { paletteOpen = true }, icon = Icons.Default.MoreVert, description = "Room actions", modifier = Modifier.minimumInteractiveComponentSize())
                 if (paletteOpen) {
                     CommandPaletteSheet(
-                        commands = roomPaletteCommands(paletteActions, onEdit),
+                        commands = roomPaletteCommands(paletteActions.withVoiceCall(LocalVoiceCallPalette.current), onEdit),
                         context = PaletteContext.ROOM,
                         store = paletteStore,
                         onDismiss = { paletteOpen = false },

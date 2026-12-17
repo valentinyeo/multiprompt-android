@@ -354,6 +354,10 @@ fun MultipromptApp(viewModel: MainViewModel) {
         }
     }
     val onUpdateScreen = state.section == AppSection.UPDATE
+    val voiceCallActive by remember(viewModel) {
+        viewModel.voiceCall.state.map { it.phase.active }.distinctUntilChanged()
+    }.collectAsState(false)
+    val voiceCallPalette = remember(voiceCallActive) { VoiceCallPaletteEntry(voiceCallActive, viewModel::toggleVoiceCall) }
     Column(Modifier.fillMaxSize()) {
         UpdateBanner(
             onUpdateScreen = onUpdateScreen,
@@ -367,6 +371,7 @@ fun MultipromptApp(viewModel: MainViewModel) {
             CompositionLocalProvider(
                 LocalSessionFavicons provides state.sessionFavicons,
                 LocalRepoFavicons provides state.repoFavicons,
+                LocalVoiceCallPalette provides voiceCallPalette,
                 LocalSessionRepoFavicons provides remember(state.sessions, state.repoFavicons) {
                     state.sessions.mapNotNull { session ->
                         val hash = session.multibotRepoFaviconHash ?: return@mapNotNull null
@@ -376,6 +381,11 @@ fun MultipromptApp(viewModel: MainViewModel) {
             ) {
                 AppScreens(viewModel, openUpdateSettings)
             }
+            VoiceCallHost(
+                controller = viewModel.voiceCall,
+                dictation = viewModel.dictation,
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = VoiceCallBottomInset),
+            )
             if (state.signedIn) state.pendingDevice?.let { device ->
                 DeviceApprovalPrompt(
                     device = device,
@@ -5227,7 +5237,7 @@ internal fun ReaderScreen(
                             )
                         }
                         CommandPaletteSheet(
-                            commands = chatPaletteCommands(session, screenPalette, chatActions, extras),
+                            commands = chatPaletteCommands(session, screenPalette.withVoiceCall(LocalVoiceCallPalette.current), chatActions, extras),
                             context = PaletteContext.CHAT,
                             store = paletteStore,
                             onDismiss = { menuExpanded = false },

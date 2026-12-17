@@ -28,6 +28,7 @@ import java.util.UUID
 class MultibotDisconnected(message: String, cause: Throwable? = null) : java.io.IOException(message, cause)
 
 private const val PROJECT_CLONE_TIMEOUT_MS = 300_000L
+internal const val VOICE_TURN_TIMEOUT_MS = 45_000L
 
 private val DAEMON_MISSING_HINTS = listOf("missing", "not found", "no such file", "cannot execute", "permission denied", "command not", "127")
 
@@ -66,6 +67,7 @@ class MultibotConnection internal constructor(
     @Volatile private var pending: Pending? = null
     @Volatile private var transport: MultibotTransport? = null
     private val watchers = ConcurrentHashMap<String, Channel<MultibotProtocol.Event>>()
+    private val voiceTurns = ConcurrentHashMap<String, CompletableDeferred<MultibotProtocol.Event.VoiceTurnReply>>()
     private val _directory = MutableSharedFlow<MultibotProtocol.Event>(extraBufferCapacity = 32)
     val directory: SharedFlow<MultibotProtocol.Event> = _directory.asSharedFlow()
     private val _rooms = MutableSharedFlow<MultibotProtocol.Event>(extraBufferCapacity = 32)
@@ -107,6 +109,7 @@ class MultibotConnection internal constructor(
                     transport = null
                     pending?.result?.completeExceptionally(failure)
                     watchers.values.forEach { it.close(failure) }
+                    failVoiceTurns(failure)
                     _failure.emit(failure)
                 }
             } finally {
@@ -136,6 +139,10 @@ class MultibotConnection internal constructor(
     }
 
     private suspend fun dispatch(event: MultibotProtocol.Event) {
+        if (event is MultibotProtocol.Event.VoiceTurnReply) {
+            voiceTurns.remove(event.requestId)?.complete(event)
+            return
+        }
         val waiter = pending
         if (event is MultibotProtocol.Event.Error) {
             val failure = MultibotProtocol.DaemonError(event.code, event.message)
@@ -429,12 +436,42 @@ class MultibotConnection internal constructor(
         } as MultibotProtocol.Event.RoomMessageAppend).message
     }
 
+    suspend fun voiceTurn(
+        targetSessionId: String,
+        prompt: String,
+        requestId: String = UUID.randomUUID().toString(),
+        timeoutMs: Long = VOICE_TURN_TIMEOUT_MS,
+    ): Result<String> {
+        if (prompt.isBlank()) return Result.failure(IllegalArgumentException("Voice turn is empty"))
+        val reply = CompletableDeferred<MultibotProtocol.Event.VoiceTurnReply>()
+        voiceTurns[requestId] = reply
+        return try {
+            requestLock.withLock { write(connect(), MultibotProtocol.Request.VoiceTurn(requestId, targetSessionId, prompt)) }
+            val event = withTimeout(timeoutMs) { reply.await() }
+            event.error?.let { Result.failure(IllegalStateException(it)) } ?: Result.success(event.reply)
+        } catch (timeout: TimeoutCancellationException) {
+            Result.failure(IllegalStateException("The voice agent took too long to answer", timeout))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
+        } finally {
+            voiceTurns.remove(requestId, reply)
+        }
+    }
+
+    private fun failVoiceTurns(failure: Throwable) {
+        voiceTurns.values.forEach { it.completeExceptionally(failure) }
+        voiceTurns.clear()
+    }
+
     suspend fun disconnect() {
         val link = transport
         transport = null
         val failure = MultibotDisconnected("Multibot disconnected. Reconnecting")
         pending?.result?.completeExceptionally(failure)
         watchers.values.forEach { it.close(failure) }
+        failVoiceTurns(failure)
         withContext(NonCancellable) { runCatching { link?.close() } }
     }
 

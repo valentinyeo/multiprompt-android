@@ -229,11 +229,13 @@ class DeepgramDictation(
         if (provider == VoiceProvider.COHERE) startCohere(sessionKey) else startDeepgram(sessionKey)
     }
 
+    fun deepgramApiKey(): String? = secrets.get(API_KEY_SECRET_ID)
+        ?.toString(Charsets.UTF_8)
+        ?.let { DeepgramKey.normalize(it) ?: it.trim() }
+        ?.takeIf(String::isNotBlank)
+
     private fun startDeepgram(sessionKey: String) {
-        val apiKey = secrets.get(API_KEY_SECRET_ID)
-            ?.toString(Charsets.UTF_8)
-            ?.let { DeepgramKey.normalize(it) ?: it.trim() }
-            ?.takeIf(String::isNotBlank)
+        val apiKey = deepgramApiKey()
             ?: run {
                 _state.value = state(error = "Add a Deepgram API key", sessionKey = sessionKey)
                 return
