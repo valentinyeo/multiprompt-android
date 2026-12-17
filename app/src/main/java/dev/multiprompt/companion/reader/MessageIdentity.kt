@@ -42,8 +42,54 @@ internal object MessageIdentity {
     fun delivered(message: ChatHistoryMessage, prompt: QueuedMessages.SentPrompt, sid: String, inode: Long): Boolean =
         LegacyMessageIdentity.delivered(message, prompt, sid, inode)
 
+    fun canonicalizeHoistedSlashQuote(text: String): String {
+        val source = text.replace("\r\n", "\n")
+        if (!source.startsWith('/') || !source.contains("\n>")) return text
+        val newline = source.indexOf('\n')
+        if (newline < 0) return text
+        val cmdLine = source.substring(0, newline)
+        val rest = source.substring(newline + 1)
+        val cmdTrimmed = cmdLine.trim()
+        val token = cmdTrimmed.takeWhile { !it.isWhitespace() }
+        if (!token.startsWith('/')) return text
+        val name = token.removePrefix("/")
+        if (name.isEmpty() || '/' in name || !name.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == ':' || it == '_' || it == '-' }) return text
+        val lines = rest.split('\n')
+        var quoteEnd = 0
+        var i = 0
+        while (i < lines.size) {
+            if (lines[i].startsWith('>')) {
+                quoteEnd = i + 1
+                i++
+            } else if (lines[i].trim().isEmpty() && quoteEnd > 0 &&
+                lines.subList(i + 1, lines.size).firstOrNull { it.trim().isNotEmpty() }?.startsWith('>') == true) {
+                i++
+            } else {
+                break
+            }
+        }
+        if (quoteEnd == 0) return text
+        val quotePart = lines.subList(0, quoteEnd).joinToString("\n").trimEnd()
+        val bodyPart = lines.subList(quoteEnd, lines.size).joinToString("\n").trim()
+        return if (bodyPart.isEmpty()) "$quotePart\n\n$cmdTrimmed" else "$quotePart\n\n$cmdTrimmed $bodyPart"
+    }
+
+    private fun extractLeadingQuoteKey(text: String): String? {
+        var rest = text.trimStart()
+        if (!rest.startsWith('>')) return null
+        val words = mutableListOf<String>()
+        while (rest.startsWith('>')) {
+            val newline = rest.indexOf('\n')
+            val line = if (newline < 0) rest else rest.substring(0, newline)
+            line.substring(1).trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.let { words.addAll(it) }
+            rest = if (newline < 0) "" else rest.substring(newline + 1)
+        }
+        return words.joinToString(" ")
+    }
+
     fun normalizeQueuedMatchKey(text: String): String {
-        var body = stripReplyQuote(text.trim()).trim()
+        val canonical = canonicalizeHoistedSlashQuote(text)
+        var body = stripReplyQuote(canonical.trim()).trim()
         if (body.startsWith("[message from ", ignoreCase = true)) {
             val end = body.indexOf("]:")
             if (end >= 0) body = body.substring(end + 2).trimStart()
@@ -77,8 +123,13 @@ internal object MessageIdentity {
 
     fun promptTextMatchesDelivered(sentText: String, deliveredText: String): Boolean {
         if (sentText.trim() == deliveredText.trim()) return true
-        val sentNorm = normalizeQueuedMatchKey(sentText)
-        val deliveredNorm = normalizeQueuedMatchKey(deliveredText)
+        val sentCanon = canonicalizeHoistedSlashQuote(sentText)
+        val deliveredCanon = canonicalizeHoistedSlashQuote(deliveredText)
+        val sentQuote = extractLeadingQuoteKey(sentCanon)
+        val deliveredQuote = extractLeadingQuoteKey(deliveredCanon)
+        if (sentQuote != null && deliveredQuote != null && sentQuote != deliveredQuote) return false
+        val sentNorm = normalizeQueuedMatchKey(sentCanon)
+        val deliveredNorm = normalizeQueuedMatchKey(deliveredCanon)
         if (sentNorm.isEmpty()) return false
         val truncated = sentText.trimEnd().let { it.endsWith("…") || it.endsWith("...") }
         return sentNorm == deliveredNorm || (truncated && deliveredNorm.startsWith(sentNorm))
