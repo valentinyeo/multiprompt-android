@@ -21,6 +21,7 @@ import dev.multiprompt.companion.reader.MultibotHarnessChoice
 import dev.multiprompt.companion.reader.MultibotMentions
 import dev.multiprompt.companion.reader.MultibotModelChoice
 import dev.multiprompt.companion.reader.MultibotOptions
+import dev.multiprompt.companion.reader.MultibotRewind
 import dev.multiprompt.companion.reader.MultibotQueuedPrompt
 import dev.multiprompt.companion.reader.MultibotSessionOptions
 import dev.multiprompt.companion.reader.TranscriptMessage
@@ -649,6 +650,7 @@ private fun AppScreens(
             onSwitchAi = { to -> viewModel.switchAi(readerSession, to) },
             onSwitchMultibotHarness = { target -> viewModel.switchMultibotHarness(readerSession, target) },
             onRestartMultibotSession = { session -> viewModel.restartMultibotSession(session) },
+            onRewindMultibotMessage = viewModel::rewindMultibotSession,
             onSendCrossSession = { targets, text -> viewModel.sendCrossSession(readerSession, targets, text) },
             onRestartNewest = { viewModel.restartNewest(readerSession) },
             onSessionInteraction = { viewModel.noteSessionInteraction(readerSession) },
@@ -3952,6 +3954,7 @@ internal fun ReaderScreen(
     onSwitchAi: (String) -> Unit = {},
     onSwitchMultibotHarness: (MultibotHarnessChoice) -> Unit = {},
     onRestartMultibotSession: (TmuxSession) -> Unit = {},
+    onRewindMultibotMessage: ((TmuxSession, String, (String) -> Unit) -> Unit)? = null,
     onSendCrossSession: (List<MultibotMentions.Target>, String) -> Unit = { _, _ -> },
     onRestartNewest: () -> Unit = {},
     onSessionInteraction: () -> Unit,
@@ -5850,6 +5853,9 @@ internal fun ReaderScreen(
                     },
                 )
             } else if (historyChat) {
+                val rewindMessage = onRewindMultibotMessage?.takeIf {
+                    session.isMultibot && MultibotRewind.supports(session.multibotAgent)
+                }
                 ChatHistoryView(
                     connection = connection,
                     remoteImageLoader = remoteImageLoader,
@@ -5869,6 +5875,15 @@ internal fun ReaderScreen(
                             promptFocusRequester.requestFocus()
                         }
                     },
+                    onRewind = if (rewindMessage != null) {
+                        { message ->
+                            rewindMessage(session, message.requestId) { restored ->
+                                setPrompt(dev.multiprompt.companion.reader.ChatMention.visible(restored))
+                                editingMessageId = null
+                                promptFocusRequester.requestFocus()
+                            }
+                        }
+                    } else null,
                     onSpeakableReplies = { speakableReplies = it; if (it.isEmpty()) { reading = false; replyCursor = 0 } },
                     onChatReady = { chatReady = it },
                     focusKey = speakingKey,

@@ -61,6 +61,7 @@ import dev.multiprompt.companion.reader.MultibotHandoverContext
 import dev.multiprompt.companion.reader.MultibotHarnessChoice
 import dev.multiprompt.companion.reader.MultibotMentions
 import dev.multiprompt.companion.reader.MultibotRestart
+import dev.multiprompt.companion.reader.MultibotRewind
 import dev.multiprompt.companion.reader.MultibotSearchHit
 import dev.multiprompt.companion.reader.ReaderStatus
 import dev.multiprompt.companion.reader.RepoFaviconCache
@@ -2774,6 +2775,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val target = MultibotRestart.target(session.multibotAgent, reader.state.value.multibotOptions.model)
         _state.update { it.copy(sessionActionError = null, readerNotice = RESTARTING) }
         runSwitchMultibotHarness(session, reader, host, target, restart = true)
+    }
+
+    fun rewindMultibotSession(session: TmuxSession, messageId: String, onRestored: (String) -> Unit) {
+        if (!session.isMultibot || !MultibotRewind.supports(session.multibotAgent) || messageId.isBlank()) return
+        val host = _state.value.hosts.firstOrNull { it.id == session.hostId && it.backend == HostBackend.MULTIBOT }
+        val reader = host?.let { openMultibotReader(session) }
+        if (host == null || reader == null) {
+            Toast.makeText(getApplication(), "Not connected, so the chat was not rewound.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(sessionActionError = null, readerNotice = "Rewinding chat…") }
+            try {
+                val rewound = multibotConnection(host).rewindSession(session, messageId)
+                val updated = MultibotRewind.applyRewoundSession(session, rewound)
+                reader.resubscribeMultibot(updated)
+                reader.publishQueued(emptyList())
+                val oldKey = SessionReadStore.key(session.hostId, session.name)
+                val newKey = SessionReadStore.key(updated.hostId, updated.name)
+                moveWarmReader(oldKey, newKey)
+                migrateSessionState(session, updated)
+                _state.update { it.copy(readerNotice = "Rewound chat.") }
+                onRestored(rewound.restoredText)
+                Toast.makeText(getApplication(), "Rewound chat.", Toast.LENGTH_SHORT).show()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                val message = failure.message ?: "Could not rewind chat"
+                _state.update { it.copy(sessionActionError = message) }
+                Toast.makeText(getApplication(), message, Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun openMultibotReader(session: TmuxSession): SessionReaderConnection? {
