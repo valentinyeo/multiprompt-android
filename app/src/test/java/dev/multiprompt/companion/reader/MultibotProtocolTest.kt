@@ -513,6 +513,18 @@ class MultibotProtocolTest {
         assertEquals("""{"behavior":"deny","message":"no rm"}""", decision(MultibotPermissionDecision.Deny("no rm")).toString())
     }
 
+    @Test fun queueSnapshotPrefersFullTextOverPreview() {
+        val full = "Line one\nLine two\nLine three"
+        val withText = event("""{"event":"prompt_queue_snapshot","session_id":"s1","items":[{"message_id":"q-1","preview":"Line one…","text":"Line one\nLine two\nLine three"}]}""") as MultibotProtocol.Event.PromptQueueSnapshot
+        assertEquals(listOf(MultibotQueuedPrompt("q-1", full)), withText.items)
+        val withNull = event("""{"event":"prompt_queue_snapshot","session_id":"s1","items":[{"message_id":"q-1","preview":"Line one…","text":null}]}""") as MultibotProtocol.Event.PromptQueueSnapshot
+        assertEquals(listOf(MultibotQueuedPrompt("q-1", "Line one…")), withNull.items)
+        val withoutText = event("""{"event":"prompt_queue_snapshot","session_id":"s1","items":[{"message_id":"q-1","preview":"Line one…"}]}""") as MultibotProtocol.Event.PromptQueueSnapshot
+        assertEquals(listOf(MultibotQueuedPrompt("q-1", "Line one…")), withoutText.items)
+        val withBlank = event("""{"event":"prompt_queue_snapshot","session_id":"s1","items":[{"message_id":"q-1","preview":"Line one…","text":"   "}]}""") as MultibotProtocol.Event.PromptQueueSnapshot
+        assertEquals(listOf(MultibotQueuedPrompt("q-1", "Line one…")), withBlank.items)
+    }
+
     @Test fun framesBytesNotCharactersAndBoundsIncompleteLines() {
         val bytes = "{\"event\":\"é\"}\r\n{\"event\":\"two\"}\n".toByteArray()
         val framer = LineAccumulator()

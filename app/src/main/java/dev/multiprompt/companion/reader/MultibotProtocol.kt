@@ -235,7 +235,10 @@ object MultibotProtocol {
             "send_accepted" -> Event.SendAccepted(json.string("queue_id"), json.string("client_request_id"), json.getString("session_id"), json.optString("detail"))
             "prompt_status" -> Event.PromptStatus(json.getString("session_id"), json.optString("message_id"), json.getString("status"), json.optString("detail"), json.string("preview"))
             "prompt_queue_snapshot" -> Event.PromptQueueSnapshot(json.getString("session_id"),
-                json.objects("items") { MultibotQueuedPrompt(it.getString("message_id"), it.optString("preview")) })
+                json.objects("items") {
+                    val fullText = if (it.has("text") && !it.isNull("text")) it.getString("text") else null
+                    MultibotQueuedPrompt(it.getString("message_id"), fullText?.takeIf { value -> value.isNotBlank() } ?: it.optString("preview"))
+                })
             "session_interrupted" -> Event.SessionInterrupted(json.getString("session_id"), json.optBoolean("ok"), json.optString("detail"))
             "session_spawned" -> Event.SessionSpawned(summary(json.getJSONObject("session")))
             "commands" -> Event.Commands(json.getString("agent"), json.string("cwd"), json.objects("items", ::slashCommand))

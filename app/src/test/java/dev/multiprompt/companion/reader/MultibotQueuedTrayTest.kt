@@ -284,6 +284,22 @@ class MultibotQueuedTrayTest {
         } finally { lease.close(); reader.close(); connection.close() }
     }
 
+    @Test fun snapshotRestoresFullMultiLineTextAndKeepsLocalTextOnTruncatedPreview() {
+        val full = "Line one\nLine two\nLine three"
+        val local = ChatHistory("s", multibotHostId = "h")
+            .queueMultibot(MultibotQueuedPrompt("q-1", "Line one…"))
+        val restored = local.replaceQueuedMultibot(MultibotProtocol.Event.PromptQueueSnapshot(
+            "s",
+            listOf(MultibotQueuedPrompt("q-1", full)),
+        ).items)
+        assertEquals(listOf(MultibotQueuedPrompt("q-1", full)), restored.multibotQueued)
+
+        val older = ChatHistory("s", multibotHostId = "h")
+            .queueMultibot(MultibotQueuedPrompt("q-1", full))
+            .replaceQueuedMultibot(listOf(MultibotQueuedPrompt("q-1", "Line one…")))
+        assertEquals(listOf(MultibotQueuedPrompt("q-1", full)), older.multibotQueued)
+    }
+
     @Test fun queuedStatusFromAnotherDeviceShowsItsPreview(): Unit = runBlocking {
         val transport = Transport()
         val connection = MultibotConnection("h", { transport }, 5_000)
