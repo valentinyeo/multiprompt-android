@@ -7299,10 +7299,10 @@ internal fun QueuedPromptTray(
                     ) {
                         KitQueuedTag(Modifier.padding(top = 2.dp))
                         Text(
-                            prompt.text.ifBlank { "Waiting for the message" },
+                            prompt.text.replace('\n', ' ').ifBlank { "Waiting for the message" },
                             style = Kit.Hint,
                             color = Kit.Text,
-                            maxLines = 2,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
