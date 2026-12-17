@@ -43,7 +43,7 @@ internal object MessageIdentity {
         LegacyMessageIdentity.delivered(message, prompt, sid, inode)
 
     fun canonicalizeHoistedSlashQuote(text: String): String {
-        val source = text.replace("\r\n", "\n")
+        val source = text.replace("\r\n", "\n").trimStart()
         if (!source.startsWith('/') || !source.contains("\n>")) return text
         val newline = source.indexOf('\n')
         if (newline < 0) return text
@@ -55,21 +55,25 @@ internal object MessageIdentity {
         val name = token.removePrefix("/")
         if (name.isEmpty() || '/' in name || !name.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == ':' || it == '_' || it == '-' }) return text
         val lines = rest.split('\n')
-        var quoteEnd = 0
         var i = 0
+        while (i < lines.size && lines[i].trim().isEmpty()) {
+            i++
+        }
+        val quoteStart = i
+        var quoteEnd = quoteStart
         while (i < lines.size) {
             if (lines[i].startsWith('>')) {
                 quoteEnd = i + 1
                 i++
-            } else if (lines[i].trim().isEmpty() && quoteEnd > 0 &&
+            } else if (lines[i].trim().isEmpty() && quoteEnd > quoteStart &&
                 lines.subList(i + 1, lines.size).firstOrNull { it.trim().isNotEmpty() }?.startsWith('>') == true) {
                 i++
             } else {
                 break
             }
         }
-        if (quoteEnd == 0) return text
-        val quotePart = lines.subList(0, quoteEnd).joinToString("\n").trimEnd()
+        if (quoteEnd == quoteStart) return text
+        val quotePart = lines.subList(quoteStart, quoteEnd).joinToString("\n").trimEnd()
         val bodyPart = lines.subList(quoteEnd, lines.size).joinToString("\n").trim()
         return if (bodyPart.isEmpty()) "$quotePart\n\n$cmdTrimmed" else "$quotePart\n\n$cmdTrimmed $bodyPart"
     }
