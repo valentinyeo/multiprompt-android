@@ -185,6 +185,23 @@ class MultibotQueuedReconcileTest {
         assertTrue(replaced.multibotQueued.isEmpty())
     }
 
+    @Test fun hoistedSlashCommandAllowsBlankLineBeforeQuote() {
+        val separated = "/pstack:poteto-mode\n\n> 1. Your yes reached me...\n\nwhere does this nonsense come from"
+        val separatedEcho = "> 1. Your yes reached me...\n\n/pstack:poteto-mode where does this nonsense come from"
+        assertTrue(MessageIdentity.promptTextMatchesDelivered(separated, separatedEcho))
+        assertEquals(MessageIdentity.normalizeQueuedMatchKey(separated), MessageIdentity.normalizeQueuedMatchKey(separatedEcho))
+        val multipleBlankLines = "/plan\n\n\n> quoted\n\nbody"
+        val multipleBlankLinesEcho = "> quoted\n\n/plan body"
+        assertTrue(MessageIdentity.promptTextMatchesDelivered(multipleBlankLines, multipleBlankLinesEcho))
+        assertEquals(MessageIdentity.normalizeQueuedMatchKey(multipleBlankLines), MessageIdentity.normalizeQueuedMatchKey(multipleBlankLinesEcho))
+        val leadingWhitespace = "  /plan\n\n> quoted\n\nbody"
+        assertTrue(MessageIdentity.promptTextMatchesDelivered(leadingWhitespace, multipleBlankLinesEcho))
+        assertEquals(MessageIdentity.normalizeQueuedMatchKey(leadingWhitespace), MessageIdentity.normalizeQueuedMatchKey(multipleBlankLinesEcho))
+        val mismatched = "/plan\n\n> quoted one\n\nbody"
+        val mismatchedEcho = "> quoted two\n\n/plan body"
+        assertFalse(MessageIdentity.promptTextMatchesDelivered(mismatched, mismatchedEcho))
+    }
+
     private fun preview(text: String): String =
         text.split(' ', '\n').filter { it.isNotEmpty() }.joinToString(" ").take(159).trimEnd() + "…"
 }
