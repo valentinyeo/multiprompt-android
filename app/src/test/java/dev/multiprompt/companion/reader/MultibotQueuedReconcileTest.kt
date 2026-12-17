@@ -135,6 +135,56 @@ class MultibotQueuedReconcileTest {
         assertTrue(queued.applyMultibot("h", landed).multibotQueued.isEmpty())
     }
 
+
+    @Test fun hoistedSlashCommandQuotedReplyMatchesQuoteFirstEcho() {
+        val hoisted = "/pstack:poteto-mode\n> The ticket is INBO-509 | All ads: pick ads and compare them side by side.\n\nshow me a wireframe for this"
+        val echo = "> The ticket is INBO-509 | All ads: pick ads and compare them side by side.\n\n/pstack:poteto-mode show me a wireframe for this"
+        assertTrue(MessageIdentity.promptTextMatchesDelivered(hoisted, echo))
+        assertEquals(MessageIdentity.normalizeQueuedMatchKey(hoisted), MessageIdentity.normalizeQueuedMatchKey(echo))
+        val multiLine = "/plan\n> line 1\n> line 2"
+        val multiLineEcho = "> line 1\n> line 2\n\n/plan"
+        assertTrue(MessageIdentity.promptTextMatchesDelivered(multiLine, multiLineEcho))
+        assertEquals(MessageIdentity.normalizeQueuedMatchKey(multiLine), MessageIdentity.normalizeQueuedMatchKey(multiLineEcho))
+        val inlineArgs = "/pstack:poteto-help why?\n> error here\n\nmore details"
+        val inlineArgsEcho = "> error here\n\n/pstack:poteto-help why? more details"
+        assertTrue(MessageIdentity.promptTextMatchesDelivered(inlineArgs, inlineArgsEcho))
+        assertEquals(MessageIdentity.normalizeQueuedMatchKey(inlineArgs), MessageIdentity.normalizeQueuedMatchKey(inlineArgsEcho))
+        val trailingBody = "/plan body\n> quoted"
+        val trailingBodyEcho = "> quoted\n\n/plan body"
+        assertTrue(MessageIdentity.promptTextMatchesDelivered(trailingBody, trailingBodyEcho))
+        assertTrue(MessageIdentity.promptTextMatchesDelivered(trailingBodyEcho, trailingBody))
+        assertEquals(MessageIdentity.normalizeQueuedMatchKey(trailingBody), MessageIdentity.normalizeQueuedMatchKey(trailingBodyEcho))
+        val blankBetweenQuoteLines = "/plan\n> line 1\n\n> line 2\n\nbody"
+        val blankBetweenQuoteLinesEcho = "> line 1\n\n> line 2\n\n/plan body"
+        assertTrue(MessageIdentity.promptTextMatchesDelivered(blankBetweenQuoteLines, blankBetweenQuoteLinesEcho))
+        assertEquals(MessageIdentity.normalizeQueuedMatchKey(blankBetweenQuoteLines), MessageIdentity.normalizeQueuedMatchKey(blankBetweenQuoteLinesEcho))
+        val crlf = "/pstack:poteto-mode\r\n> quoted\r\n\r\nbody"
+        val crlfEcho = "> quoted\n\n/pstack:poteto-mode body"
+        assertTrue(MessageIdentity.promptTextMatchesDelivered(crlf, crlfEcho))
+        assertEquals(MessageIdentity.normalizeQueuedMatchKey(crlf), MessageIdentity.normalizeQueuedMatchKey(crlfEcho))
+        val filePath = "/tmp/foo\n> quoted\n\nbody"
+        val filePathEcho = "> quoted\n\n/tmp/foo body"
+        assertFalse(MessageIdentity.promptTextMatchesDelivered(filePath, filePathEcho))
+        assertFalse(MessageIdentity.promptTextMatchesDelivered(hoisted, "> The ticket is INBO-509 | All ads: pick ads and compare them side by side.\n\n/pstack:poteto-mode show me a mockup for this"))
+        assertFalse(MessageIdentity.promptTextMatchesDelivered(hoisted, "> The ticket is INBO-509 | All ads: pick ads and compare them side by side.\n\n/plan show me a wireframe for this"))
+        assertFalse(MessageIdentity.promptTextMatchesDelivered(hoisted, "> Different quoted block\n\n/pstack:poteto-mode show me a wireframe for this"))
+    }
+
+    @Test fun quoteFirstEchoClearsQueuedHoistedSlashCommandQuotedPrompt() {
+        val hoisted = "/pstack:poteto-mode\n> quoted earlier reply\n\nshow me a wireframe for this"
+        val echo = "> quoted earlier reply\n\n/pstack:poteto-mode show me a wireframe for this"
+        val queued = ChatHistory("s", multibotHostId = "h")
+            .queueMultibot(MultibotQueuedPrompt("q-90000-1", hoisted))
+        val landed = queued.applyMultibot("h", MultibotProtocol.Event.History("s",
+            listOf(MultibotMessage("m-1", "user", echo, 90_005))))
+        assertTrue(landed.multibotQueued.isEmpty())
+        val loaded = ChatHistory().applyMultibot("h", MultibotProtocol.Event.History("s", emptyList()))
+            .queueMultibot(MultibotQueuedPrompt("q-90000-1", hoisted))
+        val replaced = loaded.applyMultibot("h", MultibotProtocol.Event.History("s",
+            listOf(MultibotMessage("m-1", "user", echo, 90_005))))
+        assertTrue(replaced.multibotQueued.isEmpty())
+    }
+
     private fun preview(text: String): String =
         text.split(' ', '\n').filter { it.isNotEmpty() }.joinToString(" ").take(159).trimEnd() + "…"
 }
