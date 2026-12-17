@@ -45,6 +45,10 @@ import dev.multiprompt.companion.data.SessionSearch
 import dev.multiprompt.companion.data.SessionHistoryHit
 import dev.multiprompt.companion.data.SessionHistorySearch
 import dev.multiprompt.companion.data.WorkspaceStore
+import dev.multiprompt.companion.data.VoiceModeStore
+import dev.multiprompt.companion.voicecall.VoiceCallController
+import dev.multiprompt.companion.voicecall.VoiceCallUiState
+import dev.multiprompt.companion.voicecall.VoiceSpeed
 import dev.multiprompt.companion.data.CrashReport
 import dev.multiprompt.companion.model.Workspace
 import dev.multiprompt.companion.dictation.DeepgramDictation
@@ -526,6 +530,82 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val warmReaders = LinkedHashMap<String, SessionReaderConnection>()
     private val warmReaderTouchedAt = mutableMapOf<String, Long>()
+    private val voiceModeStore = VoiceModeStore(app)
+    val voiceCall: VoiceCallController = VoiceCallController(
+        voiceTurn = { hostId, requestId, targetSessionId, prompt ->
+            val host = _state.value.hosts.firstOrNull { it.id == hostId && it.backend == HostBackend.MULTIBOT }
+                ?: error("Host is offline")
+            withContext(Dispatchers.Main.immediate) { multibotConnection(host) }
+                .voiceTurn(requestId, targetSessionId, prompt)
+        },
+        sendPromptToSession = { hostId, sessionId, text ->
+            runCatching {
+                val host = _state.value.hosts.firstOrNull { it.id == hostId && it.backend == HostBackend.MULTIBOT }
+                    ?: error("Host is offline")
+                val session = _state.value.sessions.firstOrNull { it.hostId == hostId && it.multibotSessionId == sessionId }
+                    ?: error("Session not found")
+                withContext(Dispatchers.Main.immediate) { multibotConnection(host) }.sendPrompt(session, text)
+                Unit
+            }
+        },
+        sessionsProvider = { _state.value.sessions },
+        recentMessagesProvider = { hostId, sessionId -> voiceCallRecentMessages(hostId, sessionId) },
+        cohereApiKey = { dictation.cohereApiKey() },
+        deepgramApiKey = { dictation.deepgramApiKey() },
+        loadSpeed = { VoiceSpeed.fromId(voiceModeStore.callSpeedId()) },
+        saveSpeed = { voiceModeStore.setCallSpeedId(it.id) },
+    )
+    val voiceCallState: StateFlow<VoiceCallUiState> = voiceCall.state
+
+    private fun voiceCallRecentMessages(hostId: String, sessionId: String): List<Pair<String, String>> = runCatching {
+        val readers = listOfNotNull(_state.value.reader) + warmReaders.values.toList()
+        val reader = readers.firstOrNull { candidate ->
+            val session = candidate.multibotSession
+            session != null && session.hostId == hostId && session.multibotSessionId == sessionId
+        } ?: return@runCatching emptyList()
+        val messages = reader.chatHistorySource.value?.state?.value?.history?.multibotMessages.orEmpty()
+        messages.mapNotNull { message ->
+            val role = message.role.trim().lowercase()
+            if (role != "user" && role != "assistant") return@mapNotNull null
+            val text = message.text.ifBlank {
+                message.blocks.filterIsInstance<dev.multiprompt.companion.reader.MultibotMessageBlock.Text>()
+                    .joinToString("\n") { it.text }
+            }.trim()
+            if (text.isEmpty()) null else role to text
+        }
+    }.getOrDefault(emptyList())
+
+    fun startVoiceCall(): Boolean {
+        dictation.discard()
+        val current = _state.value.readerSession?.takeIf { it.isMultibot && it.multibotAgent != "shell" }
+        val started = voiceCall.start(current)
+        val snapshot = voiceCall.state.value
+        val error = snapshot.error
+        if (error != null && !snapshot.isActive) {
+            Toast.makeText(getApplication(), error, Toast.LENGTH_SHORT).show()
+        }
+        return started
+    }
+
+    fun endVoiceCall() = voiceCall.end()
+
+    fun toggleVoiceCall() {
+        if (voiceCall.state.value.isActive) endVoiceCall() else startVoiceCall()
+    }
+
+    fun toggleVoiceCallMute() = voiceCall.toggleMute()
+
+    fun cycleVoiceCallSpeed() = voiceCall.cycleSpeed()
+
+    fun toggleVoiceCallDrawer() = voiceCall.toggleDrawer()
+
+    fun toggleVoiceCallSettings() = voiceCall.toggleSettings()
+
+    fun followCurrentSessionInVoiceCall() {
+        _state.value.readerSession?.takeIf { it.isMultibot && it.multibotAgent != "shell" }?.let(voiceCall::followSession)
+    }
+
+    fun sendVoiceCallSummary() = voiceCall.sendSummary()
     private val networkReturn = NetworkReturnWatcher(app.getSystemService(ConnectivityManager::class.java)) {
         viewModelScope.launch {
             ssh.dropServerLinks()
@@ -3952,6 +4032,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        voiceCall.close()
         networkReturn.stop()
         _state.value.terminal?.close()
         closeWarmReaders()
