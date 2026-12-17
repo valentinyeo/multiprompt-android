@@ -93,9 +93,7 @@ private val ConsumeRemainingScroll = object : NestedScrollConnection {
 
 private fun Modifier.blockPointerFallthrough(): Modifier = pointerInput(Unit) {
     awaitPointerEventScope {
-        while (true) {
-            awaitPointerEvent().changes.forEach { it.consume() }
-        }
+        while (true) awaitPointerEvent()
     }
 }
 
