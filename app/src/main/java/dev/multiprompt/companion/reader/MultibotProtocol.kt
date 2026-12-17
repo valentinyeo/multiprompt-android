@@ -59,6 +59,7 @@ object MultibotProtocol {
         data class DeleteRoom(val roomId: String) : Request
         data class GetRoomHistory(val roomId: String, val limit: Int? = null) : Request
         data class SendRoomMessage(val roomId: String, val text: String) : Request
+        data class VoiceTurn(val requestId: String, val targetSessionId: String, val prompt: String) : Request
     }
 
     sealed interface Event {
@@ -94,6 +95,7 @@ object MultibotProtocol {
         data class RoomDeleted(val roomId: String) : Event
         data class RoomHistory(val roomId: String, val messages: List<RoomMessage>) : Event
         data class RoomMessageAppend(val roomId: String, val message: RoomMessage) : Event
+        data class VoiceTurnReply(val requestId: String, val reply: String, val error: String? = null) : Event
         data class Error(val code: String, val message: String) : Event
         data class Unknown(val event: String) : Event
     }
@@ -203,6 +205,12 @@ object MultibotProtocol {
                 request.limit?.let { json.put("limit", it) }
             }
             is Request.SendRoomMessage -> { op("send_room_message"); json.put("room_id", request.roomId).put("text", request.text) }
+            is Request.VoiceTurn -> {
+                op("voice_turn")
+                json.put("request_id", request.requestId)
+                    .put("target_session_id", request.targetSessionId)
+                    .put("prompt", request.prompt)
+            }
         }
         return json.toString() + "\n"
     }
@@ -241,6 +249,11 @@ object MultibotProtocol {
             "room_deleted" -> Event.RoomDeleted(json.getString("room_id"))
             "room_history" -> Event.RoomHistory(json.getString("room_id"), json.objects("messages", ::roomMessage))
             "room_message_append" -> Event.RoomMessageAppend(json.getString("room_id"), roomMessage(json.getJSONObject("message")))
+            "voice_turn_reply" -> Event.VoiceTurnReply(
+                requestId = json.getString("request_id"),
+                reply = json.optString("reply", ""),
+                error = (if (json.has("error") && !json.isNull("error")) json.getString("error") else null)?.takeIf { it.isNotBlank() },
+            )
             "error" -> Event.Error(json.getString("code"), json.getString("message"))
             else -> Event.Unknown(event)
         }
