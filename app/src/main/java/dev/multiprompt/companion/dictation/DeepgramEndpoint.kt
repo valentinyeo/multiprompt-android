@@ -8,7 +8,14 @@ object DeepgramEndpoint {
             "&interim_results=true&endpointing=300&encoding=linear16" +
             "&sample_rate=16000&channels=1&tag=multiprompt-android"
 
+    private const val CALL_QUERY =
+        "?model=nova-3&language=en&smart_format=true&punctuate=true" +
+            "&interim_results=true&endpointing=300&encoding=linear16" +
+            "&sample_rate=16000&channels=1&tag=multiprompt-android-call"
+
     fun url(index: Int): String = "wss://${HOSTS[index]}/v1/listen$QUERY"
+
+    fun callUrl(index: Int): String = "wss://${HOSTS[index]}/v1/listen$CALL_QUERY"
 
     fun shouldTryNextHost(index: Int, httpCode: Int?, opened: Boolean, stopping: Boolean): Boolean =
         !opened && !stopping && index + 1 < HOSTS.size && httpCode != 401 && httpCode != 403
