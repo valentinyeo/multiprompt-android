@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.FormatQuote
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MarkChatUnread
 import androidx.compose.material.icons.filled.Reply
@@ -97,6 +98,7 @@ internal fun ReplyableBubble(
     highlighted: Boolean = false,
     reactions: Set<ChatReactions.Emoji> = emptySet(),
     onReaction: ((ChatReactions.Emoji) -> Unit)? = null,
+    onRewind: (() -> Unit)? = null,
     onCancel: (() -> Unit)? = null,
     compact: Boolean = false,
     postedAtMs: Long? = null,
@@ -230,6 +232,10 @@ internal fun ReplyableBubble(
                 group {
                     action("Reply", Icons.Default.Reply) { currentReply(); confirm("Reply added") }
                     action("Mark as unread", Icons.Default.MarkChatUnread) { onMarkUnread(); confirm("Marked as unread") }
+                    val rewind = onRewind
+                    if (rewind != null) {
+                        action("Rewind here", Icons.Default.History) { rewind() }
+                    }
                 }
                 group {
                     action("Copy", Icons.Default.ContentCopy) { clipboard.setText(AnnotatedString(text)); confirm("Copied") }

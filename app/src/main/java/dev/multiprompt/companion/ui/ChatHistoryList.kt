@@ -95,6 +95,7 @@ internal fun ChatHistoryView(
     sessionName: String,
     unreadMessageKey: String?,
     onMarkUnread: (String) -> Unit,
+    onRewind: ((ChatHistoryMessage) -> Unit)? = null,
     onReaction: ((ChatHistoryMessage, ChatReactions.Emoji) -> Unit)? = null,
     onSpeakableReplies: (List<dev.multiprompt.companion.reader.ReadAloud.Spoken>) -> Unit = {},
     onChatReady: (Boolean) -> Unit = {},
@@ -198,6 +199,7 @@ internal fun ChatHistoryView(
             sessionName = sessionName,
             unreadMessageKey = unreadMessageKey,
             onMarkUnread = onMarkUnread,
+            onRewind = onRewind,
             onReaction = onReaction,
             onEditPending = if (managed) onEditPending else null,
             onCancelPending = if (managed) { target ->
@@ -274,6 +276,7 @@ internal fun ChatHistoryList(
     sessionName: String = "",
     unreadMessageKey: String? = null,
     onMarkUnread: (String) -> Unit = {},
+    onRewind: ((ChatHistoryMessage) -> Unit)? = null,
     hasOlder: Boolean = false,
     onReaction: ((ChatHistoryMessage, ChatReactions.Emoji) -> Unit)? = null,
     onCancelPending: ((ChatHistoryMessage) -> Unit)? = null,
@@ -483,6 +486,7 @@ internal fun ChatHistoryList(
                 val previous = visible.getOrNull(visible.lastIndex - index - 1)
                 if (LocalReaderStyle.current && previous != null && previous.role != message.role) Spacer(Modifier.height(10.dp))
                 val messageIndex = visible.lastIndex - index
+                val rewindable = onRewind
                 HistoryBubble(if (message.role == "user") ChatMention.visible(message.text) else message.text, message.role, message.pending, fontScale, sunlight, replyGate, onReply, pillSkills,
                     mentionChats = mentionChats, onSessionLink = onSessionLink,
                     multibotMessage = message.multibot, remoteImageLoader = remoteImageLoader,
@@ -501,6 +505,9 @@ internal fun ChatHistoryList(
                     notSentDetail = message.notSentDetail?.takeIf { message.delivery == ChatHistory.NOT_SENT },
                     onCancel = if (message.role == "user" && (message.delivery == "Queued" || message.cancellable) && message.requestId.isNotEmpty() && onCancelPending != null) {
                         { onCancelPending(message) }
+                    } else null,
+                    onRewind = if (rewindable != null && message.role == "user" && !message.pending && message.multibot != null && message.requestId.isNotBlank() && message.delivery == null) {
+                        { rewindable(message) }
                     } else null,
                     findHits = hitsByMessage[messageIndex].orEmpty(),
                     activeHit = activeFind?.takeIf { it.message == messageIndex },
@@ -550,6 +557,7 @@ private fun HistoryBubble(
     reactions: Set<ChatReactions.Emoji> = emptySet(),
     onReaction: ((ChatReactions.Emoji) -> Unit)? = null,
     onCancel: (() -> Unit)? = null,
+    onRewind: (() -> Unit)? = null,
     delivery: String? = null,
     notSentDetail: String? = null,
     findHits: List<ChatFind.Hit> = emptyList(),
@@ -605,7 +613,7 @@ private fun HistoryBubble(
             modifier = Modifier.alpha(if (pending && isUser) 0.5f else 1f),
             onReply = { onReply(it, isUser) }, gate = gate,
             messageId = messageId, sessionName = sessionName, onMarkUnread = onMarkUnread,
-            highlighted = highlighted, reactions = reactions, onReaction = onReaction, onCancel = onCancel,
+            highlighted = highlighted, reactions = reactions, onReaction = onReaction, onCancel = onCancel, onRewind = onRewind,
             compact = MultibotRowContent.isToolOnly(multibotMessage, text, delivery), postedAtMs = postedAtMs) {
             if (reply != null) ReplyReference(reply, sunlight, fontScale) { onJump(reply) }
             if (delivery == PendingPrompts.WAITING_LABEL) {

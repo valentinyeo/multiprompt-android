@@ -359,6 +359,23 @@ class MultibotConnection internal constructor(
         } as MultibotProtocol.Event.PromptStatus
     }
 
+    suspend fun rewindSession(session: TmuxSession, messageId: String): MultibotProtocol.Event.SessionRewound {
+        require(session.hostId == hostId && session.isMultibot && MultibotRewind.supports(session.multibotAgent))
+        require(messageId.isNotBlank())
+        return request(
+            MultibotProtocol.Request.RewindSession(
+                sessionId = session.multibotSessionId,
+                agent = session.multibotAgent,
+                sourcePath = session.multibotSourcePath,
+                messageId = messageId,
+            ),
+        ) {
+            it is MultibotProtocol.Event.SessionRewound &&
+                it.sessionId == session.multibotSessionId &&
+                it.agent == session.multibotAgent
+        } as MultibotProtocol.Event.SessionRewound
+    }
+
     suspend fun interruptSession(session: TmuxSession): MultibotProtocol.Event.SessionInterrupted {
         require(session.hostId == hostId && session.isMultibot && session.multibotAgent != "shell")
         return request(MultibotProtocol.Request.InterruptSession(session.multibotSessionId, session.multibotAgent)) {

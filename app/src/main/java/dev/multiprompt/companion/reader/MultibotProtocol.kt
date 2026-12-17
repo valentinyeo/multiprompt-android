@@ -39,6 +39,12 @@ object MultibotProtocol {
         data class CancelQueuedPrompt(val sessionId: String, val messageId: String) : Request
         data class ForceSendQueuedPrompt(val sessionId: String, val messageId: String) : Request
         data class InterruptSession(val sessionId: String, val agent: String) : Request
+        data class RewindSession(
+            val sessionId: String,
+            val agent: String,
+            val sourcePath: String,
+            val messageId: String,
+        ) : Request
         data class SpawnSession(val agent: String, val cwd: String, val title: String? = null, val initialPrompt: String? = null,
             val options: MultibotSessionOptions? = null) : Request
         data class SetSessionOptions(
@@ -83,6 +89,14 @@ object MultibotProtocol {
             val preview: String? = null) : Event
         data class PromptQueueSnapshot(val sessionId: String, val items: List<MultibotQueuedPrompt>) : Event
         data class SessionInterrupted(val sessionId: String, val ok: Boolean, val detail: String) : Event
+        data class SessionRewound(
+            val sessionId: String,
+            val agent: String,
+            val sourcePath: String,
+            val restoredText: String,
+            val newSessionId: String? = null,
+            val newSourcePath: String? = null,
+        ) : Event
         data class SessionSpawned(val session: MultibotSessionSummary) : Event
         data class Commands(val agent: String, val cwd: String?, val items: List<MultibotSlashCommand>) : Event
         data class Harnesses(val choices: List<MultibotHarnessChoice>, val models: List<MultibotModelChoice> = emptyList()) : Event
@@ -156,6 +170,11 @@ object MultibotProtocol {
             is Request.CancelQueuedPrompt -> { op("cancel_queued_prompt"); json.put("session_id", request.sessionId).put("message_id", request.messageId) }
             is Request.ForceSendQueuedPrompt -> { op("force_send_queued_prompt"); json.put("session_id", request.sessionId).put("message_id", request.messageId) }
             is Request.InterruptSession -> { op("interrupt_session"); json.put("session_id", request.sessionId).put("agent", request.agent) }
+            is Request.RewindSession -> {
+                op("rewind_session")
+                session(request.sessionId, request.sourcePath, request.agent)
+                json.put("message_id", request.messageId)
+            }
             is Request.SpawnSession -> {
                 op("spawn_session")
                 json.put("agent", request.agent).put("cwd", request.cwd).put("title", request.title).put("initial_prompt", request.initialPrompt)
@@ -240,6 +259,14 @@ object MultibotProtocol {
                     MultibotQueuedPrompt(it.getString("message_id"), fullText?.takeIf { value -> value.isNotBlank() } ?: it.optString("preview"))
                 })
             "session_interrupted" -> Event.SessionInterrupted(json.getString("session_id"), json.optBoolean("ok"), json.optString("detail"))
+            "session_rewound" -> Event.SessionRewound(
+                sessionId = json.getString("session_id"),
+                agent = json.getString("agent"),
+                sourcePath = json.getString("source_path"),
+                restoredText = json.optString("restored_text", ""),
+                newSessionId = json.string("new_session_id"),
+                newSourcePath = json.string("new_source_path"),
+            )
             "session_spawned" -> Event.SessionSpawned(summary(json.getJSONObject("session")))
             "commands" -> Event.Commands(json.getString("agent"), json.string("cwd"), json.objects("items", ::slashCommand))
             "harnesses" -> Event.Harnesses(json.objects("choices", ::harnessChoice), json.objects("models", ::modelChoice))
