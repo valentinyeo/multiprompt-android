@@ -127,6 +127,16 @@ class DeepgramDictation(
         return true
     }
 
+    fun deepgramApiKey(): String? = secrets.get(API_KEY_SECRET_ID)
+        ?.toString(Charsets.UTF_8)
+        ?.let(DeepgramKey::normalize)
+
+    fun cohereApiKey(): String? = secrets.get(COHERE_API_KEY_SECRET_ID)
+        ?.toString(Charsets.UTF_8)
+        ?.let(CohereKey::normalize)
+
+    fun currentVoiceProvider(): VoiceProvider = provider
+
     @Synchronized
     fun adoptCohereAccountKey(value: String): Boolean {
         if (secrets.get(COHERE_API_KEY_SECRET_ID) != null) return false
