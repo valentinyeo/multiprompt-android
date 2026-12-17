@@ -353,6 +353,30 @@ fun MultipromptApp(viewModel: MainViewModel) {
             permissionLauncher.launch(viewModel.updates.unknownSourcesSettingsIntent())
         }
     }
+    val voiceCallState by viewModel.voiceCallState.collectAsState()
+    val readerSessionForCall = state.readerSession
+    val voiceCallContext = LocalContext.current
+    val voiceCallPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            viewModel.startVoiceCall()
+        } else {
+            android.widget.Toast.makeText(
+                voiceCallContext,
+                "Microphone permission is needed for voice calls",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+    val handleToggleVoiceCall: () -> Unit = {
+        when {
+            viewModel.voiceCallState.value.isActive -> viewModel.endVoiceCall()
+            ContextCompat.checkSelfPermission(voiceCallContext, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED -> viewModel.toggleVoiceCall()
+            else -> voiceCallPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
     val onUpdateScreen = state.section == AppSection.UPDATE
     Column(Modifier.fillMaxSize()) {
         UpdateBanner(
@@ -374,8 +398,25 @@ fun MultipromptApp(viewModel: MainViewModel) {
                     }.toMap()
                 },
             ) {
-                AppScreens(viewModel, openUpdateSettings)
+                AppScreens(
+                    viewModel = viewModel,
+                    onOpenSettings = openUpdateSettings,
+                    voiceCallActive = voiceCallState.isActive,
+                    onToggleVoiceCall = handleToggleVoiceCall,
+                )
             }
+            VoiceCallOverlay(
+                state = voiceCallState,
+                currentSession = readerSessionForCall,
+                onToggleSettings = viewModel::toggleVoiceCallSettings,
+                onToggleDrawer = viewModel::toggleVoiceCallDrawer,
+                onToggleMute = viewModel::toggleVoiceCallMute,
+                onEndCall = viewModel::endVoiceCall,
+                onCycleSpeed = viewModel::cycleVoiceCallSpeed,
+                onFollowCurrentSession = viewModel::followCurrentSessionInVoiceCall,
+                onSendSummary = viewModel::sendVoiceCallSummary,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
             if (state.signedIn) state.pendingDevice?.let { device ->
                 DeviceApprovalPrompt(
                     device = device,
@@ -431,7 +472,12 @@ private fun UpdateBanner(
 }
 
 @Composable
-private fun AppScreens(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
+private fun AppScreens(
+    viewModel: MainViewModel,
+    onOpenSettings: () -> Unit,
+    voiceCallActive: Boolean = false,
+    onToggleVoiceCall: (() -> Unit)? = null,
+) {
     val state by viewModel.state.collectAsState()
     val updateState by viewModel.updates.state.collectAsState()
     val dismissedVersion by viewModel.updates.dismissedVersion.collectAsState()
@@ -527,6 +573,8 @@ private fun AppScreens(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
                 onSignOut = viewModel::signOutAccount,
             ),
             theme = state.appTheme,
+            voiceCallActive = voiceCallActive,
+            toggleVoiceCall = onToggleVoiceCall,
         )
         ReaderScreen(
             connection = reader,
@@ -699,6 +747,8 @@ private fun AppScreens(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
             .fillMaxSize()) {
             when (state.section) {
                 AppSection.SESSIONS -> SessionsScreen(
+                    voiceCallActive = voiceCallActive,
+                    onToggleVoiceCall = onToggleVoiceCall,
                     inboxRequest = inboxRequest,
                     onInboxRequestHandled = { inboxRequest = null },
                     dictation = viewModel.dictation,
@@ -1581,6 +1631,8 @@ internal fun SessionsScreen(
     onToggleSection: (String) -> Unit = {},
     inboxRequest: InboxRequest? = null,
     onInboxRequestHandled: () -> Unit = {},
+    voiceCallActive: Boolean = false,
+    onToggleVoiceCall: (() -> Unit)? = null,
 ) = MultipromptTheme(
     sunlight = when (appTheme) {
         AppTheme.SYSTEM -> !isSystemInDarkTheme()
@@ -2093,6 +2145,8 @@ internal fun SessionsScreen(
                         releaseNotes = onReleaseNotes,
                         account = PaletteAccount(signedIn, onSignIn, onSignOut),
                         theme = appTheme,
+                        voiceCallActive = voiceCallActive,
+                        toggleVoiceCall = onToggleVoiceCall,
                     ),
                     onRefresh = {
                         onRefresh()
@@ -2588,6 +2642,8 @@ internal fun SessionsScreen(
                                 releaseNotes = onReleaseNotes,
                                 account = PaletteAccount(signedIn, onSignIn, onSignOut),
                                 theme = appTheme,
+                                voiceCallActive = voiceCallActive,
+                                toggleVoiceCall = onToggleVoiceCall,
                             ),
                         )
                     }
