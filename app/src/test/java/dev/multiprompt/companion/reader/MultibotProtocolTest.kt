@@ -555,4 +555,34 @@ class MultibotProtocolTest {
         ) as MultibotProtocol.Event.SessionUpdated).session.boardPulse
         assertEquals(BoardPulse(), nullStrings)
     }
+
+    @Test fun setSessionOptionsAlwaysSerializesOptionsObject() {
+        val populatedLine = MultibotProtocol.encodeRequest(MultibotProtocol.Request.SetSessionOptions(
+            "s1", "claude", "/p.jsonl", MultibotSessionOptions(model = "opus", effort = "high", permission = "auto"),
+        ))
+        assertEquals(1, populatedLine.count { it == '\n' })
+        assertTrue(populatedLine.endsWith('\n'))
+        val populated = JSONObject(populatedLine)
+        assertEquals("set_session_options", populated.getString("op"))
+        assertEquals("s1", populated.getString("session_id"))
+        assertEquals("claude", populated.getString("agent"))
+        assertEquals("/p.jsonl", populated.getString("source_path"))
+        assertEquals("""{"model":"opus","effort":"high","permission":"auto"}""", populated.getJSONObject("options").toString())
+
+        val empty = JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.SetSessionOptions("s1", "codex")))
+        assertEquals("set_session_options", empty.getString("op"))
+        assertEquals("s1", empty.getString("session_id"))
+        assertEquals("codex", empty.getString("agent"))
+        assertFalse(empty.has("source_path"))
+        assertTrue(empty.has("options"))
+        assertEquals(0, empty.getJSONObject("options").length())
+
+        val blank = JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.SetSessionOptions("s1", "codex", "   ")))
+        assertFalse(blank.has("source_path"))
+        assertEquals(0, blank.getJSONObject("options").length())
+        val partial = JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.SetSessionOptions(
+            "s1", "codex", "/p.jsonl", MultibotSessionOptions(effort = "low"),
+        )))
+        assertEquals("""{"effort":"low"}""", partial.getJSONObject("options").toString())
+    }
 }

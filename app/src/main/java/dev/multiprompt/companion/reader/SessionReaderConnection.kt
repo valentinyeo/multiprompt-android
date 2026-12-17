@@ -741,7 +741,13 @@ class SessionReaderConnection(
 
     fun setMultibotOptions(options: MultibotSessionOptions) {
         if (!multibotWritable) return
+        val previous = _state.value.multibotOptions
         _state.update { it.copy(multibotOptions = options) }
+        if (options == previous) return
+        val connection = multibotConnection ?: return
+        val session = multibotSession ?: return
+        val sendable = MultibotOptions.sendable(options, session) ?: MultibotSessionOptions()
+        scope.launch { runCatching { connection.setSessionOptions(session, sendable) } }
     }
 
     fun publishQueued(prompts: List<MultibotQueuedPrompt>) {
