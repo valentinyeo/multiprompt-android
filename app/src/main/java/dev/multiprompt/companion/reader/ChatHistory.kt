@@ -93,7 +93,18 @@ data class ChatHistory(
         val boundary = page.oldestOffset
         val reconnectTail = !older && keepOlder && boundary != null && keepsOlderPages(page, boundary)
         val kept = if (reconnectTail && boundary != null) {
-            multibotMessages.filter { (it.sourceByteRange?.second ?: Long.MAX_VALUE) <= boundary }
+            val incomingIds = page.messages.mapNotNull { it.id.takeIf(String::isNotEmpty) }.toSet()
+            val firstOverlap = multibotMessages.indexOfFirst { it.id.isNotEmpty() && it.id in incomingIds }
+            var prefixLen = 0
+            for (idx in multibotMessages.indices) {
+                val msg = multibotMessages[idx]
+                if (msg.id.isNotEmpty() && msg.id in incomingIds) break
+                val end = msg.sourceByteRange?.second
+                val precedesTail = if (end != null) end <= boundary else firstOverlap >= 0 && idx < firstOverlap
+                if (!precedesTail) break
+                prefixLen = idx + 1
+            }
+            multibotMessages.subList(0, prefixLen)
         } else {
             emptyList()
         }
@@ -106,14 +117,25 @@ data class ChatHistory(
         val live = if (older) multibotQueued else reconcileMultibotQueued(multibotQueued.filterNot { it.text.isBlank() }, messages)
         return copy(sid = page.sessionId, multibotHostId = hostId, multibotMessages = messages,
             start = if (keepStart) start else page.oldestOffset ?: 0, offset = if (older) offset else page.latestOffset ?: 0,
-            more = if (keepStart) true else page.hasMore, probe = if (older) probe else (page.probeSha256 ?: probe), multibotTodos = if (older) multibotTodos else page.todos,
+            more = if (keepStart) more else page.hasMore, probe = if (older) probe else (page.probeSha256 ?: probe), multibotTodos = if (older) multibotTodos else page.todos,
             multibotFileSize = page.fileSize ?: multibotFileSize, multibotFileMtimeMs = page.fileMtimeMs ?: multibotFileMtimeMs,
             multibotQueued = live)
     }
 
-    private fun keepsOlderPages(page: MultibotProtocol.Event.History, boundary: Long): Boolean =
-        sid.isNotEmpty() && sid == page.sessionId && start > 0 && start < boundary &&
-            (probe.isEmpty() || page.probeSha256 == null || page.probeSha256 == probe)
+    private fun keepsOlderPages(page: MultibotProtocol.Event.History, boundary: Long): Boolean {
+        if (sid.isEmpty() || sid != page.sessionId || start < 0 || start >= boundary || multibotMessages.isEmpty()) return false
+        val currentFileSize = multibotFileSize
+        val incomingFileSize = page.fileSize
+        if (incomingFileSize != null && currentFileSize != null && incomingFileSize < currentFileSize) return false
+        if (probe.isNotEmpty() && page.probeSha256 != null && page.probeSha256 != probe) {
+            val smallFileGrew = currentFileSize != null && incomingFileSize != null &&
+                currentFileSize < 4096L && incomingFileSize >= currentFileSize
+            if (!smallFileGrew) return false
+        }
+        val maxExistingEnd = multibotMessages.mapNotNull { it.sourceByteRange?.second }.maxOrNull()
+        if (maxExistingEnd != null && maxExistingEnd < boundary) return false
+        return true
+    }
 
     fun appendMultibot(append: MultibotProtocol.Event.HistoryAppend): ChatHistory {
         require(sid == append.sessionId)

@@ -6,6 +6,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -172,5 +173,105 @@ class MultibotHistoryPagingTest {
         val rewritten = history.applyMultibot("h", tail.copy(latestOffset = 1200, probeSha256 = "other"), keepOlder = true)
         assertEquals(listOf("Tail one"), rewritten.messages.map { it.text })
         assertEquals(900L, rewritten.start)
+    }
+
+    @Test fun aSlidingTailReloadKeepsThePrefixFromStartZeroAndPreservesNoMore() {
+        val tail = MultibotProtocol.Event.History(
+            "same",
+            listOf(MultibotMessage("m3", "assistant", "Third", sourceByteRange = 700L to 800L)),
+            700, 800, true, probeSha256 = "probe",
+        )
+        val middle = MultibotProtocol.Event.History(
+            "same",
+            listOf(MultibotMessage("m2", "assistant", "Second", sourceByteRange = 400L to 700L)),
+            400, 700, true, probeSha256 = "probe",
+        )
+        val first = MultibotProtocol.Event.History(
+            "same",
+            listOf(MultibotMessage("m1", "user", "First", sourceByteRange = 0L to 400L)),
+            0, 400, false, probeSha256 = "probe",
+        )
+        var history = ChatHistory().applyMultibot("h", tail, keepOlder = true)
+        history = history.applyMultibot("h", middle, older = true)
+        history = history.applyMultibot("h", first, older = true)
+        assertEquals(0L, history.start)
+        assertFalse(history.more)
+
+        val reloaded = history.applyMultibot(
+            "h",
+            MultibotProtocol.Event.History(
+                "same",
+                listOf(MultibotMessage("m4", "assistant", "Fourth", sourceByteRange = 800L to 1000L)),
+                800, 1000, true, probeSha256 = "probe",
+            ),
+            keepOlder = true,
+        )
+        assertEquals(listOf("First", "Second", "Third", "Fourth"), reloaded.messages.map { it.text })
+        assertEquals(0L, reloaded.start)
+        assertFalse(reloaded.more)
+        assertEquals(1000L, reloaded.offset)
+    }
+
+    @Test fun aSmallFileThatGrewAndChangedProbeKeepsTheOlderPrefix() {
+        val history = ChatHistory(
+            sid = "same", start = 0L, probe = "probe-a", multibotHostId = "h",
+            multibotMessages = listOf(
+                MultibotMessage("m1", "user", "First", sourceByteRange = 0L to 300L),
+                MultibotMessage("m2", "assistant", "Second", sourceByteRange = 300L to 600L),
+            ),
+            multibotFileSize = 3200L,
+        )
+        val reloaded = history.applyMultibot(
+            "h",
+            MultibotProtocol.Event.History(
+                "same",
+                listOf(MultibotMessage("m3", "assistant", "Third", sourceByteRange = 600L to 800L)),
+                600, 800, true, fileSize = 3400L, probeSha256 = "probe-b",
+            ),
+            keepOlder = true,
+        )
+        assertEquals(listOf("First", "Second", "Third"), reloaded.messages.map { it.text })
+        assertEquals(0L, reloaded.start)
+        assertEquals(3400L, reloaded.multibotFileSize)
+        assertEquals("probe-b", reloaded.probe)
+    }
+
+    @Test fun aTruncatedTranscriptReplacesTheLoadedHistory() {
+        val history = ChatHistory(
+            sid = "same", start = 0L, probe = "probe-a", multibotHostId = "h",
+            multibotMessages = listOf(
+                MultibotMessage("m1", "user", "First", sourceByteRange = 0L to 300L),
+                MultibotMessage("m2", "assistant", "Second", sourceByteRange = 300L to 600L),
+            ),
+            multibotFileSize = 3400L,
+        )
+        val incoming = MultibotProtocol.Event.History(
+            "same",
+            listOf(MultibotMessage("m3", "assistant", "Third", sourceByteRange = 600L to 800L)),
+            600, 800, true, fileSize = 3200L, probeSha256 = "probe-a",
+        )
+        val replaced = history.applyMultibot("h", incoming, keepOlder = true)
+        assertEquals(listOf("Third"), replaced.messages.map { it.text })
+        assertEquals(600L, replaced.start)
+
+        val nullProbe = history.applyMultibot("h", incoming.copy(probeSha256 = null), keepOlder = true)
+        assertEquals(listOf("Third"), nullProbe.messages.map { it.text })
+    }
+
+    @Test fun aGapBeforeTheIncomingTailReplacesTheLoadedHistory() {
+        val history = ChatHistory(
+            sid = "same", start = 0L, probe = "probe", multibotHostId = "h",
+            multibotMessages = listOf(
+                MultibotMessage("m1", "user", "First", sourceByteRange = 0L to 300L),
+            ),
+        )
+        val incoming = MultibotProtocol.Event.History(
+            "same",
+            listOf(MultibotMessage("m2", "assistant", "Second", sourceByteRange = 600L to 800L)),
+            600, 800, true, probeSha256 = "probe",
+        )
+        val replaced = history.applyMultibot("h", incoming, keepOlder = true)
+        assertEquals(listOf("Second"), replaced.messages.map { it.text })
+        assertEquals(600L, replaced.start)
     }
 }
