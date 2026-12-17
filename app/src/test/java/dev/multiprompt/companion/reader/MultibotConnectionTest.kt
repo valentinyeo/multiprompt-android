@@ -18,10 +18,13 @@ class MultibotConnectionTest {
         override val stderr = Channel<ByteArray>(32)
         val requests = Channel<JSONObject>(64)
         val sent = mutableListOf<String>()
+        val lines = mutableListOf<String>()
         var closed = false
         var writesAfterFailure = 0
         override suspend fun write(bytes: ByteArray) {
-            val request = JSONObject(bytes.toString(Charsets.UTF_8))
+            val line = bytes.toString(Charsets.UTF_8)
+            lines += line
+            val request = JSONObject(line)
             if (closed) writesAfterFailure++
             sent += request.getString("op")
             requests.send(request)
@@ -514,5 +517,37 @@ class MultibotConnectionTest {
             collector.cancel()
             connection.close()
         }
+    }
+
+    @Test fun setSessionOptionsWritesTheWireLineOverTheTransport(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        try {
+            connection.setSessionOptions(
+                session,
+                MultibotSessionOptions(model = "opus", effort = "high", permission = "auto"),
+            )
+            val line = transport.lines.single { it.contains("\"op\":\"set_session_options\"") }
+            assertEquals(1, line.count { it == '\n' })
+            assertTrue(line.endsWith('\n'))
+            val request = JSONObject(line)
+            assertEquals("set_session_options", request.getString("op"))
+            assertEquals("same", request.getString("session_id"))
+            assertEquals("antigravity", request.getString("agent"))
+            assertEquals("/p", request.getString("source_path"))
+            val options = request.getJSONObject("options")
+            assertEquals("opus", options.getString("model"))
+            assertEquals("high", options.getString("effort"))
+            assertEquals("auto", options.getString("permission"))
+
+            connection.setSessionOptions(session.copy(multibotSourcePath = "   "), MultibotSessionOptions())
+            val emptyLine = transport.lines.last { it.contains("\"op\":\"set_session_options\"") }
+            assertEquals(1, emptyLine.count { it == '\n' })
+            assertTrue(emptyLine.endsWith('\n'))
+            val empty = JSONObject(emptyLine)
+            assertFalse(empty.has("source_path"))
+            assertTrue(empty.has("options"))
+            assertEquals(0, empty.getJSONObject("options").length())
+        } finally { connection.close() }
     }
 }

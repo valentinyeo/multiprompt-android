@@ -260,6 +260,17 @@ class MultibotConnection internal constructor(
     suspend fun watchDirectory() { requestLock.withLock { write(connect(), MultibotProtocol.Request.WatchDirectory) } }
     suspend fun unwatchDirectory() { transport?.let { write(it, MultibotProtocol.Request.UnwatchDirectory) } }
 
+    suspend fun setSessionOptions(session: TmuxSession, options: MultibotSessionOptions) {
+        require(session.hostId == hostId && session.isMultibot && session.multibotAgent != "shell")
+        val wire = MultibotProtocol.Request.SetSessionOptions(
+            sessionId = session.multibotSessionId,
+            agent = session.multibotAgent,
+            sourcePath = session.multibotSourcePath.takeIf { it.isNotBlank() },
+            options = options,
+        )
+        requestLock.withLock { write(connect(), wire) }
+    }
+
     suspend fun watchSession(session: TmuxSession, onEvent: (MultibotProtocol.Event) -> Unit) {
         require(session.hostId == hostId && session.isMultibot && session.multibotAgent != "shell")
         val events = Channel<MultibotProtocol.Event>(32)

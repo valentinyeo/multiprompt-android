@@ -41,6 +41,12 @@ object MultibotProtocol {
         data class InterruptSession(val sessionId: String, val agent: String) : Request
         data class SpawnSession(val agent: String, val cwd: String, val title: String? = null, val initialPrompt: String? = null,
             val options: MultibotSessionOptions? = null) : Request
+        data class SetSessionOptions(
+            val sessionId: String,
+            val agent: String,
+            val sourcePath: String? = null,
+            val options: MultibotSessionOptions = MultibotSessionOptions(),
+        ) : Request
         data class ListCommands(val agent: String, val cwd: String? = null) : Request
         data object ListHarnesses : Request
         data class SwitchHarness(val session: MultibotSessionSummary, val target: MultibotHarnessChoice,
@@ -152,6 +158,16 @@ object MultibotProtocol {
                 op("spawn_session")
                 json.put("agent", request.agent).put("cwd", request.cwd).put("title", request.title).put("initial_prompt", request.initialPrompt)
                 json.attachOptions("options", request.options)
+            }
+            is Request.SetSessionOptions -> {
+                op("set_session_options")
+                json.put("session_id", request.sessionId).put("agent", request.agent)
+                request.sourcePath?.takeIf { it.isNotBlank() }?.let { json.put("source_path", it) }
+                val payload = JSONObject()
+                request.options.model?.let { payload.put("model", it) }
+                request.options.effort?.let { payload.put("effort", it) }
+                request.options.permission?.let { payload.put("permission", it) }
+                json.put("options", payload)
             }
             is Request.ListCommands -> { op("list_commands"); json.put("agent", request.agent).put("cwd", request.cwd) }
             Request.ListHarnesses -> op("list_harnesses")

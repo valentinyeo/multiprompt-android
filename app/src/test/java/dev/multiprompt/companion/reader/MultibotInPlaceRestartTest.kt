@@ -8,6 +8,7 @@ import dev.multiprompt.companion.security.SecretStorage
 import dev.multiprompt.companion.ssh.SshRepository
 import java.nio.file.Files
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -70,6 +71,34 @@ class MultibotInPlaceRestartTest {
         } finally { lease.close(); reader.close(); connection.close() }
     }
 
+    @Test fun optionChangesSendSetSessionOptionsImmediatelyWithSendableNormalization(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        val restricted = session.copy(multibotFullAccessDisabled = true)
+        val reader = reader(connection, restricted)
+        try {
+            val lease = reader.observe()
+            val chat = reader.chatHistory(AgentKind.CLAUDE, "/repo")
+            transport.next("watch_session")
+            transport.emit("""{"event":"history","session_id":"same","messages":[]}""")
+            withTimeout(5_000) { chat.state.first { it.loaded } }
+            reader.setMultibotOptions(MultibotSessionOptions(model = "opus 5", effort = "high", permission = "full_access"))
+            val request = transport.next("set_session_options")
+            assertEquals("same", request.getString("session_id"))
+            assertEquals("claude", request.getString("agent"))
+            assertEquals("/old.jsonl", request.getString("source_path"))
+            val options = request.getJSONObject("options")
+            assertFalse(options.has("model"))
+            assertEquals("high", options.getString("effort"))
+            assertFalse(options.has("permission"))
+            assertEquals(1, transport.sent.count { it == "set_session_options" })
+            reader.setMultibotOptions(MultibotSessionOptions(model = "opus 5", effort = "high", permission = "full_access"))
+            delay(200)
+            assertEquals(1, transport.sent.count { it == "set_session_options" })
+            lease.close()
+        } finally { reader.close(); connection.close() }
+    }
+
     @Test fun differentSessionOrHostNeverSyncs(): Unit = runBlocking {
         val transport = Transport()
         val connection = MultibotConnection("h", { transport }, 5_000)
@@ -89,7 +118,7 @@ class MultibotInPlaceRestartTest {
         } finally { reader.close(); connection.close() }
     }
 
-    private fun reader(connection: MultibotConnection) = SessionReaderConnection(
+    private fun reader(connection: MultibotConnection, active: dev.multiprompt.companion.model.TmuxSession = session) = SessionReaderConnection(
         SshRepository(object : SecretStorage {
             override fun get(id: String): ByteArray? = error("Legacy SSH authentication must never run")
             override fun put(id: String, bytes: ByteArray) = error("No secret write")
@@ -97,7 +126,7 @@ class MultibotInPlaceRestartTest {
         }),
         HostProfile(id = "h", label = "Daemon", hostname = "invalid", username = "u", backend = HostBackend.MULTIBOT),
         "same", AgentKind.CLAUDE, byteArrayOf(), ChatHistoryCache(Files.createTempDirectory("multibot-restart-rotate").toFile()),
-        multibotConnection = connection, multibotSession = session,
+        multibotConnection = connection, multibotSession = active,
     )
 
     private class Transport : MultibotTransport {
