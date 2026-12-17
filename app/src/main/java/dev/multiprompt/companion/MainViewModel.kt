@@ -118,6 +118,9 @@ import dev.multiprompt.companion.upload.ScreencastUploader
 import dev.multiprompt.companion.ui.AppTheme
 import dev.multiprompt.companion.ui.isWorking
 import dev.multiprompt.companion.ui.SessionGroups
+import dev.multiprompt.companion.reader.PromptAdmission
+import dev.multiprompt.companion.voice.VoiceCallController
+import dev.multiprompt.companion.voice.matchSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -333,6 +336,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val updates: UpdateManager = app.updateManager
     val screencast: ScreencastUploader = app.screencastUploader
     val syncAuth: SyncAuthManager = app.syncAuth
+    val voiceCall: VoiceCallController = VoiceCallController(
+        context = app,
+        apiKey = dictation::deepgramApiKey,
+        voiceTurn = ::voiceTurn,
+        sendToSession = ::sendVoicePrompt,
+        switchSession = ::switchVoiceSession,
+        openSessionTitles = { voiceSessions().map { it.displayName } },
+        beforeStart = dictation::discard,
+    )
 
     private val accountStore = AccountLayoutStore(application)
     private var pendingLayout = accountStore.load(syncAuth.accountId())
@@ -538,6 +550,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             _state.map { it.sessions }.distinctUntilChanged().collect { sessions -> syncRepoFavicons(sessions) }
+        }
+        viewModelScope.launch {
+            _state.map { it.readerSession?.takeIf { session -> session.isMultibot } to it.reader }
+                .distinctUntilChanged { old, new -> old.second === new.second && old.first?.voiceIdentity() == new.first?.voiceIdentity() }
+                .collectLatest { (session, reader) ->
+                    if (session == null || reader == null) return@collectLatest
+                    reader.chatHistorySource.collectLatest { source ->
+                        val history = source?.state ?: return@collectLatest
+                        history.collect { loaded ->
+                            val recent = loaded.history.messages
+                                .filter { (it.role == "user" || it.role == "assistant") && it.text.isNotBlank() }
+                                .takeLast(VOICE_CONTEXT_MESSAGES)
+                                .map { it.role to it.text }
+                            voiceCall.updateActiveSession(session.hostId, session.multibotSessionId, session.displayName,
+                                session.workingDirectory.takeIf { it.isNotBlank() }, recent)
+                        }
+                    }
+                }
         }
         viewModelScope.launch {
             combine(_state.map { it.hosts }.distinctUntilChanged(), foreground) { profiles, active ->
@@ -3951,7 +3981,60 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return copy(selectedWorkspaceId = if (selectedWorkspaceId in visible) selectedWorkspaceId else visible.first())
     }
 
+    fun toggleVoiceCall() {
+        if (voiceCall.state.value.activeSessionId == null) {
+            voiceSessions().maxByOrNull { it.multibotUpdatedAtMs }?.let { session ->
+                voiceCall.updateActiveSession(session.hostId, session.multibotSessionId, session.displayName,
+                    session.workingDirectory.takeIf { it.isNotBlank() },
+                    listOfNotNull(session.preview.takeIf { it.isNotBlank() }?.let { "assistant" to it }))
+            }
+        }
+        voiceCall.toggle()
+    }
+
+    private fun TmuxSession.voiceIdentity(): Triple<String, String, String> = Triple(hostId, multibotSessionId, displayName)
+
+    private fun voiceSessions(): List<TmuxSession> =
+        _state.value.sessions.filter { it.isMultibot && !it.multibotArchived && it.multibotAgent != "shell" }
+
+    private suspend fun voiceTurn(hostId: String, sessionId: String, prompt: String): Result<String> {
+        val host = _state.value.hosts.firstOrNull { it.id == hostId }
+            ?: return Result.failure(IllegalStateException("This chat's computer is not set up on this phone"))
+        return multibotConnection(host).voiceTurn(sessionId, prompt)
+    }
+
+    private suspend fun sendVoicePrompt(hostId: String, sessionId: String, text: String): Result<Unit> {
+        val current = _state.value
+        val reader = current.reader?.takeIf {
+            current.readerSession?.hostId == hostId && current.readerSession?.multibotSessionId == sessionId
+        }
+        if (reader != null) {
+            val admission = reader.sendPrompt(text)
+            return if (admission is PromptAdmission.Rejected) Result.failure(IllegalStateException(admission.reason)) else Result.success(Unit)
+        }
+        val session = voiceSessions().firstOrNull { it.hostId == hostId && it.multibotSessionId == sessionId }
+            ?: return Result.failure(IllegalStateException("That chat is no longer open"))
+        val host = current.hosts.firstOrNull { it.id == hostId }
+            ?: return Result.failure(IllegalStateException("This chat's computer is not set up on this phone"))
+        return try {
+            multibotConnection(host).sendPrompt(session, text)
+            Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
+        }
+    }
+
+    private fun switchVoiceSession(query: String): String? {
+        val sessions = voiceSessions()
+        val target = matchSession(query, sessions.map { it.displayName })?.let(sessions::get) ?: return null
+        openReader(target, userInitiated = true)
+        return target.displayName
+    }
+
     override fun onCleared() {
+        voiceCall.close()
         networkReturn.stop()
         _state.value.terminal?.close()
         closeWarmReaders()
@@ -4005,6 +4088,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private companion object {
         const val ROOM_POLL_MS = 4_000L
+        const val VOICE_CONTEXT_MESSAGES = 8
         const val MAX_WARM_READERS = 3
         const val READER_CACHE_TTL_MS = 15 * 60 * 1000L
         const val MAX_PRIVATE_KEY_BYTES = 256 * 1024

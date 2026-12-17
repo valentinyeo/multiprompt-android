@@ -1,5 +1,8 @@
 package dev.multiprompt.companion.ui
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -25,6 +28,8 @@ import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +47,8 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import dev.multiprompt.companion.dictation.DeepgramDictation
+import dev.multiprompt.companion.voice.VoiceCallController
 import dev.multiprompt.companion.voice.VoiceCallPhase
 import dev.multiprompt.companion.voice.VoiceCallRole
 import dev.multiprompt.companion.voice.VoiceCallSpeed
@@ -60,6 +67,13 @@ internal data class VoiceCallControls(
     val onSpeed: (Float) -> Unit,
     val onAddKey: () -> Unit,
 )
+
+internal data class VoiceCallPaletteEntry(val active: Boolean, val toggle: () -> Unit)
+
+internal val LocalVoiceCallPalette = compositionLocalOf<VoiceCallPaletteEntry?> { null }
+
+internal fun PaletteActions.withVoiceCall(entry: VoiceCallPaletteEntry?): PaletteActions =
+    if (entry == null) this else copy(voiceCall = entry.toggle, voiceCallActive = entry.active)
 
 internal object VoiceCallTags {
     const val PILL = "voice-call-pill"
@@ -82,6 +96,44 @@ private fun Modifier.blockPointerFallthrough(): Modifier = pointerInput(Unit) {
         while (true) {
             awaitPointerEvent().changes.forEach { it.consume() }
         }
+    }
+}
+
+@Composable
+internal fun VoiceCallHost(controller: VoiceCallController, dictation: DeepgramDictation, modifier: Modifier = Modifier) {
+    val state by controller.state.collectAsState()
+    var keySheetOpen by remember { mutableStateOf(false) }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        controller.onMicPermissionResult(granted)
+    }
+    LaunchedEffect(state.needsMicPermission) {
+        if (state.needsMicPermission) micPermission.launch(Manifest.permission.RECORD_AUDIO)
+    }
+    val controls = remember(controller) {
+        VoiceCallControls(
+            onToggleMute = controller::toggleMute,
+            onToggleDrawer = controller::toggleDrawer,
+            onToggleSettings = controller::toggleSettings,
+            onHangUp = controller::hangUp,
+            onInterrupt = controller::interrupt,
+            onRetry = controller::start,
+            onVoice = controller::setVoice,
+            onSpeed = controller::setSpeed,
+            onAddKey = { keySheetOpen = true },
+        )
+    }
+    VoiceCallOverlay(state, controls, modifier)
+    if (keySheetOpen) {
+        DeepgramKeySheet(
+            dictation = dictation,
+            configured = dictation.deepgramApiKey() != null,
+            saveLabel = "Save and call",
+            onDismiss = { keySheetOpen = false },
+            onSaved = {
+                keySheetOpen = false
+                controller.start()
+            },
+        )
     }
 }
 
@@ -291,3 +343,5 @@ private fun VoiceCallSettings(state: VoiceCallUiState, controls: VoiceCallContro
         }
     }
 }
+
+internal val VoiceCallBottomInset = 72.dp

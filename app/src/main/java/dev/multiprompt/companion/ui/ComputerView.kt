@@ -96,7 +96,7 @@ internal fun ComputerPane(
                     if (menuOpen) {
                         CommandPaletteSheet(
                             commands = computerPaletteCommands(
-                                actions = paletteActions,
+                                actions = paletteActions.withVoiceCall(LocalVoiceCallPalette.current),
                                 target = target.value,
                                 fullScreen = fullScreen,
                                 onEditTarget = { menuOpen = false; onEditTarget() },

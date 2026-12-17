@@ -24,7 +24,7 @@ internal fun InboxOverflowMenu(actions: PaletteActions) {
         )
         if (open) {
             CommandPaletteSheet(
-                commands = remember(actions) { globalPaletteCommands(actions) },
+                commands = actions.withVoiceCall(LocalVoiceCallPalette.current).let { merged -> remember(merged) { globalPaletteCommands(merged) } },
                 context = PaletteContext.INBOX,
                 store = store,
                 onDismiss = { open = false },

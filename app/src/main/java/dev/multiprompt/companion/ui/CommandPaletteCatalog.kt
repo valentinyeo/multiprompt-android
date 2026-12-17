@@ -19,6 +19,8 @@ internal data class PaletteActions(
     val releaseNotes: () -> Unit,
     val account: PaletteAccount,
     val theme: AppTheme,
+    val voiceCall: (() -> Unit)? = null,
+    val voiceCallActive: Boolean = false,
 )
 
 internal data class PaletteAccount(
@@ -33,6 +35,7 @@ internal object PaletteIds {
     const val NEW_WORKSPACE = "new-workspace"
     const val OPEN_SETTINGS = "open-settings"
     const val VOICE_SETTINGS = "voice-settings"
+    const val VOICE_CALL = "voice-call"
     const val THEME_DAY = "theme-day"
     const val THEME_NIGHT = "theme-night"
     const val VIEW_INBOX = "view-inbox"
@@ -97,6 +100,18 @@ internal fun globalPaletteCommands(actions: PaletteActions): List<PaletteCommand
             onRun = actions.openSettings,
         ),
     )
+    actions.voiceCall?.let { toggleCall ->
+        add(
+            PaletteCommand(
+                id = PaletteIds.VOICE_CALL,
+                label = if (actions.voiceCallActive) "End Voice Call" else "Start Voice Call",
+                category = PaletteCategory.SESSIONS,
+                keywords = listOf("call", "talk", "speak", "voice agent", "phone", "hang up"),
+                destructive = actions.voiceCallActive,
+                onRun = toggleCall,
+            ),
+        )
+    }
     add(
         PaletteCommand(
             id = PaletteIds.VOICE_SETTINGS,
