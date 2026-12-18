@@ -76,6 +76,28 @@ class ProjectCreatePickerTest {
     }
 
     @Test
+    fun typingAFolderNameWithSpacesOffersSluggedCreate() {
+        show()
+        projectField().performTextInput("My Cool App")
+        compose.onNodeWithTag("new-project-action-create-my-cool-app").performClick()
+        assertEquals(listOf("my-cool-app" to null), created)
+    }
+
+    @Test
+    fun existingSlugFolderOffersNoCreateRowForSpacedName() {
+        show(
+            picker = NewSessionPicker(
+                hostId = "host",
+                path = "/home/user/projects",
+                directories = emptyList(),
+                projectPaths = listOf("/home/user/projects/my-cool-app"),
+            ),
+        )
+        projectField().performTextInput("My Cool App")
+        compose.onAllNodesWithTag("new-project-action-create-my-cool-app").assertCountEquals(0)
+    }
+
+    @Test
     fun typingAnOwnerRepoOffersCloneAndCallsBack() {
         show()
         projectField().performTextInput("valentinyeo/calorie-mcp")

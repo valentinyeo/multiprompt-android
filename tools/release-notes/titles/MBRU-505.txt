@@ -1,0 +1,1 @@
+Allow spaces when creating a new project folder
