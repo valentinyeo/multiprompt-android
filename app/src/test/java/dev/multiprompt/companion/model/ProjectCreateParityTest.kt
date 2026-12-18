@@ -21,6 +21,32 @@ class ProjectCreateParityTest {
     }
 
     @Test
+    fun normalizeNewProjectNameSlugsSpaces() {
+        listOf(
+            "my cool app" to "my-cool-app",
+            "  My   Cool  App  " to "my-cool-app",
+            "MyApp" to "MyApp",
+            "My App - " to "my-app",
+        ).forEach { (raw, expected) ->
+            assertEquals(raw, expected, ProjectCreate.normalizeNewProjectName(raw))
+        }
+        listOf(
+            "", "   ", "-flag app", ".hidden app", "a/b c", "a\\b c", "a..b c", "ümlaut app", "--- ---",
+        ).forEach { assertNull(it, ProjectCreate.normalizeNewProjectName(it)) }
+    }
+
+    @Test
+    fun spacesCreateActionsSkipTakenFolders() {
+        assertEquals(
+            listOf(ProjectCreateAction.Create("my-cool-app")),
+            ProjectCreate.projectCreateActions("my cool app", listOf("/home/me/projects/other")),
+        )
+        assertTrue(
+            ProjectCreate.projectCreateActions("my cool app", listOf("/home/me/projects/my-cool-app")).isEmpty(),
+        )
+    }
+
+    @Test
     fun cloneQueriesInferTheFolder() {
         listOf(
             "valentinyeo/calorie-mcp" to github,

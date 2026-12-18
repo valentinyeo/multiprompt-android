@@ -28,6 +28,17 @@ object ProjectCreate {
             !name.startsWith("-") &&
             !name.contains("..")
 
+    private val ASCII_WHITESPACE = Regex("[ \t\n\r\u000C]+")
+
+    fun normalizeNewProjectName(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith("-") || trimmed.startsWith(".") || '/' in trimmed || '\\' in trimmed || ".." in trimmed) return null
+        if (isValidNewProjectName(trimmed)) return trimmed
+        if (trimmed.none { it == ' ' || it == '\t' || it == '\n' || it == '\r' || it == '\u000C' }) return null
+        val slug = trimmed.split(ASCII_WHITESPACE).joinToString("-").lowercase(java.util.Locale.ROOT).trim('-', '.')
+        return slug.takeIf(::isValidNewProjectName)
+    }
+
     fun parseCloneQuery(raw: String): Pair<String, String>? {
         val query = raw.trim()
         if (query.isEmpty() || query.startsWith("-") || query.any { it.isWhitespace() || it.isISOControl() }) return null
@@ -74,8 +85,8 @@ object ProjectCreate {
             .filter { (folder, url) -> parseCloneQuery(url) != null && folder.lowercase().contains(needle) }
             .distinctBy { it.first }
             .map { (folder, url) -> ProjectCreateAction.Clone(folder, url) }
-        val name = raw.trim()
-        return if (isValidNewProjectName(name) && name !in taken) clones + ProjectCreateAction.Create(name) else clones
+        val name = normalizeNewProjectName(raw)
+        return if (name != null && name !in taken) clones + ProjectCreateAction.Create(name) else clones
     }
 
     fun folderLeaf(path: String): String = ProjectDirs.folderName(path)}

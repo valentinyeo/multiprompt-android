@@ -1396,8 +1396,13 @@ internal fun NewSessionFolderScreen(
             query = query,
             onQueryChange = { query = it },
             onSubmit = {
-                ranked.firstOrNull { it.isRepo }?.let { entry ->
-                    onChoose(joinRemotePath(picker.path, entry.name))
+                val repo = ranked.firstOrNull { it.isRepo }
+                if (repo != null) {
+                    onChoose(joinRemotePath(picker.path, repo.name))
+                } else if (canCreate) {
+                    ProjectCreatePicker.actions(picker, query).firstOrNull()?.let { action ->
+                        ProjectCreatePicker.request(action).let { (name, cloneUrl) -> onCreateProject(name, cloneUrl) }
+                    }
                 }
             },
             focusRequester = focusRequester,
