@@ -177,6 +177,71 @@ class ChatUploadedFilesTest {
     }
 
     @Test
+    fun sanitizeDownloadFilenameCleansForbiddenCharactersAndTrimsEdges() {
+        assertEquals("report.pdf", ChatUploadedFiles.sanitizeDownloadFilename("  report.pdf  ", "attachment"))
+        assertEquals("a_b_c_d_e_f_g_h_i_j", ChatUploadedFiles.sanitizeDownloadFilename("a/b\\c<d>e:f\"g|h?i*j", "attachment"))
+        assertEquals("a_b", ChatUploadedFiles.sanitizeDownloadFilename("a\nb", "attachment"))
+        assertEquals("notes.txt", ChatUploadedFiles.sanitizeDownloadFilename("...  notes.txt  .", "attachment"))
+        assertEquals("attachment", ChatUploadedFiles.sanitizeDownloadFilename("   ", "attachment"))
+        assertEquals("attachment", ChatUploadedFiles.sanitizeDownloadFilename("..", "attachment"))
+        assertEquals("attachment", ChatUploadedFiles.sanitizeDownloadFilename(" . ", "attachment"))
+        val longNamed = ChatUploadedFiles.sanitizeDownloadFilename("a".repeat(130) + ".png", "attachment")
+        assertEquals("a".repeat(116) + ".png", longNamed)
+        assertEquals(120, longNamed.length)
+        assertEquals("b".repeat(120), ChatUploadedFiles.sanitizeDownloadFilename("b".repeat(140), "attachment"))
+        assertEquals("a".repeat(120), ChatUploadedFiles.sanitizeDownloadFilename("a".repeat(120) + "." + "e".repeat(17), "attachment"))
+    }
+
+    @Test
+    fun suggestedDownloadFilenameUsesItemSourcesAndFallbackExtensions() {
+        val shot = ChatUploadedFiles.parseUploadedRemoteFile(shotPath)!!
+        val pdf = ChatUploadedFiles.parseUploadedRemoteFile(pdfPath)!!
+        assertEquals(
+            "shot.png",
+            ChatUploadedFiles.suggestedDownloadFilename(ChatGalleryItem.Image(key = shotPath, remoteFile = shot, alt = shot.fileName)),
+        )
+        assertEquals(
+            "Invoice-CZY2KIUO-0006.pdf",
+            ChatUploadedFiles.suggestedDownloadFilename(ChatGalleryItem.UploadedFile(key = pdfPath, file = pdf)),
+        )
+        assertEquals(
+            "photo.jpg",
+            ChatUploadedFiles.suggestedDownloadFilename(ChatGalleryItem.Image(key = "k", url = "https://example.com/path/photo.jpg?raw=1#frag")),
+        )
+        assertEquals(
+            "my_photo.jpg",
+            ChatUploadedFiles.suggestedDownloadFilename(ChatGalleryItem.Image(key = "k", url = "https://example.com/my:photo.jpg?raw=1")),
+        )
+        assertEquals(
+            "shot.png",
+            ChatUploadedFiles.suggestedDownloadFilename(
+                ChatGalleryItem.Image(key = "k", remoteFile = shot, url = "https://example.com/other.jpg", alt = "alt.gif"),
+            ),
+        )
+        assertEquals(
+            "holiday.webp",
+            ChatUploadedFiles.suggestedDownloadFilename(ChatGalleryItem.Image(key = "k", alt = "holiday.webp", localPath = "/tmp/cache.png")),
+        )
+        assertEquals(
+            "image.webp",
+            ChatUploadedFiles.suggestedDownloadFilename(ChatGalleryItem.Image(key = "k", localPath = "/tmp/cache.WEBP")),
+        )
+        assertEquals(
+            "image.jpeg",
+            ChatUploadedFiles.suggestedDownloadFilename(ChatGalleryItem.Image(key = "k", localPath = "/tmp/photo.jpeg", alt = "Custom")),
+        )
+        assertEquals("image.png", ChatUploadedFiles.suggestedDownloadFilename(ChatGalleryItem.Image(key = "k", alt = "Custom")))
+        assertEquals(
+            "image.png",
+            ChatUploadedFiles.suggestedDownloadFilename(ChatGalleryItem.Image(key = "k", localPath = "/tmp/archive.verylongext")),
+        )
+        assertEquals(
+            "image.png",
+            ChatUploadedFiles.suggestedDownloadFilename(ChatGalleryItem.Image(key = "k", url = "https://example.com/")),
+        )
+    }
+
+    @Test
     fun textPreviewAcceptsUtf8AndTruncatesLinesAndBytes() {
         val plainBytes = "hello\nworld".toByteArray()
         assertEquals(

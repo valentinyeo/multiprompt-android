@@ -14,9 +14,14 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import dev.multiprompt.companion.reader.ChatGalleryItem
 import dev.multiprompt.companion.reader.ChatHistoryMessage
 import dev.multiprompt.companion.reader.UploadedRemoteFile
 import java.io.File
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -76,6 +81,84 @@ class ChatGalleryUiTest {
         compose.onNodeWithTag("gallery-text-preview", useUnmergedTree = true)
             .assertTextContains("second line of notes", substring = true)
         compose.onAllNodesWithTag("gallery-counter").assertCountEquals(0)
+    }
+
+    private data class SaveCall(
+        val fileName: String,
+        val mimeType: String,
+        val localFile: File?,
+        val remoteUrl: String?,
+    )
+
+    private fun renderGallery(
+        item: ChatGalleryItem,
+        uploadedFileLoader: (suspend (UploadedRemoteFile) -> File?)? = null,
+    ): AtomicReference<SaveCall?> {
+        val calls = AtomicReference<SaveCall?>()
+        compose.setContent {
+            MultipromptTheme(readerStyle = true) {
+                ChatGalleryDialog(
+                    items = listOf(item),
+                    initialIndex = 0,
+                    remoteImageLoader = null,
+                    uploadedFileLoader = uploadedFileLoader,
+                    onDismiss = {},
+                    onSaveToDownloads = { _, fileName, mimeType, localFile, remoteUrl ->
+                        calls.set(SaveCall(fileName, mimeType, localFile, remoteUrl))
+                        Result.success(fileName)
+                    },
+                )
+            }
+        }
+        return calls
+    }
+
+    @Test
+    fun galleryDownloadSavesLoadedUploadedFile() {
+        val report = temp.newFile("report.pdf").apply { writeBytes(byteArrayOf(0x25, 0x50, 0x44, 0x46, 0x00)) }
+        val remote = UploadedRemoteFile(reportPath, "sess1", "report.pdf", false)
+        val calls = renderGallery(
+            item = ChatGalleryItem.UploadedFile(key = reportPath, file = remote),
+            uploadedFileLoader = { report },
+        )
+        waitForTag("gallery-download")
+        compose.onNodeWithTag("gallery-download").assertIsDisplayed().performClick()
+        compose.waitUntil(5_000) { calls.get() != null }
+        val call = calls.get()!!
+        assertEquals("report.pdf", call.fileName)
+        assertEquals("application/pdf", call.mimeType)
+        assertEquals(report, call.localFile)
+        assertNull(call.remoteUrl)
+    }
+
+    @Test
+    fun galleryDownloadSavesRemoteImageUrlWithSanitizedFilename() {
+        val url = "https://cdn.example.com/my:photo.jpg?raw=1#frag"
+        val calls = renderGallery(item = ChatGalleryItem.Image(key = url, url = url))
+        waitForTag("gallery-download")
+        compose.onNodeWithTag("gallery-download").assertIsDisplayed().performClick()
+        compose.waitUntil(5_000) { calls.get() != null }
+        val call = calls.get()!!
+        assertEquals("my_photo.jpg", call.fileName)
+        assertEquals("image/jpeg", call.mimeType)
+        assertNull(call.localFile)
+        assertEquals(url, call.remoteUrl)
+    }
+
+    @Test
+    fun galleryDownloadHiddenWhileLoadingOrFailed() {
+        val gate = CompletableDeferred<File?>()
+        val remote = UploadedRemoteFile(reportPath, "sess1", "report.pdf", false)
+        val calls = renderGallery(
+            item = ChatGalleryItem.UploadedFile(key = reportPath, file = remote),
+            uploadedFileLoader = { gate.await() },
+        )
+        waitForTag("gallery-loading")
+        compose.onAllNodesWithTag("gallery-download", useUnmergedTree = true).assertCountEquals(0)
+        compose.runOnIdle { gate.complete(null) }
+        waitForTag("gallery-error")
+        compose.onAllNodesWithTag("gallery-download", useUnmergedTree = true).assertCountEquals(0)
+        assertNull(calls.get())
     }
 
     @Test
