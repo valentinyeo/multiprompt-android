@@ -49,6 +49,8 @@ object ChatUploadedFiles {
     const val MAX_TEXT_PREVIEW_LINES: Int = 400
     const val MAX_TEXT_PREVIEW_DISPLAY_BYTES: Int = 48 * 1024
 
+    private const val MAX_DOWNLOAD_FILENAME_LENGTH: Int = 120
+    private val FORBIDDEN_FILENAME_CHARS = setOf('/', '\\', '<', '>', ':', '"', '|', '?', '*')
     private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "heif", "avif", "ico")
     private val WRAPPERS = setOf('<', '>', '(', ')', '[', ']', '"', '\'')
     private val TRAILING_SEPARATORS = setOf(',', ';', ':')
@@ -245,6 +247,50 @@ object ChatUploadedFiles {
             }
         }
         return items
+    }
+
+    fun sanitizeDownloadFilename(raw: String, fallback: String): String {
+        val cleaned = buildString(raw.length) {
+            for (ch in raw.trim()) {
+                append(if (ch.isISOControl() || ch in FORBIDDEN_FILENAME_CHARS) '_' else ch)
+            }
+        }.trim { it == '.' || it.isWhitespace() }
+        if (cleaned.isEmpty() || cleaned == "." || cleaned == "..") return fallback
+        if (cleaned.length <= MAX_DOWNLOAD_FILENAME_LENGTH) return cleaned
+        val dot = cleaned.lastIndexOf('.')
+        if (dot > 0) {
+            val extension = cleaned.substring(dot + 1)
+            if (extension.length in 1..16) {
+                val maxStem = MAX_DOWNLOAD_FILENAME_LENGTH - extension.length - 1
+                if (maxStem > 0) {
+                    val stem = cleaned.substring(0, dot).take(maxStem).trim { it == '.' || it.isWhitespace() }
+                    if (stem.isNotEmpty()) return "$stem.$extension"
+                }
+            }
+        }
+        val truncated = cleaned.take(MAX_DOWNLOAD_FILENAME_LENGTH).trim { it == '.' || it.isWhitespace() }
+        return truncated.ifEmpty { fallback }
+    }
+
+    fun suggestedDownloadFilename(item: ChatGalleryItem): String = when (item) {
+        is ChatGalleryItem.UploadedFile -> sanitizeDownloadFilename(item.file.fileName.substringAfterLast('/'), "attachment")
+        is ChatGalleryItem.Image -> {
+            val extension = item.localPath?.let { path ->
+                val dot = path.lastIndexOf('.')
+                if (dot < 0) null else path.substring(dot + 1)
+                    .takeIf { it.length in 1..10 && it.all { ch -> ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' } }
+                    ?.lowercase(Locale.US)
+            } ?: "png"
+            val fallback = "image.$extension"
+            val candidate = item.remoteFile?.fileName?.trim()?.takeIf { it.isNotEmpty() }
+                ?: item.url?.substringBefore('#')?.substringBefore('?')?.substringAfterLast('/')?.trim()?.takeIf { it.isNotEmpty() }
+                ?: item.alt.trim()
+                    .takeIf { it.isNotEmpty() && isSupportedImageExtension(it) }
+                    ?.substringAfterLast('/')
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+            candidate?.let { sanitizeDownloadFilename(it, fallback) } ?: fallback
+        }
     }
 
     fun buildDownloadCommand(

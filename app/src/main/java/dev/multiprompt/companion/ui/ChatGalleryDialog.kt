@@ -1,7 +1,11 @@
 package dev.multiprompt.companion.ui
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -24,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -35,6 +40,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -60,8 +66,13 @@ import dev.multiprompt.companion.reader.ChatUploadedFiles
 import dev.multiprompt.companion.reader.TextFilePreview
 import dev.multiprompt.companion.reader.UploadedRemoteFile
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal val LocalChatGalleryOpener = staticCompositionLocalOf<((ChatGalleryItem) -> Unit)?> { null }
@@ -87,6 +98,7 @@ internal fun ChatGalleryDialog(
     uploadedFileLoader: (suspend (UploadedRemoteFile) -> File?)?,
     onDismiss: () -> Unit,
     onCurrentChange: (ChatGalleryItem) -> Unit = {},
+    onSaveToDownloads: (suspend (Context, String, String, File?, String?) -> Result<String>)? = null,
 ) {
     if (items.isEmpty()) {
         LaunchedEffect(Unit) { onDismiss() }
@@ -102,6 +114,35 @@ internal fun ChatGalleryDialog(
         value = GalleryLoad.Loading
         value = loadGalleryItem(item, remoteImageLoader, uploadedFileLoader)
     }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var saving by remember(item.key) { mutableStateOf(false) }
+    val readyFile = (load as? GalleryLoad.Ready)?.file
+    val remoteUrl = (item as? ChatGalleryItem.Image)?.url
+    val canDownload = load is GalleryLoad.Ready && (readyFile != null || remoteUrl != null)
+    val downloadCurrent: () -> Unit = {
+        if (!saving && canDownload) {
+            val suggested = ChatUploadedFiles.suggestedDownloadFilename(item)
+            val mime = uploadedFileMimeForName(suggested)
+            val save: suspend (Context, String, String, File?, String?) -> Result<String> =
+                onSaveToDownloads ?: { ctx, name, mimeType, file, url ->
+                    saveGalleryItemToDownloads(ctx, name, mimeType, file, url)
+                }
+            saving = true
+            scope.launch {
+                try {
+                    val savedName = save(context, suggested, mime, readyFile, remoteUrl).getOrNull()
+                    if (savedName != null) {
+                        Toast.makeText(context, "Saved $savedName to Downloads", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "Could not save file", Toast.LENGTH_SHORT).show()
+                    }
+                } finally {
+                    saving = false
+                }
+            }
+        }
+    }
     val retry = { attempt += 1 }
     val go: (Int) -> Unit = { target ->
         val bounded = target.coerceIn(0, items.lastIndex)
@@ -114,7 +155,10 @@ internal fun ChatGalleryDialog(
                 title = item.title,
                 index = index,
                 count = items.size,
-                localFile = (load as? GalleryLoad.Ready)?.file,
+                localFile = readyFile,
+                canDownload = canDownload,
+                saving = saving,
+                onDownload = downloadCurrent,
                 onPrevious = { go(index - 1) },
                 onNext = { go(index + 1) },
                 onClose = onDismiss,
@@ -122,7 +166,7 @@ internal fun ChatGalleryDialog(
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 when (item) {
                     is ChatGalleryItem.Image -> GalleryImage(item, load, retry)
-                    is ChatGalleryItem.UploadedFile -> GalleryUploadedFile(item, load, retry)
+                    is ChatGalleryItem.UploadedFile -> GalleryUploadedFile(item, load, retry, downloadCurrent, saving)
                 }
             }
         }
@@ -156,6 +200,9 @@ private fun GalleryTopBar(
     index: Int,
     count: Int,
     localFile: File?,
+    canDownload: Boolean,
+    saving: Boolean,
+    onDownload: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onClose: () -> Unit,
@@ -193,6 +240,9 @@ private fun GalleryTopBar(
         if (count > 1) {
             KitRoundButton(onPrevious, Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous item", Modifier.testTag("gallery-prev"), enabled = index > 0)
             KitRoundButton(onNext, Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next item", Modifier.testTag("gallery-next"), enabled = index < count - 1)
+        }
+        if (canDownload) {
+            KitRoundButton(onDownload, Icons.Default.Download, "Download file", Modifier.testTag("gallery-download"), enabled = !saving)
         }
         if (localFile != null) {
             KitRoundButton({ openUploadedFile(context, localFile) }, Icons.Default.Share, "Open or share file", Modifier.testTag("gallery-open-file"))
@@ -234,19 +284,30 @@ private fun GalleryImage(item: ChatGalleryItem.Image, load: GalleryLoad, onRetry
 }
 
 @Composable
-private fun GalleryUploadedFile(item: ChatGalleryItem.UploadedFile, load: GalleryLoad, onRetry: () -> Unit) {
+private fun GalleryUploadedFile(
+    item: ChatGalleryItem.UploadedFile,
+    load: GalleryLoad,
+    onRetry: () -> Unit,
+    onDownload: () -> Unit,
+    saving: Boolean,
+) {
     when (load) {
         GalleryLoad.Loading -> GalleryLoading()
         GalleryLoad.Failed -> GalleryError("Could not download ${item.file.fileName}.", onRetry)
         is GalleryLoad.Ready -> {
             val file = load.file
-            if (file == null) GalleryError("Could not download ${item.file.fileName}.", onRetry) else GalleryFileContent(item.file, file)
+            if (file == null) GalleryError("Could not download ${item.file.fileName}.", onRetry) else GalleryFileContent(item.file, file, onDownload, saving)
         }
     }
 }
 
 @Composable
-private fun GalleryFileContent(remote: UploadedRemoteFile, file: File) {
+private fun GalleryFileContent(
+    remote: UploadedRemoteFile,
+    file: File,
+    onDownload: () -> Unit,
+    saving: Boolean,
+) {
     val preview by produceState<GalleryPreview>(GalleryPreview.Reading, file) {
         value = GalleryPreview.Reading
         value = withContext(Dispatchers.IO) {
@@ -261,7 +322,7 @@ private fun GalleryFileContent(remote: UploadedRemoteFile, file: File) {
         GalleryPreview.Reading -> GalleryLoading()
         is GalleryPreview.Read -> {
             val text = state.text
-            if (text != null) GalleryTextPreview(text) else GalleryFileSummary(remote, file, state.size)
+            if (text != null) GalleryTextPreview(text) else GalleryFileSummary(remote, file, state.size, onDownload, saving)
         }
     }
 }
@@ -308,7 +369,13 @@ private fun GalleryTextPreview(preview: TextFilePreview) {
 }
 
 @Composable
-private fun GalleryFileSummary(remote: UploadedRemoteFile, file: File, size: Long) {
+private fun GalleryFileSummary(
+    remote: UploadedRemoteFile,
+    file: File,
+    size: Long,
+    onDownload: () -> Unit,
+    saving: Boolean,
+) {
     val context = LocalContext.current
     Column(
         Modifier
@@ -331,9 +398,14 @@ private fun GalleryFileSummary(remote: UploadedRemoteFile, file: File, size: Lon
             overflow = TextOverflow.Ellipsis,
         )
         Text(ChatUploadedFiles.formatFileSize(size), style = Kit.Hint, color = Kit.TextMuted)
-        Row(horizontalArrangement = Arrangement.spacedBy(Kit.ControlGap)) {
-            KitPrimaryButton("Open file", { openUploadedFile(context, file) })
-            KitSecondaryButton("Share", { shareUploadedFile(context, file) })
+        KitPrimaryButton("Open file", { openUploadedFile(context, file) }, Modifier.fillMaxWidth())
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Kit.ControlGap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            KitSecondaryButton(if (saving) "Saving…" else "Download", onDownload, Modifier.weight(1f), enabled = !saving)
+            KitSecondaryButton("Share", { shareUploadedFile(context, file) }, Modifier.weight(1f))
         }
     }
 }
@@ -358,11 +430,92 @@ private fun GalleryError(message: String, onRetry: () -> Unit) {
     }
 }
 
+internal suspend fun saveGalleryItemToDownloads(
+    context: Context,
+    fileName: String,
+    mimeType: String,
+    localFile: File?,
+    remoteUrl: String?,
+): Result<String> = withContext(Dispatchers.IO) {
+    runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Could not create download")
+            try {
+                val stream = resolver.openOutputStream(uri) ?: throw IllegalStateException("Could not open download")
+                stream.use { output -> writeGallerySource(localFile, remoteUrl, output) }
+                val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                resolver.update(uri, done, null, null)
+            } catch (error: Throwable) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw error
+            }
+            fileName
+        } else {
+            val directory = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.cacheDir
+            directory.mkdirs()
+            File(directory, fileName).outputStream().use { output -> writeGallerySource(localFile, remoteUrl, output) }
+            fileName
+        }
+    }
+}
+
+private fun writeGallerySource(localFile: File?, remoteUrl: String?, output: OutputStream) {
+    when {
+        localFile != null && localFile.isFile -> localFile.inputStream().use { input -> input.copyTo(output) }
+        remoteUrl != null && (remoteUrl.startsWith("https://") || remoteUrl.startsWith("http://")) -> downloadRemoteToOutput(remoteUrl, output)
+        else -> throw IllegalStateException("File not available")
+    }
+}
+
+private fun downloadRemoteToOutput(remoteUrl: String, output: OutputStream) {
+    val connection = (URL(remoteUrl).openConnection() as? HttpURLConnection)
+        ?: throw IllegalStateException("File not available")
+    try {
+        connection.connectTimeout = 15_000
+        connection.readTimeout = 15_000
+        connection.instanceFollowRedirects = true
+        connection.requestMethod = "GET"
+        val code = connection.responseCode
+        if (code !in 200..299) throw IllegalStateException("Download failed")
+        val limit = ChatUploadedFiles.MAX_DOWNLOAD_BYTES
+        if (connection.contentLengthLong > limit.toLong()) throw IllegalStateException("File too large")
+        connection.inputStream.use { input -> copyBounded(input, output, limit) }
+    } finally {
+        connection.disconnect()
+    }
+}
+
+private fun copyBounded(input: InputStream, output: OutputStream, maxBytes: Int) {
+    val buffer = ByteArray(16 * 1024)
+    var total = 0L
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        total += count
+        if (total > maxBytes) throw IllegalStateException("File too large")
+        output.write(buffer, 0, count)
+    }
+}
+
+private fun uploadedFileMimeForName(fileName: String): String {
+    val dot = fileName.lastIndexOf('.')
+    if (dot < 0) return "application/octet-stream"
+    val extension = fileName.substring(dot + 1).lowercase(Locale.US)
+    return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "application/octet-stream"
+}
+
 private fun uploadedFileUri(context: Context, file: File) =
     FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
 
-private fun uploadedFileMime(file: File): String =
-    MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase(Locale.US)) ?: "application/octet-stream"
+private fun uploadedFileMime(file: File): String = uploadedFileMimeForName(file.name)
 
 internal fun openUploadedFile(context: Context, file: File) {
     val opened = runCatching {

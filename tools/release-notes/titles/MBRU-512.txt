@@ -1,0 +1,1 @@
+Add Download button in attachment gallery to save images and files
