@@ -1,8 +1,10 @@
 package dev.multiprompt.companion.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
@@ -579,6 +581,7 @@ internal fun MultibotTodos(todos: List<MultibotTodoItem>, identity: String = "",
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MultibotImage(
     image: MultibotMessageBlock.Image,
@@ -593,6 +596,16 @@ private fun MultibotImage(
     val model: Any? = url ?: local
     val alt = image.alt.ifBlank { path?.substringAfterLast('/') ?: "Image unavailable" }
     var expanded by remember(model) { mutableStateOf(false) }
+    var menuOpen by remember(model) { mutableStateOf(false) }
+    val key = image.url?.takeIf { it.isNotBlank() } ?: path
+    val galleryItem = key?.let { ChatGalleryItem.Image(key = it, url = url, localPath = path, alt = image.alt) }
+    val open = {
+        if (onOpenGallery != null && galleryItem != null) {
+            onOpenGallery(galleryItem)
+        } else {
+            expanded = true
+        }
+    }
     if (model == null) {
         Text(alt, style = Kit.Hint, color = Kit.TextMuted)
     } else {
@@ -602,15 +615,23 @@ private fun MultibotImage(
             loading = { Text(alt, style = Kit.Hint, color = Kit.TextMuted) },
             error = { Text(alt, style = Kit.Hint, color = Kit.TextMuted) },
             success = {
-                SubcomposeAsyncImageContent(modifier = Modifier.clickable(onClickLabel = "Expand image") {
-                    val key = image.url?.takeIf { it.isNotBlank() } ?: path
-                    if (onOpenGallery != null && key != null) {
-                        onOpenGallery(ChatGalleryItem.Image(key = key, url = url, localPath = path, alt = image.alt))
-                    } else {
-                        expanded = true
-                    }
-                })
+                SubcomposeAsyncImageContent(
+                    modifier = Modifier.combinedClickable(
+                        onClickLabel = "Expand image",
+                        onLongClickLabel = "Image options",
+                        onClick = open,
+                        onLongClick = { if (galleryItem != null) menuOpen = true },
+                    ),
+                )
             },
+        )
+    }
+    if (menuOpen && galleryItem != null) {
+        ChatImageLongPressSheet(
+            item = galleryItem,
+            localFile = local,
+            onOpenGallery = open,
+            onDismiss = { menuOpen = false },
         )
     }
     if (expanded) {

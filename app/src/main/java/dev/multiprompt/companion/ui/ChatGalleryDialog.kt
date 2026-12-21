@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -76,6 +77,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal val LocalChatGalleryOpener = staticCompositionLocalOf<((ChatGalleryItem) -> Unit)?> { null }
+
+internal val LocalChatImageDownloader = staticCompositionLocalOf<suspend (Context, String, String, File?, String?) -> Result<String>> { ::saveGalleryItemToDownloads }
 
 private sealed interface GalleryLoad {
     data object Loading : GalleryLoad
@@ -505,7 +508,7 @@ private fun copyBounded(input: InputStream, output: OutputStream, maxBytes: Int)
     }
 }
 
-private fun uploadedFileMimeForName(fileName: String): String {
+internal fun uploadedFileMimeForName(fileName: String): String {
     val dot = fileName.lastIndexOf('.')
     if (dot < 0) return "application/octet-stream"
     val extension = fileName.substring(dot + 1).lowercase(Locale.US)
@@ -525,6 +528,71 @@ internal fun openUploadedFile(context: Context, file: File) {
         context.startActivity(view)
     }.isSuccess
     if (!opened) shareUploadedFile(context, file)
+}
+
+@Composable
+internal fun ChatImageLongPressSheet(
+    item: ChatGalleryItem.Image,
+    localFile: File?,
+    onOpenGallery: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val downloader = LocalChatImageDownloader.current
+    var saving by remember(item.key) { mutableStateOf(false) }
+    val download = {
+        if (!saving) {
+            val suggested = ChatUploadedFiles.suggestedDownloadFilename(item)
+            val mime = uploadedFileMimeForName(suggested)
+            saving = true
+            scope.launch {
+                val saved = try {
+                    downloader(context, suggested, mime, localFile, item.url).getOrNull()
+                } finally {
+                    saving = false
+                }
+                if (saved != null) {
+                    Toast.makeText(context, "Saved $saved to Downloads", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Could not save image", Toast.LENGTH_SHORT).show()
+                }
+                onDismiss()
+            }
+        }
+    }
+    KitSheet(onDismiss = onDismiss) {
+        Text(item.title, style = Kit.Heading, color = Kit.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        KitListGroup {
+            KitMenuRow(
+                label = "Download image",
+                onClick = download,
+                modifier = Modifier.testTag("chat-image-download"),
+                enabled = !saving,
+                icon = Icons.Default.Download,
+            )
+            KitMenuRow(
+                label = "Open in gallery",
+                onClick = {
+                    onDismiss()
+                    onOpenGallery()
+                },
+                modifier = Modifier.testTag("chat-image-open-gallery"),
+                icon = Icons.Default.Image,
+            )
+            if (localFile != null) {
+                KitMenuRow(
+                    label = "Share image",
+                    onClick = {
+                        onDismiss()
+                        shareUploadedFile(context, localFile)
+                    },
+                    modifier = Modifier.testTag("chat-image-share"),
+                    icon = Icons.Default.Share,
+                )
+            }
+        }
+    }
 }
 
 internal fun shareUploadedFile(context: Context, file: File) {

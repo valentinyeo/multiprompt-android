@@ -1,0 +1,1 @@
+Add long-press Download image option on embedded chat images
