@@ -36,10 +36,11 @@ import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.SubcomposeAsyncImageContent
+import dev.multiprompt.companion.reader.ChatGalleryItem
 import androidx.compose.material3.minimumInteractiveComponentSize
 
 @Composable
-internal fun ChatImagePreviews(runs: List<InlineRun>) {
+internal fun ChatImagePreviews(runs: List<InlineRun>, onOpenGallery: ((ChatGalleryItem) -> Unit)? = LocalChatGalleryOpener.current) {
     val urls = remember(runs) { runs.filterNot { it.code }.mapNotNull { it.url }
         .filter { it.startsWith("https://") || it.startsWith("http://") }.distinct() }
     urls.forEach { url ->
@@ -64,7 +65,13 @@ internal fun ChatImagePreviews(runs: List<InlineRun>) {
                     success = {
                         SubcomposeAsyncImageContent(
                             contentDescription = "Image preview: $url",
-                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { expanded = true },
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+                                if (onOpenGallery != null) {
+                                    onOpenGallery(ChatGalleryItem.Image(key = url, url = url))
+                                } else {
+                                    expanded = true
+                                }
+                            },
                         )
                     },
                 )

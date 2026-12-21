@@ -41,6 +41,7 @@ import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.SubcomposeAsyncImageContent
+import dev.multiprompt.companion.reader.ChatGalleryItem
 import dev.multiprompt.companion.reader.ChatHistoryMessage
 import dev.multiprompt.companion.reader.MultibotDiffBlock
 import dev.multiprompt.companion.reader.MultibotMessage
@@ -160,6 +161,7 @@ internal fun MultibotMessageBlocks(
     showToolCalls: Boolean = true,
     clusterTools: Boolean = false,
     belowProse: Boolean = false,
+    onOpenGallery: ((ChatGalleryItem) -> Unit)? = LocalChatGalleryOpener.current,
 ) {
     var clusterExpanded by remember(message.id, showToolCalls) { mutableStateOf(false) }
     val firstTool = message.blocks.indexOfFirst { it is MultibotMessageBlock.ToolUse }
@@ -186,7 +188,7 @@ internal fun MultibotMessageBlocks(
                         if (clusterExpanded) MultibotToolCard(block, sunlight)
                     }
                 }
-                is MultibotMessageBlock.Image -> MultibotImage(block, remoteImageLoader)
+                is MultibotMessageBlock.Image -> MultibotImage(block, remoteImageLoader, onOpenGallery)
                 is MultibotMessageBlock.QuestionPrompt -> MultibotPromptCard(block, onSelectPromptOption)
                 else -> Unit
             }
@@ -578,7 +580,11 @@ internal fun MultibotTodos(todos: List<MultibotTodoItem>, identity: String = "",
 }
 
 @Composable
-private fun MultibotImage(image: MultibotMessageBlock.Image, remoteImageLoader: (suspend (String) -> File?)?) {
+private fun MultibotImage(
+    image: MultibotMessageBlock.Image,
+    remoteImageLoader: (suspend (String) -> File?)?,
+    onOpenGallery: ((ChatGalleryItem) -> Unit)?,
+) {
     val url = image.url?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
     val path = image.localPath?.takeIf { it.isNotBlank() }
     val local by produceState<File?>(null, url, path, remoteImageLoader) {
@@ -595,7 +601,16 @@ private fun MultibotImage(image: MultibotMessageBlock.Image, remoteImageLoader: 
             modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp),
             loading = { Text(alt, style = Kit.Hint, color = Kit.TextMuted) },
             error = { Text(alt, style = Kit.Hint, color = Kit.TextMuted) },
-            success = { SubcomposeAsyncImageContent(modifier = Modifier.clickable(onClickLabel = "Expand image") { expanded = true }) },
+            success = {
+                SubcomposeAsyncImageContent(modifier = Modifier.clickable(onClickLabel = "Expand image") {
+                    val key = image.url?.takeIf { it.isNotBlank() } ?: path
+                    if (onOpenGallery != null && key != null) {
+                        onOpenGallery(ChatGalleryItem.Image(key = key, url = url, localPath = path, alt = image.alt))
+                    } else {
+                        expanded = true
+                    }
+                })
+            },
         )
     }
     if (expanded) {

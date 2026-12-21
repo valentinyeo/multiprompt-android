@@ -644,6 +644,9 @@ private fun AppScreens(
             remoteImageLoader = remember(viewModel, readerSession.hostId, readerSession.name) {
                 { path -> viewModel.loadMultibotImage(readerSession, path) }
             },
+            uploadedFileLoader = remember(viewModel, readerSession.hostId, readerSession.name) {
+                { file -> viewModel.loadMultibotUploadedFile(readerSession, file) }
+            },
             onDissolve = { viewModel.dissolveSession(readerSession) },
             onEnd = { viewModel.endSession(readerSession) },
             onReattach = { viewModel.reattachReader(readerSession) },
@@ -3989,6 +3992,7 @@ internal fun ReaderScreen(
     onToggleInboxExcluded: (() -> Unit)? = null,
     onRestore: () -> Unit = {},
     remoteImageLoader: (suspend (String) -> java.io.File?)? = null,
+    uploadedFileLoader: (suspend (dev.multiprompt.companion.reader.UploadedRemoteFile) -> java.io.File?)? = null,
     palette: PaletteActions? = null,
     favorited: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null,
@@ -5864,6 +5868,7 @@ internal fun ReaderScreen(
                 ChatHistoryView(
                     connection = connection,
                     remoteImageLoader = remoteImageLoader,
+                    uploadedFileLoader = uploadedFileLoader,
                     reader = reader,
                     agent = session.agent,
                     workingDirectory = session.workingDirectory,

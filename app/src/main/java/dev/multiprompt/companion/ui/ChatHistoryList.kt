@@ -21,6 +21,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -74,6 +75,9 @@ import dev.multiprompt.companion.reader.MessageProtocol
 import dev.multiprompt.companion.reader.PromptAdmission
 import dev.multiprompt.companion.reader.PendingPrompts
 import dev.multiprompt.companion.reader.QueuedEdit
+import dev.multiprompt.companion.reader.ChatGalleryItem
+import dev.multiprompt.companion.reader.ChatUploadedFiles
+import dev.multiprompt.companion.reader.UploadedRemoteFile
 
 private data class ReplyJump(val message: ChatHistoryMessage, val reply: ReplyQuote.Reply)
 
@@ -113,6 +117,7 @@ internal fun ChatHistoryView(
     remoteImageLoader: (suspend (String) -> java.io.File?)? = null,
     onSelectPromptOption: PromptOptionSender? = null,
     showToolCalls: Boolean = false,
+    uploadedFileLoader: (suspend (UploadedRemoteFile) -> java.io.File?)? = null,
 ) {
     if (TypingProbe.enabled) SideEffect { TypingProbe.composed("ChatHistoryView") }
     val historySource by connection.chatHistorySource.collectAsState()
@@ -178,6 +183,7 @@ internal fun ChatHistoryView(
         ChatHistoryList(
             messages = messages,
             remoteImageLoader = remoteImageLoader,
+            uploadedFileLoader = uploadedFileLoader,
             multibotTodos = state.history.multibotTodos,
             focusKey = focusKey,
             loaded = state.loaded,
@@ -296,6 +302,7 @@ internal fun ChatHistoryList(
     remoteImageLoader: (suspend (String) -> java.io.File?)? = null,
     onSelectPromptOption: PromptOptionSender? = null,
     showToolCalls: Boolean = false,
+    uploadedFileLoader: (suspend (UploadedRemoteFile) -> java.io.File?)? = null,
 ) {
     if (TypingProbe.enabled) SideEffect { TypingProbe.composed("ChatHistoryList") }
     val reactionAdds = remember(sessionName) { mutableStateMapOf<String, Set<ChatReactions.Emoji>>() }
@@ -451,7 +458,35 @@ internal fun ChatHistoryList(
         }.distinctUntilChanged().collect { nearTop(it) }
     }
     DisposableEffect(Unit) { onDispose { nearTop(false) } }
+    var openGalleryKey by remember { mutableStateOf<String?>(null) }
+    var fallbackGalleryItem by remember { mutableStateOf<ChatGalleryItem?>(null) }
+    val openGallery: (ChatGalleryItem) -> Unit = remember {
+        { item ->
+            openGalleryKey = item.key
+            fallbackGalleryItem = item
+        }
+    }
+    openGalleryKey?.let { galleryKey ->
+        val galleryItems = remember(visible) {
+            ChatUploadedFiles.collectChatGalleryItems(visible) { message ->
+                MarkdownParser.parseInline(message.text).filterNot { it.code }.mapNotNull { it.url }
+            }
+        }
+        val found = galleryItems.indexOfFirst { it.key == galleryKey }
+        ChatGalleryDialog(
+            items = if (found >= 0) galleryItems else listOfNotNull(fallbackGalleryItem),
+            initialIndex = found.coerceAtLeast(0),
+            remoteImageLoader = remoteImageLoader,
+            uploadedFileLoader = uploadedFileLoader,
+            onDismiss = {
+                openGalleryKey = null
+                fallbackGalleryItem = null
+            },
+            onCurrentChange = { openGalleryKey = it.key },
+        )
+    }
     val fontSize = (14f * fontScale).sp
+    CompositionLocalProvider(LocalChatGalleryOpener provides openGallery) {
     LazyColumn(
         modifier = modifier.fillMaxSize()
             .then(if (TypingProbe.enabled) Modifier.onSizeChanged { TypingProbe.laidOut("ChatHistoryListSize") } else Modifier)
@@ -487,9 +522,11 @@ internal fun ChatHistoryList(
                 if (LocalReaderStyle.current && previous != null && previous.role != message.role) Spacer(Modifier.height(10.dp))
                 val messageIndex = visible.lastIndex - index
                 val rewindable = onRewind
+                val uploadedFiles = remember(message.key, message.text, message.multibot) { ChatUploadedFiles.messageUploadedFiles(message) }
                 HistoryBubble(if (message.role == "user") ChatMention.visible(message.text) else message.text, message.role, message.pending, fontScale, sunlight, replyGate, onReply, pillSkills,
                     mentionChats = mentionChats, onSessionLink = onSessionLink,
                     multibotMessage = message.multibot, remoteImageLoader = remoteImageLoader,
+                    uploadedFiles = uploadedFiles, uploadedFileLoader = uploadedFileLoader, onOpenGallery = openGallery,
                     onSelectPromptOption = onSelectPromptOption.takeIf { message.multibot == livePrompt },
                     sessionTodos = multibotTodos.takeIf { message.key == visible.lastOrNull { it.multibot != null }?.key && it != message.multibot?.todos }.orEmpty(),
                     showToolCalls = showToolCalls,
@@ -532,6 +569,7 @@ internal fun ChatHistoryList(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -567,12 +605,24 @@ private fun HistoryBubble(
     onSelectPromptOption: PromptOptionSender? = null,
     showToolCalls: Boolean = false,
     postedAtMs: Long? = null,
+    uploadedFiles: List<UploadedRemoteFile> = emptyList(),
+    uploadedFileLoader: (suspend (UploadedRemoteFile) -> java.io.File?)? = null,
+    onOpenGallery: (ChatGalleryItem) -> Unit = {},
 ) {
     val fontSize = chatFontSize((14f * fontScale).sp, fontScale)
     val isUser = role == "user"
     val note = remember(text, isUser, pending, key) { if (isUser && !pending && !MessageIdentity.unsaved(key)) SessionNote.parse(text) else null }
     val reply = remember(text, isUser, note) { if (isUser && note == null) ReplyQuote.parse(text) else null }
     val incoming = remember(text, isUser, pending, note) { if (isUser && !pending && note == null) classifyIncoming(text) else null }
+    val uploadTokens = remember(uploadedFiles) { uploadedFiles.map { it.rawPath } }
+    val prose = remember(text, reply, isUser, uploadTokens) {
+        val source = if (isUser) reply?.body ?: text else text
+        if (uploadTokens.isEmpty()) source else ChatUploadedFiles.stripRenderedAttachmentTokens(source, uploadTokens)
+    }
+    val proseStripped = uploadTokens.isNotEmpty() && prose != (if (isUser) reply?.body ?: text else text)
+    val proseHits = if (proseStripped) emptyList() else findHits
+    val proseActive = if (proseStripped) null else activeHit
+    val showsProse = prose.isNotBlank() || uploadedFiles.isEmpty()
     val start = remember { BringIntoViewRequester() }
     val currentFind = activeHit
     val activeHere = currentFind != null && findHits.any { it.start == currentFind.start && it.end == currentFind.end }
@@ -627,8 +677,8 @@ private fun HistoryBubble(
                         color = chatHintColor(sunlight), modifier = Modifier.padding(top = 2.dp))
                 }
             }
-            if (isUser) {
-                val painted = reply?.body ?: text
+            if (isUser && showsProse) {
+                val painted = prose
                 val paintedOrigin = if (painted == text) 0 else text.lastIndexOf(painted).let { if (it < 0) 0 else it }
                 ChatLinkText(painted) { line, start ->
                     SkillMessageText(
@@ -639,27 +689,36 @@ private fun HistoryBubble(
                         lineHeight = chatLineHeight((fontSize.value * 1.5f).sp, fontScale),
                         sunlight = sunlight,
                         matchBase = paintedOrigin + start,
-                        matchHits = findHits,
-                        activeHit = activeHit,
+                        matchHits = proseHits,
+                        activeHit = proseActive,
                         mentionChats = mentionChats,
                         onSessionLink = onSessionLink,
                     )
                 }
-            } else {
+            } else if (!isUser && showsProse) {
                 MarkdownText(
-                    text = text,
+                    text = prose,
                     fontSize = fontSize,
                     color = chatTextColor(sunlight),
                     linkColor = chatLinkColor(sunlight),
                     imagePreviews = true,
-                    matchHits = findHits,
-                    activeHit = activeHit,
+                    matchHits = proseHits,
+                    activeHit = proseActive,
                     mentionChats = mentionChats,
                     onSessionLink = onSessionLink,
                     skills = skills,
                 )
             }
-            multibotMessage?.let { MultibotMessageBlocks(it, remoteImageLoader, sunlight, onSelectPromptOption, showToolCalls = showToolCalls, clusterTools = true, belowProse = text.isNotBlank()) }
+            if (uploadedFiles.isNotEmpty()) {
+                ChatUploadedFileCards(
+                    uploadedFiles,
+                    uploadedFileLoader,
+                    sunlight,
+                    onOpenItem = onOpenGallery,
+                    modifier = if (prose.isNotBlank()) Modifier.padding(top = 8.dp) else Modifier,
+                )
+            }
+            multibotMessage?.let { MultibotMessageBlocks(it, remoteImageLoader, sunlight, onSelectPromptOption, showToolCalls = showToolCalls, clusterTools = true, belowProse = text.isNotBlank(), onOpenGallery = onOpenGallery) }
             MultibotTodos(
                 sessionTodos,
                 key,
