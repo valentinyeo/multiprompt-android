@@ -18,6 +18,8 @@ import dev.multiprompt.companion.reader.ChatHistory
 import dev.multiprompt.companion.reader.ChatHistoryProtocol
 import dev.multiprompt.companion.reader.ChatHistoryCache
 import dev.multiprompt.companion.reader.ChatHistoryPrefetch
+import dev.multiprompt.companion.reader.ChatUploadedFiles
+import dev.multiprompt.companion.reader.UploadedRemoteFile
 import java.util.Base64
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -693,6 +695,38 @@ class SshRepository(private val secrets: SecretStorage) {
                         }
                         CommandResult("", errors.await(), session.exitInfo.await()).requireSuccess("read the image")
                         require(bytes.size() > 0) { "Image is empty" }
+                        bytes.toByteArray()
+                    } finally { session.close() }
+                }
+            }
+        }
+    }
+
+    suspend fun downloadUploadedFile(
+        host: HostProfile,
+        file: UploadedRemoteFile,
+        maxBytes: Int = ChatUploadedFiles.MAX_DOWNLOAD_BYTES,
+    ): ByteArray {
+        val command = ChatUploadedFiles.buildDownloadCommand(file.sessionDir, file.fileName, maxBytes)
+        return withTimeout(60_000) {
+            withServerLink(host) { client ->
+                coroutineScope {
+                    val session = client.openSession() ?: throw SshProblem.LinkUnavailable("The SSH server refused a file channel")
+                    try {
+                        check(session.requestExec(command))
+                        val errors = async { session.stderr.drain() }
+                        val bytes = ByteArrayOutputStream()
+                        for (chunk in session.stdout) {
+                            require(bytes.size() + chunk.size <= maxBytes) { "Uploaded file exceeds 25 MB limit" }
+                            bytes.write(chunk)
+                        }
+                        val stderr = errors.await()
+                        val exitInfo = session.exitInfo.await()
+                        when ((exitInfo as? SessionExit.Status)?.code) {
+                            2L -> throw SshProblem.Connection("Uploaded file is no longer on the server")
+                            3L -> throw SshProblem.Connection("Uploaded file exceeds 25 MB limit")
+                            else -> CommandResult("", stderr, exitInfo).requireSuccess("download ${file.fileName}")
+                        }
                         bytes.toByteArray()
                     } finally { session.close() }
                 }
