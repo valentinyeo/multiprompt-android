@@ -54,6 +54,8 @@ import dev.multiprompt.companion.model.Workspace
 import dev.multiprompt.companion.dictation.DeepgramDictation
 import dev.multiprompt.companion.reader.ChatHistoryPrefetch
 import dev.multiprompt.companion.reader.ChatHistoryProtocol
+import dev.multiprompt.companion.reader.ChatUploadedFiles
+import dev.multiprompt.companion.reader.UploadedRemoteFile
 import dev.multiprompt.companion.reader.ChatMention
 import dev.multiprompt.companion.reader.HostBackendDetector
 import dev.multiprompt.companion.reader.MentionChat
@@ -2478,6 +2480,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         try {
             val bytes = ssh.readRemoteImage(host, remotePath, maxBytes = 5 * 1024 * 1024)
             val temporary = java.io.File.createTempFile("image-", ".tmp", directory)
+            try {
+                temporary.writeBytes(bytes)
+                check(temporary.renameTo(cached))
+            } finally { temporary.delete() }
+            cached
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { null }
+    }
+
+    suspend fun loadMultibotUploadedFile(session: TmuxSession, file: UploadedRemoteFile): java.io.File? = withContext(Dispatchers.IO) {
+        val host = _state.value.hosts.firstOrNull { it.id == session.hostId && it.backend == HostBackend.MULTIBOT }
+            ?: return@withContext null
+        if (!session.isMultibot) return@withContext null
+        if (!ChatUploadedFiles.isSafeUploadSegment(file.fileName)) return@withContext null
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("${host.id}::${file.sessionDir}::${file.fileName}".toByteArray()).joinToString("") { "%02x".format(it) }
+        val directory = java.io.File(java.io.File(app.cacheDir, "multibot-uploads"), digest).apply { mkdirs() }
+        val cached = java.io.File(directory, file.fileName)
+        if (cached.isFile && cached.length() <= ChatUploadedFiles.MAX_DOWNLOAD_BYTES.toLong()) return@withContext cached
+        try {
+            val bytes = ssh.downloadUploadedFile(host, file)
+            val temporary = java.io.File.createTempFile("upload-", ".tmp", directory)
             try {
                 temporary.writeBytes(bytes)
                 check(temporary.renameTo(cached))

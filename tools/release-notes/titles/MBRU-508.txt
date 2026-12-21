@@ -1,0 +1,1 @@
+Render uploaded files as clickable cards with in-chat gallery
