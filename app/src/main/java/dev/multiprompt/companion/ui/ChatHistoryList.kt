@@ -616,10 +616,10 @@ private fun HistoryBubble(
     val incoming = remember(text, isUser, pending, note) { if (isUser && !pending && note == null) classifyIncoming(text) else null }
     val uploadTokens = remember(uploadedFiles) { uploadedFiles.map { it.rawPath } }
     val prose = remember(text, reply, isUser, uploadTokens) {
-        val source = if (isUser) reply?.body ?: text else text
+        val source = if (isUser) reply?.body ?: MessageIdentity.restoreCollapsedSlashQuote(text) else text
         if (uploadTokens.isEmpty()) source else ChatUploadedFiles.stripRenderedAttachmentTokens(source, uploadTokens)
     }
-    val proseStripped = uploadTokens.isNotEmpty() && prose != (if (isUser) reply?.body ?: text else text)
+    val proseStripped = uploadTokens.isNotEmpty() && prose != (if (isUser) reply?.body ?: MessageIdentity.restoreCollapsedSlashQuote(text) else text)
     val proseHits = if (proseStripped) emptyList() else findHits
     val proseActive = if (proseStripped) null else activeHit
     val showsProse = prose.isNotBlank() || uploadedFiles.isEmpty()

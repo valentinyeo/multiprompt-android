@@ -1,12 +1,14 @@
 package dev.multiprompt.companion.ui
 
 import dev.multiprompt.companion.reader.ChatHistoryMessage
+import dev.multiprompt.companion.reader.MessageIdentity
 
 internal object ReplyQuote {
     private const val PREVIEW_LIMIT = 64
     private const val MORE = "… more"
     private const val ELLIPSIS = "…"
     private val COMMAND = Regex("^/[A-Za-z0-9_:.@-]{1,64}$")
+    private val SPACE = Regex("[ \\t]+")
 
     data class Reply(val quoted: String, val body: String) {
         val reference: Reference get() = ReplyQuote.reference(quoted)
@@ -19,12 +21,14 @@ internal object ReplyQuote {
     }
 
     fun parse(message: String): Reply? {
-        val lines = message.lines()
-        val head = lines.firstOrNull().orEmpty()
-        val command = head.substringBefore(' ').takeIf { COMMAND.matches(it) }
+        val lines = MessageIdentity.restoreCollapsedSlashQuote(message).lines()
+        val head = lines.firstOrNull().orEmpty().trim()
+        val headTokens = if (head.isEmpty()) emptyList() else head.split(SPACE)
+        val allCommands = headTokens.isNotEmpty() && headTokens.all { COMMAND.matches(it) }
+        val command = if (allCommands) headTokens.joinToString(" ") else head.substringBefore(' ').takeIf { COMMAND.matches(it) }
         val rest = when {
             command == null -> lines
-            head == command -> lines.drop(1).dropWhile { it.isBlank() }
+            allCommands -> lines.drop(1).dropWhile { it.isBlank() }
             else -> listOf(head.removePrefix(command).trimStart()) + lines.drop(1)
         }
         val end = rest.indexOfFirst { it != ">" && !it.startsWith("> ") }
