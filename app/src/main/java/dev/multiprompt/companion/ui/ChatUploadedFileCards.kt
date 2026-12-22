@@ -66,7 +66,7 @@ internal fun ChatUploadedFileCards(
                 if (file.isImage) {
                     UploadedImageCard(file, uploadedFileLoader, sunlight, onOpenItem)
                 } else {
-                    UploadedFileCard(file, sunlight) { onOpenItem(ChatGalleryItem.UploadedFile(key = file.rawPath, file = file)) }
+                    UploadedFileCard(file, sunlight, onClick = { onOpenItem(ChatGalleryItem.UploadedFile(key = file.rawPath, file = file)) })
                 }
             }
         }
@@ -89,7 +89,7 @@ private fun UploadedImageCard(
     val open = { onOpenItem(galleryItem) }
     val loaded = thumbnail
     if (loaded == null) {
-        UploadedFileCard(file, sunlight, open, onLongClick = { menuOpen = true })
+        UploadedFileCard(file, sunlight, onClick = open)
     } else {
         SubcomposeAsyncImage(
             model = loaded,
