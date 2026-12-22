@@ -202,6 +202,23 @@ class MultibotQueuedReconcileTest {
         assertFalse(MessageIdentity.promptTextMatchesDelivered(mismatched, mismatchedEcho))
     }
 
+    @Test fun collapsedSlashQuoteRestoresBlockquoteAndMatchesDelivery() {
+        val quote = "How to enforce it: Add a Stop hook."
+        val sent = "/poteto-mode /correct\n\n> $quote\n\nhow would lauren tan do this?"
+        val echo = "/poteto-mode /correct > $quote\n\nhow would lauren tan do this?"
+        assertEquals(sent, MessageIdentity.restoreCollapsedSlashQuote(echo))
+        assertEquals("/plan\n\n> quoted\n\nbody", MessageIdentity.restoreCollapsedSlashQuote("  /plan   > quoted\n\nbody"))
+        assertEquals("/pstack:poteto-mode\n\n> quoted", MessageIdentity.restoreCollapsedSlashQuote("/pstack:poteto-mode > quoted"))
+        assertEquals("/tmp/foo > not a skill", MessageIdentity.restoreCollapsedSlashQuote("/tmp/foo > not a skill"))
+        assertEquals("/plan >not-spaced", MessageIdentity.restoreCollapsedSlashQuote("/plan >not-spaced"))
+        assertEquals("plain text > quote", MessageIdentity.restoreCollapsedSlashQuote("plain text > quote"))
+        assertTrue(MessageIdentity.promptTextMatchesDelivered(sent, echo))
+        assertTrue(MessageIdentity.promptTextMatchesDelivered(echo, sent))
+        assertEquals(MessageIdentity.normalizeQueuedMatchKey(sent), MessageIdentity.normalizeQueuedMatchKey(echo))
+        val differentQuote = "/poteto-mode /correct > Something else\n\nhow would lauren tan do this?"
+        assertFalse(MessageIdentity.promptTextMatchesDelivered(sent, differentQuote))
+    }
+
     private fun preview(text: String): String =
         text.split(' ', '\n').filter { it.isNotEmpty() }.joinToString(" ").take(159).trimEnd() + "…"
 }

@@ -81,6 +81,17 @@ class ReplyQuoteTest {
     }
 
     @Test
+    fun collapsedMultipleLeadingSkillsKeepBlockquoteOutOfBody() {
+        val collapsed = "/poteto-mode /correct > How to enforce it\n\nhow would lauren tan do this?"
+        val reply = requireNotNull(ReplyQuote.parse(collapsed))
+        assertEquals("> How to enforce it", reply.quoted)
+        assertEquals("/poteto-mode /correct how would lauren tan do this?", reply.body)
+        val separated = "/poteto-mode /correct\n\n> How to enforce it\n\nhow would lauren tan do this?"
+        val replySeparated = requireNotNull(ReplyQuote.parse(separated))
+        assertEquals(reply, replySeparated)
+    }
+
+    @Test
     fun referenceShowsBulletsAndBoldWithoutMarkdownMarks() {
         val reference = ReplyQuote.reference("> - **Building the app:** about 9 minutes.")
         assertEquals("• Building the app: about 9 minutes.", reference.text)

@@ -42,18 +42,47 @@ internal object MessageIdentity {
     fun delivered(message: ChatHistoryMessage, prompt: QueuedMessages.SentPrompt, sid: String, inode: Long): Boolean =
         LegacyMessageIdentity.delivered(message, prompt, sid, inode)
 
+    private fun isSkillTokenChar(ch: Char): Boolean =
+        ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' || ch == ':' || ch == '_' || ch == '-'
+
+    fun restoreCollapsedSlashQuote(text: String): String {
+        var start = 0
+        while (start < text.length && (text[start] == ' ' || text[start] == '\t')) start++
+        val rawLineEnd = text.indexOf('\n', start).let { if (it < 0) text.length else it }
+        val lineEnd = if (rawLineEnd > start && text[rawLineEnd - 1] == '\r') rawLineEnd - 1 else rawLineEnd
+        var pos = start
+        while (true) {
+            if (pos >= lineEnd || text[pos] != '/') return text
+            var nameEnd = pos + 1
+            while (nameEnd < lineEnd && isSkillTokenChar(text[nameEnd])) nameEnd++
+            if (nameEnd == pos + 1 || nameEnd >= lineEnd || (text[nameEnd] != ' ' && text[nameEnd] != '\t')) return text
+            var after = nameEnd
+            while (after < lineEnd && (text[after] == ' ' || text[after] == '\t')) after++
+            if (after >= lineEnd) return text
+            if (text[after] == '>') {
+                val quoteEnd = after + 1
+                if (quoteEnd < text.length && text[quoteEnd] != ' ' && text[quoteEnd] != '\t' && text[quoteEnd] != '\r' && text[quoteEnd] != '\n') return text
+                val cmdPrefix = text.substring(start, after).trimEnd(' ', '\t')
+                val quoteAndRest = text.substring(after)
+                return "$cmdPrefix\n\n$quoteAndRest"
+            }
+            pos = after
+        }
+    }
+
     fun canonicalizeHoistedSlashQuote(text: String): String {
-        val source = text.replace("\r\n", "\n").trimStart()
-        if (!source.startsWith('/') || !source.contains("\n>")) return text
+        val restored = restoreCollapsedSlashQuote(text)
+        val source = restored.replace("\r\n", "\n").trimStart()
+        if (!source.startsWith('/') || !source.contains("\n>")) return restored
         val newline = source.indexOf('\n')
-        if (newline < 0) return text
+        if (newline < 0) return restored
         val cmdLine = source.substring(0, newline)
         val rest = source.substring(newline + 1)
         val cmdTrimmed = cmdLine.trim()
         val token = cmdTrimmed.takeWhile { !it.isWhitespace() }
-        if (!token.startsWith('/')) return text
+        if (!token.startsWith('/')) return restored
         val name = token.removePrefix("/")
-        if (name.isEmpty() || '/' in name || !name.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == ':' || it == '_' || it == '-' }) return text
+        if (name.isEmpty() || '/' in name || !name.all(::isSkillTokenChar)) return restored
         val lines = rest.split('\n')
         var i = 0
         while (i < lines.size && lines[i].trim().isEmpty()) {
@@ -72,7 +101,7 @@ internal object MessageIdentity {
                 break
             }
         }
-        if (quoteEnd == quoteStart) return text
+        if (quoteEnd == quoteStart) return restored
         val quotePart = lines.subList(quoteStart, quoteEnd).joinToString("\n").trimEnd()
         val bodyPart = lines.subList(quoteEnd, lines.size).joinToString("\n").trim()
         return if (bodyPart.isEmpty()) "$quotePart\n\n$cmdTrimmed" else "$quotePart\n\n$cmdTrimmed $bodyPart"
