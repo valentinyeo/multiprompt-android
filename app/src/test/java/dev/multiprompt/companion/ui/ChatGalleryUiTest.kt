@@ -4,9 +4,6 @@ import android.app.Application
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
@@ -193,11 +190,8 @@ class ChatGalleryUiTest {
                 }
             }
         }
-        val imageNode = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Image)
-        compose.waitUntil(10_000) {
-            compose.onAllNodes(imageNode, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNode(imageNode, useUnmergedTree = true).performTouchInput { longClick() }
+        waitForTag("uploaded-image-photo.png")
+        compose.onNodeWithTag("uploaded-image-photo.png", useUnmergedTree = true).performTouchInput { longClick() }
         waitForTag("chat-image-download")
         compose.onNodeWithTag("chat-image-download").performClick()
         compose.waitUntil(5_000) { calls.get() != null }

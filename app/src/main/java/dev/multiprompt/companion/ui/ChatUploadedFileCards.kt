@@ -89,15 +89,15 @@ private fun UploadedImageCard(
     val open = { onOpenItem(galleryItem) }
     val loaded = thumbnail
     if (loaded == null) {
-        UploadedFileCard(file, sunlight, open)
+        UploadedFileCard(file, sunlight, open, onLongClick = { menuOpen = true })
     } else {
         SubcomposeAsyncImage(
             model = loaded,
             contentDescription = file.fileName,
             contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).testTag("uploaded-image-${file.fileName}"),
-            loading = { UploadedFileCard(file, sunlight, open) },
-            error = { UploadedFileCard(file, sunlight, open) },
+            loading = { UploadedFileCard(file, sunlight, open, onLongClick = { menuOpen = true }) },
+            error = { UploadedFileCard(file, sunlight, open, onLongClick = { menuOpen = true }) },
             success = {
                 SubcomposeAsyncImageContent(
                     modifier = Modifier.clip(UploadedThumbnailShape).combinedClickable(
@@ -121,15 +121,33 @@ private fun UploadedImageCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun UploadedFileCard(file: UploadedRemoteFile, sunlight: Boolean, onClick: () -> Unit) {
+private fun UploadedFileCard(
+    file: UploadedRemoteFile,
+    sunlight: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+) {
     Row(
         Modifier
             .testTag("uploaded-file-card-${file.fileName}")
             .widthIn(max = 360.dp)
             .heightIn(min = 48.dp)
             .kitSurface(UploadedCardShape)
-            .clickable(role = Role.Button, onClickLabel = "Preview file", onClick = onClick)
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(
+                        role = Role.Button,
+                        onClickLabel = "Preview file",
+                        onLongClickLabel = "Image options",
+                        onClick = onClick,
+                        onLongClick = onLongClick,
+                    )
+                } else {
+                    Modifier.clickable(role = Role.Button, onClickLabel = "Preview file", onClick = onClick)
+                },
+            )
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
