@@ -1,6 +1,9 @@
 package dev.multiprompt.companion.ui
 
 import android.app.Application
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
@@ -13,11 +16,15 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import dev.multiprompt.companion.reader.ChatGalleryItem
 import dev.multiprompt.companion.reader.ChatHistoryMessage
 import dev.multiprompt.companion.reader.UploadedRemoteFile
 import java.io.File
+import java.util.Base64
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
@@ -81,6 +88,121 @@ class ChatGalleryUiTest {
         compose.onNodeWithTag("gallery-text-preview", useUnmergedTree = true)
             .assertTextContains("second line of notes", substring = true)
         compose.onAllNodesWithTag("gallery-counter").assertCountEquals(0)
+    }
+
+    private data class DownloadCall(
+        val fileName: String,
+        val mimeType: String,
+        val localFile: File?,
+        val remoteUrl: String?,
+    )
+
+    private fun pngBytes(): ByteArray = Base64.getDecoder().decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==",
+    )
+
+    private fun renderLongPressSheet(
+        item: ChatGalleryItem.Image,
+        localFile: File?,
+        onOpenGallery: () -> Unit = {},
+    ): Pair<MutableState<Boolean>, AtomicReference<DownloadCall?>> {
+        val open = mutableStateOf(true)
+        val calls = AtomicReference<DownloadCall?>(null)
+        compose.setContent {
+            MultipromptTheme(readerStyle = true) {
+                CompositionLocalProvider(
+                    LocalChatImageDownloader provides { _, fileName, mimeType, file, remoteUrl ->
+                        calls.set(DownloadCall(fileName, mimeType, file, remoteUrl))
+                        Result.success(fileName)
+                    },
+                ) {
+                    if (open.value) {
+                        ChatImageLongPressSheet(
+                            item = item,
+                            localFile = localFile,
+                            onOpenGallery = onOpenGallery,
+                            onDismiss = { open.value = false },
+                        )
+                    }
+                }
+            }
+        }
+        return open to calls
+    }
+
+    @Test
+    fun longPressSheetDownloadsImageWithSanitizedFilename() {
+        val url = "https://cdn.example.com/my:photo.jpg?raw=1#frag"
+        val local = temp.newFile("local.png").apply { writeBytes(pngBytes()) }
+        val (open, calls) = renderLongPressSheet(item = ChatGalleryItem.Image(key = url, url = url), localFile = local)
+        compose.onNodeWithText("Download image").assertIsDisplayed()
+        compose.onNodeWithText("Open in gallery").assertIsDisplayed()
+        compose.onNodeWithText("Share image").assertIsDisplayed()
+        compose.onNodeWithTag("chat-image-download").performClick()
+        compose.waitUntil(5_000) { calls.get() != null }
+        val call = calls.get()!!
+        assertEquals("my_photo.jpg", call.fileName)
+        assertEquals("image/jpeg", call.mimeType)
+        assertEquals(local, call.localFile)
+        assertEquals(url, call.remoteUrl)
+        compose.waitUntil(5_000) { !open.value }
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("chat-image-download", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun longPressSheetHidesShareWithoutLocalFileAndOpensGallery() {
+        val url = "https://cdn.example.com/photo.png"
+        var openedGallery = 0
+        val (open, _) = renderLongPressSheet(
+            item = ChatGalleryItem.Image(key = url, url = url),
+            localFile = null,
+            onOpenGallery = { openedGallery += 1 },
+        )
+        compose.onNodeWithText("Download image").assertIsDisplayed()
+        compose.onNodeWithText("Open in gallery").assertIsDisplayed()
+        compose.onAllNodesWithText("Share image", useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithTag("chat-image-open-gallery").performClick()
+        compose.waitUntil(5_000) { !open.value && openedGallery == 1 }
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("chat-image-open-gallery", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun longPressOnUploadedImageOpensSheetAndDownloads() {
+        val photo = temp.newFile("photo.png").apply { writeBytes(pngBytes()) }
+        val remote = UploadedRemoteFile("/home/valentin/.multibot/uploads/sess1/photo.png", "sess1", "photo.png", true)
+        val calls = AtomicReference<DownloadCall?>(null)
+        compose.setContent {
+            MultipromptTheme(readerStyle = true) {
+                CompositionLocalProvider(
+                    LocalChatImageDownloader provides { _, fileName, mimeType, file, remoteUrl ->
+                        calls.set(DownloadCall(fileName, mimeType, file, remoteUrl))
+                        Result.success(fileName)
+                    },
+                ) {
+                    ChatUploadedFileCards(
+                        files = listOf(remote),
+                        uploadedFileLoader = { photo },
+                        sunlight = false,
+                        onOpenItem = {},
+                    )
+                }
+            }
+        }
+        waitForTag("uploaded-image-photo.png")
+        compose.onNodeWithTag("uploaded-image-photo.png", useUnmergedTree = true).performTouchInput { longClick() }
+        waitForTag("chat-image-download")
+        compose.onNodeWithTag("chat-image-download").performClick()
+        compose.waitUntil(5_000) { calls.get() != null }
+        val call = calls.get()!!
+        assertEquals("photo.png", call.fileName)
+        assertEquals("image/png", call.mimeType)
+        assertEquals(photo, call.localFile)
+        assertNull(call.remoteUrl)
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTag("chat-image-download", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+        }
     }
 
     private data class SaveCall(

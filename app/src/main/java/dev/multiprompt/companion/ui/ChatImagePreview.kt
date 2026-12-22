@@ -1,7 +1,8 @@
 package dev.multiprompt.companion.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Box
@@ -39,6 +40,7 @@ import coil3.compose.SubcomposeAsyncImageContent
 import dev.multiprompt.companion.reader.ChatGalleryItem
 import androidx.compose.material3.minimumInteractiveComponentSize
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ChatImagePreviews(runs: List<InlineRun>, onOpenGallery: ((ChatGalleryItem) -> Unit)? = LocalChatGalleryOpener.current) {
     val urls = remember(runs) { runs.filterNot { it.code }.mapNotNull { it.url }
@@ -46,6 +48,15 @@ internal fun ChatImagePreviews(runs: List<InlineRun>, onOpenGallery: ((ChatGalle
     urls.forEach { url ->
         var visible by remember(url) { mutableStateOf(false) }
         var expanded by remember(url) { mutableStateOf(false) }
+        var menuOpen by remember(url) { mutableStateOf(false) }
+        val galleryItem = remember(url) { ChatGalleryItem.Image(key = url, url = url) }
+        val open = {
+            if (onOpenGallery != null) {
+                onOpenGallery(galleryItem)
+            } else {
+                expanded = true
+            }
+        }
         val view = LocalView.current
         Box(Modifier.fillMaxWidth().onGloballyPositioned {
             val position = it.positionInWindow()
@@ -65,17 +76,24 @@ internal fun ChatImagePreviews(runs: List<InlineRun>, onOpenGallery: ((ChatGalle
                     success = {
                         SubcomposeAsyncImageContent(
                             contentDescription = "Image preview: $url",
-                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
-                                if (onOpenGallery != null) {
-                                    onOpenGallery(ChatGalleryItem.Image(key = url, url = url))
-                                } else {
-                                    expanded = true
-                                }
-                            },
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).combinedClickable(
+                                onClickLabel = "Open image",
+                                onLongClickLabel = "Image options",
+                                onClick = open,
+                                onLongClick = { menuOpen = true },
+                            ),
                         )
                     },
                 )
             }
+        }
+        if (menuOpen) {
+            ChatImageLongPressSheet(
+                item = galleryItem,
+                localFile = null,
+                onOpenGallery = open,
+                onDismiss = { menuOpen = false },
+            )
         }
         if (expanded) {
             Dialog(onDismissRequest = { expanded = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
