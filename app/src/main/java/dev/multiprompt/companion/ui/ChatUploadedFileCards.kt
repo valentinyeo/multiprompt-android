@@ -95,20 +95,21 @@ private fun UploadedImageCard(
             model = loaded,
             contentDescription = file.fileName,
             contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).testTag("uploaded-image-${file.fileName}"),
-            loading = { UploadedFileCard(file, sunlight, open, onLongClick = { menuOpen = true }) },
-            error = { UploadedFileCard(file, sunlight, open, onLongClick = { menuOpen = true }) },
-            success = {
-                SubcomposeAsyncImageContent(
-                    modifier = Modifier.clip(UploadedThumbnailShape).combinedClickable(
-                        role = Role.Image,
-                        onClickLabel = "Open image",
-                        onLongClickLabel = "Image options",
-                        onClick = open,
-                        onLongClick = { menuOpen = true },
-                    ),
-                )
-            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 220.dp)
+                .clip(UploadedThumbnailShape)
+                .testTag("uploaded-image-${file.fileName}")
+                .combinedClickable(
+                    role = Role.Image,
+                    onClickLabel = "Open image",
+                    onLongClickLabel = "Image options",
+                    onClick = open,
+                    onLongClick = { menuOpen = true },
+                ),
+            loading = { UploadedFileCard(file, sunlight, onClick = null) },
+            error = { UploadedFileCard(file, sunlight, onClick = null) },
+            success = { SubcomposeAsyncImageContent() },
         )
         if (menuOpen && loaded != null) {
             ChatImageLongPressSheet(
@@ -121,13 +122,11 @@ private fun UploadedImageCard(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UploadedFileCard(
     file: UploadedRemoteFile,
     sunlight: Boolean,
-    onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null,
+    onClick: (() -> Unit)?,
 ) {
     Row(
         Modifier
@@ -135,19 +134,7 @@ private fun UploadedFileCard(
             .widthIn(max = 360.dp)
             .heightIn(min = 48.dp)
             .kitSurface(UploadedCardShape)
-            .then(
-                if (onLongClick != null) {
-                    Modifier.combinedClickable(
-                        role = Role.Button,
-                        onClickLabel = "Preview file",
-                        onLongClickLabel = "Image options",
-                        onClick = onClick,
-                        onLongClick = onLongClick,
-                    )
-                } else {
-                    Modifier.clickable(role = Role.Button, onClickLabel = "Preview file", onClick = onClick)
-                },
-            )
+            .let { if (onClick != null) it.clickable(role = Role.Button, onClickLabel = "Preview file", onClick = onClick) else it }
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
