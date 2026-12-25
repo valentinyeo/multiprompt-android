@@ -2,7 +2,9 @@ package dev.multiprompt.companion.voicecall
 
 import dev.multiprompt.companion.model.TmuxSession
 import dev.multiprompt.companion.reader.MultibotProtocol
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -100,6 +102,9 @@ class VoiceCallControllerTest {
         deepgramKey: String? = "deepgram-key",
         loadSpeed: () -> VoiceSpeed = { VoiceSpeed.S100 },
         saveSpeed: (VoiceSpeed) -> Unit = {},
+        loadTurnPace: () -> VoiceTurnPace = { VoiceTurnPace.BALANCED },
+        saveTurnPace: (VoiceTurnPace) -> Unit = {},
+        holdWait: suspend () -> Unit = { awaitCancellation() },
         voiceTurn: suspend (String, String, String, String) -> MultibotProtocol.Event.VoiceTurnReply = { _, requestId, _, _ ->
             MultibotProtocol.Event.VoiceTurnReply(requestId, "Ready.")
         },
@@ -115,6 +120,9 @@ class VoiceCallControllerTest {
         deepgramApiKey = { deepgramKey },
         loadSpeed = loadSpeed,
         saveSpeed = saveSpeed,
+        loadTurnPace = loadTurnPace,
+        saveTurnPace = saveTurnPace,
+        holdWait = holdWait,
         audioRouter = audioRouter,
         recorderFactory = { recorder },
         speakerFactory = { speaker },
@@ -373,6 +381,253 @@ class VoiceCallControllerTest {
                 listOf(VoiceSpeed.S125, VoiceSpeed.S140, VoiceSpeed.S150, VoiceSpeed.S100),
                 saved,
             )
+        } finally {
+            call.close()
+        }
+    }
+
+    @Test
+    fun cycleTurnPacePersistsEachChangeAndLoadsTheSavedPace() {
+        val live = session()
+        val saved = mutableListOf<VoiceTurnPace>()
+        val call = controller(listOf(live), saveTurnPace = { saved += it })
+        try {
+            assertEquals(VoiceTurnPace.BALANCED, call.state.value.turnPace)
+            assertTrue(call.start(live))
+            repeat(3) { call.cycleTurnPace() }
+            assertEquals(listOf(VoiceTurnPace.PATIENT, VoiceTurnPace.SNAPPY, VoiceTurnPace.BALANCED), saved)
+            assertEquals(VoiceTurnPace.BALANCED, call.state.value.turnPace)
+        } finally {
+            call.close()
+        }
+
+        val patient = controller(listOf(live), loadTurnPace = { VoiceTurnPace.PATIENT })
+        try {
+            assertTrue(patient.start(live))
+            assertEquals(VoiceTurnPace.PATIENT, patient.state.value.turnPace)
+        } finally {
+            patient.close()
+        }
+    }
+
+    private class TurnGate {
+        val prompts = mutableListOf<String>()
+        private val replies = mutableListOf<CompletableDeferred<String>>()
+
+        suspend fun ask(requestId: String, prompt: String): MultibotProtocol.Event.VoiceTurnReply {
+            val reply = CompletableDeferred<String>()
+            prompts += prompt
+            replies += reply
+            return MultibotProtocol.Event.VoiceTurnReply(requestId, reply.await())
+        }
+
+        fun reply(index: Int, text: String) {
+            replies[index].complete(text)
+        }
+    }
+
+    private class HoldGate {
+        val waits = mutableListOf<CompletableDeferred<Unit>>()
+
+        suspend fun await() {
+            val wait = CompletableDeferred<Unit>()
+            waits += wait
+            wait.await()
+        }
+    }
+
+    private fun gatedController(
+        turns: TurnGate,
+        holds: HoldGate = HoldGate(),
+        speaker: FakeSpeaker = FakeSpeaker(),
+        stt: suspend (ByteArray) -> Result<String> = { Result.success("Hello there") },
+    ): VoiceCallController = controller(
+        sessions = listOf(session()),
+        speaker = speaker,
+        voiceTurn = { _, requestId, _, prompt -> turns.ask(requestId, prompt) },
+        stt = stt,
+        holdWait = holds::await,
+    )
+
+    private fun userTurns(call: VoiceCallController): List<String> =
+        call.state.value.turns.filter { it.role == VoiceTurnRole.USER }.map { it.text }
+
+    @Test
+    fun wordsAddedWhileThinkingJoinTheUnansweredTurn() {
+        val turns = TurnGate()
+        val speaker = FakeSpeaker()
+        val call = gatedController(turns, speaker = speaker)
+        try {
+            assertTrue(call.start(session()))
+            call.submitUtterance("Tell Beta to run the tests")
+            assertEquals(1, turns.prompts.size)
+
+            call.submitUtterance("um")
+            assertEquals(1, turns.prompts.size)
+            assertEquals(VoiceCallPhase.THINKING, call.state.value.phase)
+
+            call.submitUtterance("before it ships the release")
+            val whole = "Tell Beta to run the tests before it ships the release"
+            assertEquals(listOf(whole), userTurns(call))
+            assertEquals(2, turns.prompts.size)
+            assertTrue(turns.prompts[1].endsWith("User: $whole\nAssistant: "))
+            assertEquals(2, turns.prompts[1].split("Tell Beta to run the tests").size)
+            assertEquals(VoiceCallPhase.THINKING, call.state.value.phase)
+
+            turns.reply(0, "Half an answer.")
+            assertTrue(speaker.played.isEmpty())
+            turns.reply(1, "Will do.")
+            assertEquals(listOf(whole, "Will do."), call.state.value.turns.map { it.text })
+            assertEquals(1, speaker.played.size)
+
+            call.submitUtterance("Thanks")
+            assertEquals(listOf(whole, "Thanks"), userTurns(call))
+        } finally {
+            call.close()
+        }
+    }
+
+    @Test
+    fun unfinishedFragmentIsHeldUntilTheRestArrives() {
+        val turns = TurnGate()
+        val holds = HoldGate()
+        val call = gatedController(turns, holds)
+        try {
+            assertTrue(call.start(session()))
+            call.submitUtterance("I was thinking we should maybe and")
+            assertTrue(turns.prompts.isEmpty())
+            assertEquals(VoiceCallPhase.LISTENING, call.state.value.phase)
+            assertEquals(listOf("I was thinking we should maybe and"), userTurns(call))
+            assertEquals(1, holds.waits.size)
+
+            call.submitUtterance("switch to Beta")
+            val whole = "I was thinking we should maybe and switch to Beta"
+            assertEquals(listOf(whole), userTurns(call))
+            assertEquals(1, turns.prompts.size)
+            assertTrue(turns.prompts.single().endsWith("User: $whole\nAssistant: "))
+
+            holds.waits.forEach { it.complete(Unit) }
+            assertEquals(1, turns.prompts.size)
+        } finally {
+            call.close()
+        }
+    }
+
+    @Test
+    fun heldFragmentIsSentOnlyAfterRealSilence() {
+        val turns = TurnGate()
+        val holds = HoldGate()
+        val call = gatedController(turns, holds)
+        try {
+            assertTrue(call.start(session()))
+            call.submitUtterance("Tell Beta to run the tests and")
+            call.handleDuplexEvents(listOf(DuplexEvent.SpeechActive(true)))
+            holds.waits.last().complete(Unit)
+            assertTrue(turns.prompts.isEmpty())
+            assertEquals(2, holds.waits.size)
+
+            call.handleDuplexEvents(listOf(DuplexEvent.SpeechActive(false)))
+            assertEquals(3, holds.waits.size)
+            call.submitUtterance("um")
+            assertEquals(4, holds.waits.size)
+            assertTrue(turns.prompts.isEmpty())
+
+            holds.waits.last().complete(Unit)
+            assertEquals(1, turns.prompts.size)
+            assertTrue(turns.prompts.single().endsWith("User: Tell Beta to run the tests and\nAssistant: "))
+            assertEquals(listOf("Tell Beta to run the tests and"), userTurns(call))
+            assertEquals(VoiceCallPhase.THINKING, call.state.value.phase)
+        } finally {
+            call.close()
+        }
+    }
+
+    @Test
+    fun mutingMidSpeechStillLetsAHeldFragmentGo() {
+        val turns = TurnGate()
+        val holds = HoldGate()
+        val call = gatedController(turns, holds)
+        try {
+            assertTrue(call.start(session()))
+            call.submitUtterance("Tell Beta to")
+            call.handleDuplexEvents(listOf(DuplexEvent.SpeechActive(true)))
+            call.toggleMute()
+            holds.waits.last().complete(Unit)
+            assertEquals(1, turns.prompts.size)
+        } finally {
+            call.close()
+        }
+    }
+
+    @Test
+    fun loneFillerIsIgnoredAndHangingUpDropsAHeldFragment() {
+        val turns = TurnGate()
+        val holds = HoldGate()
+        val call = gatedController(turns, holds)
+        try {
+            assertTrue(call.start(session()))
+            call.submitUtterance("um")
+            assertTrue(call.state.value.turns.isEmpty())
+            assertTrue(holds.waits.isEmpty())
+            assertEquals(VoiceCallPhase.LISTENING, call.state.value.phase)
+
+            call.submitUtterance("Tell Beta to")
+            assertEquals(1, holds.waits.size)
+            call.end()
+            holds.waits.last().complete(Unit)
+            assertTrue(turns.prompts.isEmpty())
+            assertEquals(VoiceCallPhase.OFF, call.state.value.phase)
+
+            assertTrue(call.start(session()))
+            call.submitUtterance("Hello there")
+            assertEquals(listOf("Hello there"), userTurns(call))
+        } finally {
+            call.close()
+        }
+    }
+
+    @Test
+    fun waitReplyStaysSilentAndJoinsTheNextWords() {
+        val turns = TurnGate()
+        val holds = HoldGate()
+        val speaker = FakeSpeaker()
+        val call = gatedController(turns, holds, speaker)
+        try {
+            assertTrue(call.start(session()))
+            call.submitUtterance("The thing I want from Beta is")
+            turns.reply(0, "[[WAIT]]")
+            assertEquals(VoiceCallPhase.LISTENING, call.state.value.phase)
+            assertEquals(1, call.state.value.turns.size)
+            assertTrue(speaker.played.isEmpty())
+            assertTrue(holds.waits.isEmpty())
+
+            call.submitUtterance("a full test run")
+            val whole = "The thing I want from Beta is a full test run"
+            assertEquals(listOf(whole), userTurns(call))
+            assertEquals(2, turns.prompts.size)
+            assertTrue(turns.prompts[1].endsWith("User: $whole\nAssistant: "))
+        } finally {
+            call.close()
+        }
+    }
+
+    @Test
+    fun overlappingTranscriptsBothSurviveInSpokenOrder() {
+        val turns = TurnGate()
+        val first = CompletableDeferred<String>()
+        val second = CompletableDeferred<String>()
+        val call = gatedController(
+            turns,
+            stt = { pcm -> Result.success(if (pcm[0].toInt() == 1) first.await() else second.await()) },
+        )
+        try {
+            assertTrue(call.start(session()))
+            call.handleUtteranceAudio(byteArrayOf(1, 0))
+            call.handleUtteranceAudio(byteArrayOf(2, 0))
+            second.complete("before the release")
+            assertTrue(turns.prompts.isEmpty())
+            first.complete("Run the tests")
+            assertEquals(listOf("Run the tests before the release"), userTurns(call))
         } finally {
             call.close()
         }

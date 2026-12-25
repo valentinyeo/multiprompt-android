@@ -7,6 +7,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+private const val END_FRAMES = CALL_SILENCE_END_MS / FRAME_MS
+
 class VoiceCallEngineTest {
     @Test
     fun callPhaseTransitionsAreExplicitAndGuarded() {
@@ -151,6 +153,7 @@ class VoiceCallEngineTest {
         assertTrue(prompt.contains("ACTION: SEND_TO_SESSION <session_id> | <message>"))
         assertTrue(prompt.contains("ACTION: SWITCH_SESSION <session_id>"))
         assertTrue(prompt.contains("ACTION: HANDOFF_TO_MAIN | <summary>"))
+        assertTrue(prompt.contains("reply with only [[WAIT]]"))
         assertTrue(prompt.endsWith("User: Send an update\nAssistant: "))
 
         val emptyPrompt = VoiceCallPrompt.buildPrompt(
@@ -361,7 +364,7 @@ class VoiceCallEngineTest {
         assertTrue("loud speech during TTS playback must barge in", bargeIn)
 
         var uttered: ByteArray? = null
-        repeat(45) {
+        repeat(END_FRAMES) {
             val signals = processor.stepFrame(frame(0))
             signals.filterIsInstance<DuplexEvent.UtteranceReady>().firstOrNull()?.let { uttered = it.pcm }
         }
@@ -379,7 +382,7 @@ class VoiceCallEngineTest {
         val signals = mutableListOf<DuplexEvent>()
         signals.addAll(feed(processor, 300, 30))
         signals.addAll(feed(processor, 120, 30))
-        signals.addAll(feed(processor, 0, 60))
+        signals.addAll(feed(processor, 0, END_FRAMES + 10))
         assertFalse(signals.any { it is DuplexEvent.BargeIn })
         assertFalse(signals.any { it is DuplexEvent.UtteranceReady })
     }
@@ -389,20 +392,20 @@ class VoiceCallEngineTest {
         val processor = DuplexProcessor()
         processor.noteKeyPress()
         feed(processor, 4000, 19)
-        val signals = feed(processor, 0, 60)
+        val signals = feed(processor, 0, END_FRAMES + 10)
         assertFalse(signals.any { it is DuplexEvent.UtteranceReady })
 
         feed(processor, 4000, 24)
-        val after = feed(processor, 0, 45)
+        val after = feed(processor, 0, END_FRAMES)
         assertTrue(after.any { it is DuplexEvent.UtteranceReady })
     }
 
     @Test
-    fun utteranceNeeds600msSilenceAndDiscardsShortClicks() {
+    fun utteranceNeedsTheFullSilenceWindowAndDiscardsShortClicks() {
         val processor = DuplexProcessor()
         feed(processor, 4000, 12)
         val signals = mutableListOf<DuplexEvent>()
-        repeat(CALL_SILENCE_END_MS / FRAME_MS - 1) {
+        repeat(END_FRAMES - 1) {
             signals.addAll(processor.stepFrame(frame(0)))
             assertFalse(signals.any { it is DuplexEvent.UtteranceReady })
         }
@@ -411,12 +414,12 @@ class VoiceCallEngineTest {
 
         val short = DuplexProcessor()
         feed(short, 4000, 9)
-        val shortSignals = feed(short, 0, 50)
+        val shortSignals = feed(short, 0, END_FRAMES + 10)
         assertFalse(shortSignals.any { it is DuplexEvent.UtteranceReady })
 
         val click = DuplexProcessor()
         feed(click, 4000, 5)
-        val clickSignals = feed(click, 0, 50)
+        val clickSignals = feed(click, 0, END_FRAMES + 10)
         assertFalse(clickSignals.any { it is DuplexEvent.UtteranceReady })
     }
 
@@ -431,7 +434,7 @@ class VoiceCallEngineTest {
         assertEquals(listOf(DuplexEvent.Level(0f)), muted)
         assertTrue(processor.stepFrame(frame(4000)).isEmpty())
         assertTrue(feed(processor, 4000, 60).isEmpty())
-        val silence = feed(processor, 0, 60)
+        val silence = feed(processor, 0, END_FRAMES + 10)
         assertFalse(silence.any { it is DuplexEvent.UtteranceReady || it is DuplexEvent.BargeIn })
 
         val speaking = DuplexProcessor()
@@ -458,6 +461,126 @@ class VoiceCallEngineTest {
         assertEquals("two words", stripEchoPrefix("two words", "two words"))
         assertEquals("Something else entirely", stripEchoPrefix("Something else entirely", "Nothing matches here"))
     }
+
+    @Test
+    fun voiceTurnPaceCyclesLabelsAndDefaults() {
+        assertEquals(VoiceTurnPace.BALANCED, VoiceTurnPace.fromId(null))
+        assertEquals(VoiceTurnPace.BALANCED, VoiceTurnPace.fromId("unknown"))
+        for (pace in VoiceTurnPace.entries) assertEquals(pace, VoiceTurnPace.fromId(pace.id))
+        assertEquals(listOf("snappy", "balanced", "patient"), VoiceTurnPace.entries.map { it.id })
+        assertEquals(listOf("Snappy", "Balanced", "Patient"), VoiceTurnPace.entries.map { it.label })
+        assertEquals(VoiceTurnPace.BALANCED, VoiceTurnPace.SNAPPY.next())
+        assertEquals(VoiceTurnPace.PATIENT, VoiceTurnPace.BALANCED.next())
+        assertEquals(VoiceTurnPace.SNAPPY, VoiceTurnPace.PATIENT.next())
+        assertEquals(VoiceTurnPace.BALANCED, VoiceCallUiState().turnPace)
+    }
+
+    @Test
+    fun eachPaceWaitsLongerOnceTheTurnHoldsThreeSecondsOfSpeech() {
+        val windows = listOf(
+            Triple(VoiceTurnPace.SNAPPY, 750, 1_050),
+            Triple(VoiceTurnPace.BALANCED, 1_200, 1_650),
+            Triple(VoiceTurnPace.PATIENT, 1_700, 2_300),
+        )
+        for ((pace, base, extended) in windows) {
+            for ((speechMs, silenceMs) in listOf(2_999 to base, 3_000 to extended)) {
+                val label = "$pace after $speechMs ms of speech"
+                val tracker = CallUtteranceTracker()
+                tracker.open()
+                assertNull(label, tracker.step(2000f, 500f, speechMs, pace))
+                assertNull(label, tracker.step(0f, 500f, silenceMs - 1, pace))
+                assertEquals(label, true, tracker.step(0f, 500f, 1, pace))
+            }
+        }
+    }
+
+    @Test
+    fun balancedPaceKeepsTheTurnOpenThroughThinkingPauses() {
+        val processor = DuplexProcessor()
+        feed(processor, 4000, 20)
+        assertFalse(uttered(feed(processor, 0, 45)))
+        assertFalse(uttered(feed(processor, 4000, 20)))
+        assertTrue(uttered(feed(processor, 0, END_FRAMES)))
+
+        val long = DuplexProcessor()
+        assertFalse(uttered(feed(long, 4000, 160)))
+        assertFalse(uttered(feed(long, 0, 70)))
+        assertTrue(uttered(feed(long, 0, 13)))
+    }
+
+    @Test
+    fun turnPaceChangesApplyToTheLiveCall() {
+        val processor = DuplexProcessor(turnPace = VoiceTurnPace.SNAPPY)
+        feed(processor, 4000, 20)
+        assertTrue(uttered(feed(processor, 0, 38)))
+
+        processor.setTurnPace(VoiceTurnPace.PATIENT)
+        feed(processor, 4000, 20)
+        assertFalse(uttered(feed(processor, 0, 84)))
+        assertTrue(uttered(feed(processor, 0, 1)))
+    }
+
+    @Test
+    fun speechActivityBracketsEveryTurnEvenDiscardedOnes() {
+        for (loudFrames in listOf(20, 9)) {
+            val processor = DuplexProcessor()
+            val started = feed(processor, 4000, loudFrames).filterIsInstance<DuplexEvent.SpeechActive>()
+            assertEquals(listOf(DuplexEvent.SpeechActive(true)), started)
+            val ended = feed(processor, 0, END_FRAMES).filterIsInstance<DuplexEvent.SpeechActive>()
+            assertEquals(listOf(DuplexEvent.SpeechActive(false)), ended)
+        }
+    }
+
+    @Test
+    fun unfinishedAndFillerUtterancesAreRecognized() {
+        for (filler in listOf("um", "Um...", "UH,", "uh, well", "Hmm.", "um?")) {
+            assertTrue(filler, isPureFiller(filler))
+            assertTrue(filler, looksIncompleteUtterance(filler))
+        }
+        for (text in listOf("", "yes", "um okay", "um uh er")) assertFalse(text, isPureFiller(text))
+        val unfinished = listOf(
+            "I was thinking we should maybe and",
+            "Let's do it because.",
+            "The first one,",
+            "So the plan is...",
+            "So the plan is…",
+            "Move it to —",
+            "Then we -",
+        )
+        for (text in unfinished) assertTrue(text, looksIncompleteUtterance(text))
+        val finished = listOf("", "Tell Beta to run the tests", "What is Gamma working on?", "Come on!", "Ship it.")
+        for (text in finished) assertFalse(text, looksIncompleteUtterance(text))
+    }
+
+    @Test
+    fun stitchingJoinsTwoHalvesWithOneSpace() {
+        val cases = listOf(
+            Triple("we should maybe and", "switch to Beta", "we should maybe and switch to Beta"),
+            Triple(" So the plan is... ", " ship it ", "So the plan is ship it"),
+            Triple("The first one, -", "not the second", "The first one not the second"),
+            Triple("Ship it.", "Then tell Beta.", "Ship it. Then tell Beta."),
+            Triple("...", "go", "go"),
+            Triple("", "go", "go"),
+            Triple("Wait...", "", "Wait..."),
+        )
+        for ((first, second, joined) in cases) assertEquals(joined, stitchContinuation(first, second))
+    }
+
+    @Test
+    fun waitMarkerIsNeverSpoken() {
+        for (raw in listOf("[[WAIT]]", "\n  [[WAIT]]  \n", "`[[WAIT]]`")) {
+            val parsed = VoiceCallPrompt.parseReply(raw)
+            assertTrue(raw, parsed.waitForUser)
+            assertEquals("", parsed.spoken)
+            assertTrue(raw, parsed.actions.isEmpty())
+        }
+        val mixed = VoiceCallPrompt.parseReply("Take your time.\n[[WAIT]]")
+        assertTrue(mixed.waitForUser)
+        assertEquals("Take your time.", mixed.spoken)
+        assertFalse(VoiceCallPrompt.parseReply("Please wait.").waitForUser)
+    }
+
+    private fun uttered(signals: List<DuplexEvent>): Boolean = signals.any { it is DuplexEvent.UtteranceReady }
 
     private fun frame(amplitude: Int): ByteArray {
         val bytes = ByteArray(FRAME_BYTES)

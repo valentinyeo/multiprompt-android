@@ -12,7 +12,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,6 +28,7 @@ private const val RECENT_MESSAGE_CHARS = 400
 private const val OTHER_SESSIONS = 12
 private const val PROMPT_HISTORY_TURNS = 20
 private const val CALL_LEVEL_DOTS = 8
+private const val HOLD_FLUSH_MS = 2_200L
 private const val MISSING_STT_KEY = "Add a Cohere or Deepgram API key in Settings -> Voice."
 private val voiceCallClient: OkHttpClient by lazy { OkHttpClient.Builder().build() }
 private val voiceRequestCounter = AtomicLong(0L)
@@ -69,6 +72,7 @@ data class VoiceCallUiState(
     val drawerOpen: Boolean = false,
     val settingsOpen: Boolean = false,
     val speed: VoiceSpeed = VoiceSpeed.S100,
+    val turnPace: VoiceTurnPace = VoiceTurnPace.BALANCED,
     val levels: List<Float> = List(8) { 0f },
     val turns: List<VoiceCallTurn> = emptyList(),
     val summaryPosted: Boolean = false,
@@ -85,6 +89,16 @@ data class VoiceCallUiState(
     val hasUserTurns: Boolean get() = turns.any { it.role == VoiceTurnRole.USER && it.text.isNotBlank() }
 }
 
+private class VoiceTurnRequest(
+    val seq: Long,
+    val requestId: String,
+    val hostId: String,
+    val sessionId: String,
+    val sessionTitle: String,
+    val history: List<VoiceCallTurn>,
+    val utterance: String,
+)
+
 class VoiceCallController(
     private val voiceTurn: suspend (hostId: String, requestId: String, targetSessionId: String, prompt: String) -> MultibotProtocol.Event.VoiceTurnReply,
     private val sendPromptToSession: suspend (hostId: String, sessionId: String, text: String) -> Result<Unit>,
@@ -94,16 +108,19 @@ class VoiceCallController(
     private val deepgramApiKey: () -> String? = { null },
     private val loadSpeed: () -> VoiceSpeed = { VoiceSpeed.S100 },
     private val saveSpeed: (VoiceSpeed) -> Unit = {},
+    private val loadTurnPace: () -> VoiceTurnPace = { VoiceTurnPace.BALANCED },
+    private val saveTurnPace: (VoiceTurnPace) -> Unit = {},
     private val audioRouter: VoiceCallAudioRouter = NoOpVoiceCallAudioRouter,
     private val recorderFactory: () -> VoiceCallRecorder? = { AndroidVoiceCallRecorder.create() },
     private val speakerFactory: () -> VoiceCallSpeaker = { AndroidVoiceCallSpeaker() },
     sttTranscribe: (suspend (ByteArray) -> Result<String>)? = null,
     ttsSynthesize: (suspend (String, VoiceSpeed) -> Result<ByteArray>)? = null,
+    private val holdWait: suspend () -> Unit = { delay(HOLD_FLUSH_MS) },
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val lock = Any()
-    private val _state = MutableStateFlow(VoiceCallUiState(speed = loadSpeed()))
+    private val _state = MutableStateFlow(VoiceCallUiState(speed = loadSpeed(), turnPace = loadTurnPace()))
     val state: StateFlow<VoiceCallUiState> = _state.asStateFlow()
     private val stt: suspend (ByteArray) -> Result<String> = sttTranscribe ?: { pcm ->
         defaultSttTranscribe(pcm, cohereApiKey(), deepgramApiKey())
@@ -117,12 +134,16 @@ class VoiceCallController(
     private var audioJob: Job? = null
     private var turnJob: Job? = null
     private var ttsJob: Job? = null
-    private var sttJob: Job? = null
+    private val sttJobs = mutableListOf<Job>()
     private var summaryJob: Job? = null
     private var lastSpoken = ""
     private var pendingRequestId: String? = null
     private var requestSeq = 0L
     private var summarySending = false
+    private var turnHeld = false
+    private var holdSeq = 0L
+    private var holdJob: Job? = null
+    private var speechActive = false
 
     fun start(initialTarget: TmuxSession?): Boolean {
         if (_state.value.isActive) return true
@@ -147,7 +168,8 @@ class VoiceCallController(
         synchronized(lock) {
             recorder = newRecorder
             speaker = newSpeaker
-            duplex = DuplexProcessor(newRecorder.aecState)
+            val turnPace = loadTurnPace()
+            duplex = DuplexProcessor(newRecorder.aecState, turnPace)
             lastSpoken = ""
             pendingRequestId = null
             summarySending = false
@@ -156,8 +178,10 @@ class VoiceCallController(
             turnJob = null
             ttsJob?.cancel()
             ttsJob = null
-            sttJob?.cancel()
-            sttJob = null
+            sttJobs.forEach { it.cancel() }
+            sttJobs.clear()
+            clearHold()
+            speechActive = false
             summaryJob?.cancel()
             summaryJob = null
             _state.value = VoiceCallUiState(
@@ -166,6 +190,7 @@ class VoiceCallController(
                 targetSessionId = sessionIdOf(target),
                 targetSessionTitle = target.title,
                 speed = loadSpeed(),
+                turnPace = turnPace,
             )
         }
         audioJob?.cancel()
@@ -192,42 +217,145 @@ class VoiceCallController(
         if (transcriptEchoesSpokenText(rawTranscript, spoken)) return
         val text = stripEchoPrefix(rawTranscript, spoken).trim()
         if (text.isEmpty()) return
-        cancelReply()
-        val snapshot = _state.value
-        val targetHostId = snapshot.targetHostId ?: return
-        val targetSessionId = snapshot.targetSessionId ?: return
-        val targetSession = findSession(targetHostId, targetSessionId)
-        val history = snapshot.turns.takeLast(PROMPT_HISTORY_TURNS)
-        val context = targetSession?.let { sessionContext(targetHostId, it) }
-            ?: VoiceSessionContext(id = targetSessionId, title = snapshot.targetSessionTitle, working = false, unread = false)
-        val others = otherSessions(targetHostId, targetSessionId)
-        val prompt = VoiceCallPrompt.buildPrompt(context, others, history, text)
-        val seq: Long
-        val requestId: String
-        synchronized(lock) {
-            requestSeq += 1
-            seq = requestSeq
-            requestId = "voice-${voiceRequestCounter.incrementAndGet()}"
-            pendingRequestId = requestId
-            val state = _state.value
-            _state.value = state.copy(
-                phase = VoiceCallPhase.THINKING,
-                error = null,
-                turns = state.turns + VoiceCallTurn(VoiceTurnRole.USER, text, state.targetSessionTitle),
-            )
+        if (isPureFiller(text)) {
+            restartHoldTimer()
+            return
         }
+        var wasSpeaking = false
+        val request = synchronized(lock) {
+            val before = _state.value
+            if (!before.isActive) return
+            val continued = when {
+                turnHeld -> before.turns.indexOfLast { it.role == VoiceTurnRole.USER }
+                before.phase == VoiceCallPhase.THINKING && before.turns.lastOrNull()?.role == VoiceTurnRole.USER ->
+                    before.turns.lastIndex
+                else -> -1
+            }
+            clearHold()
+            wasSpeaking = resetReply()
+            val utterance = if (continued >= 0) stitchContinuation(before.turns[continued].text, text) else text
+            updateState { state ->
+                state.copy(
+                    turns = if (continued >= 0) {
+                        state.turns.mapIndexed { index, turn -> if (index == continued) turn.copy(text = utterance) else turn }
+                    } else {
+                        state.turns + VoiceCallTurn(VoiceTurnRole.USER, utterance, state.targetSessionTitle)
+                    },
+                )
+            }
+            if (looksIncompleteUtterance(utterance)) {
+                turnHeld = true
+                startHoldTimer()
+                null
+            } else {
+                claimLastUserTurn()
+            }
+        }
+        if (wasSpeaking) runCatching { speaker?.stop() }
+        request?.let(::sendTurn)
+    }
+
+    private fun claimLastUserTurn(): VoiceTurnRequest? = synchronized(lock) {
+        val state = _state.value
+        val hostId = state.targetHostId ?: return@synchronized null
+        val sessionId = state.targetSessionId ?: return@synchronized null
+        val index = state.turns.indexOfLast { it.role == VoiceTurnRole.USER }
+        if (index < 0) return@synchronized null
+        requestSeq += 1
+        val requestId = "voice-${voiceRequestCounter.incrementAndGet()}"
+        pendingRequestId = requestId
+        _state.value = state.copy(phase = VoiceCallPhase.THINKING, error = null)
+        VoiceTurnRequest(
+            seq = requestSeq,
+            requestId = requestId,
+            hostId = hostId,
+            sessionId = sessionId,
+            sessionTitle = state.targetSessionTitle,
+            history = state.turns.take(index).takeLast(PROMPT_HISTORY_TURNS),
+            utterance = state.turns[index].text,
+        )
+    }
+
+    private fun sendTurn(request: VoiceTurnRequest) {
+        val context = findSession(request.hostId, request.sessionId)?.let { sessionContext(request.hostId, it) }
+            ?: VoiceSessionContext(id = request.sessionId, title = request.sessionTitle, working = false, unread = false)
+        val others = otherSessions(request.hostId, request.sessionId)
+        val prompt = VoiceCallPrompt.buildPrompt(context, others, request.history, request.utterance)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val outcome: Result<MultibotProtocol.Event.VoiceTurnReply> = try {
-                Result.success(voiceTurn(targetHostId, requestId, targetSessionId, prompt))
+                Result.success(voiceTurn(request.hostId, request.requestId, request.sessionId, prompt))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Throwable) {
                 Result.failure(failure)
             }
-            finishVoiceTurn(seq, requestId, outcome)
+            finishVoiceTurn(request.seq, request.requestId, outcome)
         }
-        synchronized(lock) { turnJob = job }
+        synchronized(lock) {
+            if (requestSeq != request.seq) {
+                job.cancel()
+                return
+            }
+            turnJob = job
+        }
         job.start()
+    }
+
+    private fun clearHold() {
+        synchronized(lock) {
+            holdSeq += 1
+            holdJob?.cancel()
+            holdJob = null
+            turnHeld = false
+        }
+    }
+
+    private fun startHoldTimer() {
+        synchronized(lock) {
+            holdSeq += 1
+            val seq = holdSeq
+            holdJob?.cancel()
+            val job = scope.launch(start = CoroutineStart.LAZY) {
+                holdWait()
+                flushHeldTurn(seq)
+            }
+            holdJob = job
+            job.start()
+        }
+    }
+
+    private fun restartHoldTimer() {
+        synchronized(lock) { if (holdJob != null) startHoldTimer() }
+    }
+
+    private fun flushHeldTurn(seq: Long) {
+        val request = synchronized(lock) {
+            if (holdSeq != seq || !turnHeld || !_state.value.isActive) return
+            if (speechActive) {
+                startHoldTimer()
+                return
+            }
+            holdJob = null
+            turnHeld = false
+            claimLastUserTurn()
+        }
+        request?.let(::sendTurn)
+    }
+
+    private fun holdForUser(seq: Long) {
+        synchronized(lock) {
+            if (requestSeq != seq) return
+            turnHeld = true
+            _state.value = _state.value.copy(phase = VoiceCallPhase.LISTENING)
+            duplex.setSpeaking(false)
+        }
+    }
+
+    private fun handleSpeechActive(active: Boolean) {
+        synchronized(lock) {
+            speechActive = active && !_state.value.muted
+            if (!active) restartHoldTimer()
+        }
     }
 
     fun end() {
@@ -240,8 +368,10 @@ class VoiceCallController(
             turnJob = null
             ttsJob?.cancel()
             ttsJob = null
-            sttJob?.cancel()
-            sttJob = null
+            sttJobs.forEach { it.cancel() }
+            sttJobs.clear()
+            clearHold()
+            speechActive = false
             summaryJob?.cancel()
             summaryJob = null
             summarySending = false
@@ -273,13 +403,26 @@ class VoiceCallController(
     fun toggleMute() {
         val muted = !_state.value.muted
         updateState { it.copy(muted = muted, levels = if (muted) List(CALL_LEVEL_DOTS) { 0f } else it.levels) }
-        synchronized(lock) { duplex.setMuted(muted) }
+        synchronized(lock) {
+            duplex.setMuted(muted)
+            if (muted) speechActive = false
+        }
     }
 
     fun cycleSpeed() {
         val next = _state.value.speed.next()
         updateState { it.copy(speed = next) }
         saveSpeed(next)
+    }
+
+    fun cycleTurnPace() {
+        val next = synchronized(lock) {
+            val pace = _state.value.turnPace.next()
+            _state.value = _state.value.copy(turnPace = pace)
+            duplex.setTurnPace(pace)
+            pace
+        }
+        saveTurnPace(next)
     }
 
     fun toggleDrawer() {
@@ -350,31 +493,31 @@ class VoiceCallController(
 
     internal fun handleUtteranceAudio(pcm: ByteArray) {
         if (!_state.value.isActive || _state.value.muted) return
-        val job = scope.launch(start = CoroutineStart.LAZY) {
-            val result: Result<String> = try {
-                stt(pcm)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Throwable) {
-                Result.failure(failure)
-            }
-            val transcript = result.getOrNull()
-            if (transcript != null) {
-                if (transcript.isNotBlank()) submitUtterance(transcript)
-            } else {
-                val failure = result.exceptionOrNull()
-                if (_state.value.isActive) {
-                    updateState {
-                        it.copy(error = failure?.message?.takeIf { message -> message.isNotBlank() } ?: "Transcription failed.")
-                    }
-                }
-            }
-        }
-        synchronized(lock) {
-            sttJob?.cancel()
-            sttJob = job
+        val job = synchronized(lock) {
+            sttJobs.removeAll { it.isCompleted }
+            val previous = sttJobs.lastOrNull()
+            scope.launch(start = CoroutineStart.LAZY) { transcribeInOrder(pcm, previous) }.also { sttJobs.add(it) }
         }
         job.start()
+    }
+
+    private suspend fun transcribeInOrder(pcm: ByteArray, previous: Job?) {
+        val result: Result<String> = try {
+            stt(pcm)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            Result.failure(failure)
+        }
+        previous?.join()
+        currentCoroutineContext().ensureActive()
+        val transcript = result.getOrNull()
+        if (transcript != null) {
+            if (transcript.isNotBlank()) submitUtterance(transcript)
+        } else if (_state.value.isActive) {
+            val message = result.exceptionOrNull()?.message?.takeIf { it.isNotBlank() } ?: "Transcription failed."
+            updateState { it.copy(error = message) }
+        }
     }
 
     override fun close() {
@@ -403,6 +546,10 @@ class VoiceCallController(
         if (!isCurrent(seq)) return
         updateState { it.copy(error = null) }
         val parsed = VoiceCallPrompt.parseReply(event.reply)
+        if (parsed.waitForUser && parsed.spoken.isBlank() && parsed.actions.isEmpty()) {
+            holdForUser(seq)
+            return
+        }
         if (parsed.spoken.isNotEmpty()) {
             if (!isCurrent(seq)) return
             pushTurn(VoiceTurnRole.AGENT, parsed.spoken)
@@ -526,18 +673,20 @@ class VoiceCallController(
     }
 
     private fun cancelReply() {
-        val phase = synchronized(lock) {
-            pendingRequestId = null
-            turnJob?.cancel()
-            turnJob = null
-            ttsJob?.cancel()
-            ttsJob = null
-            requestSeq += 1
-            _state.value.phase
-        }
-        if (phase == VoiceCallPhase.SPEAKING) runCatching { speaker?.stop() }
-        synchronized(lock) { duplex.setSpeaking(false) }
+        if (resetReply()) runCatching { speaker?.stop() }
+    }
+
+    private fun resetReply(): Boolean = synchronized(lock) {
+        pendingRequestId = null
+        turnJob?.cancel()
+        turnJob = null
+        ttsJob?.cancel()
+        ttsJob = null
+        requestSeq += 1
+        val wasSpeaking = _state.value.phase == VoiceCallPhase.SPEAKING
+        duplex.setSpeaking(false)
         updateState { if (it.isActive) it.copy(phase = VoiceCallPhase.LISTENING) else it }
+        wasSpeaking
     }
 
     private fun failTurn(seq: Long, message: String) {
@@ -553,11 +702,12 @@ class VoiceCallController(
         }
     }
 
-    private fun handleDuplexEvents(events: List<DuplexEvent>) {
+    internal fun handleDuplexEvents(events: List<DuplexEvent>) {
         for (event in events) {
             when (event) {
                 is DuplexEvent.Level -> if (!_state.value.muted) pushLevel(event.value)
                 DuplexEvent.BargeIn -> handleBargeIn()
+                is DuplexEvent.SpeechActive -> handleSpeechActive(event.active)
                 is DuplexEvent.UtteranceReady -> handleUtteranceAudio(event.pcm)
             }
         }
