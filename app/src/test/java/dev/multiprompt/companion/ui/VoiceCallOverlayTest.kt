@@ -272,6 +272,25 @@ class VoiceCallOverlayTest {
     }
 
     @Test
+    fun errorBannerShowsBelowPillWhenDrawerClosedAndTogglesDrawer() {
+        var state by mutableStateOf(activeState().copy(error = "Voice reply failed: timeout"))
+        setOverlay({ state })
+
+        compose.onNodeWithTag("voice-call-drawer").assertDoesNotExist()
+        compose.onNodeWithTag("voice-call-pill-error").assertIsDisplayed().assertTextEquals("Voice reply failed: timeout")
+        val pill = compose.onNodeWithTag("voice-call-pill").getBoundsInRoot()
+        val banner = compose.onNodeWithTag("voice-call-pill-error").getBoundsInRoot()
+        assertTrue("error banner must sit below the pill", banner.top >= pill.bottom)
+
+        compose.onNodeWithTag("voice-call-pill-error").performClick()
+        compose.runOnIdle { assertEquals(listOf("drawer"), calls) }
+
+        state = state.copy(drawerOpen = true)
+        compose.onNodeWithTag("voice-call-pill-error").assertDoesNotExist()
+        compose.onNodeWithTag("voice-call-error").assertTextEquals("Voice reply failed: timeout")
+    }
+
+    @Test
     fun inactiveVoiceCallRendersNothing() {
         setOverlay({ VoiceCallUiState(phase = VoiceCallPhase.OFF, drawerOpen = true, settingsOpen = true) })
         compose.onNodeWithTag("voice-call-pill").assertDoesNotExist()

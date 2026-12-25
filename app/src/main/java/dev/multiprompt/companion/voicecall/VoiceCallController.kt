@@ -94,6 +94,7 @@ class VoiceCallController(
     private val deepgramApiKey: () -> String? = { null },
     private val loadSpeed: () -> VoiceSpeed = { VoiceSpeed.S100 },
     private val saveSpeed: (VoiceSpeed) -> Unit = {},
+    private val audioRouter: VoiceCallAudioRouter = NoOpVoiceCallAudioRouter,
     private val recorderFactory: () -> VoiceCallRecorder? = { AndroidVoiceCallRecorder.create() },
     private val speakerFactory: () -> VoiceCallSpeaker = { AndroidVoiceCallSpeaker() },
     sttTranscribe: (suspend (ByteArray) -> Result<String>)? = null,
@@ -134,9 +135,11 @@ class VoiceCallController(
             fail(MISSING_STT_KEY)
             return false
         }
+        runCatching { audioRouter.enterCall() }
         val newRecorder = runCatching { recorderFactory() }.getOrNull()
         if (newRecorder == null || !runCatching { newRecorder.start() }.getOrDefault(false)) {
             runCatching { newRecorder?.release() }
+            runCatching { audioRouter.leaveCall() }
             fail("The microphone could not be initialized")
             return false
         }
@@ -209,6 +212,7 @@ class VoiceCallController(
             val state = _state.value
             _state.value = state.copy(
                 phase = VoiceCallPhase.THINKING,
+                error = null,
                 turns = state.turns + VoiceCallTurn(VoiceTurnRole.USER, text, state.targetSessionTitle),
             )
         }
@@ -254,6 +258,7 @@ class VoiceCallController(
         runCatching { currentSpeaker?.release() }
         runCatching { currentRecorder?.stop() }
         runCatching { currentRecorder?.release() }
+        runCatching { audioRouter.leaveCall() }
         updateState {
             it.copy(
                 phase = VoiceCallPhase.OFF,
@@ -396,6 +401,7 @@ class VoiceCallController(
             return
         }
         if (!isCurrent(seq)) return
+        updateState { it.copy(error = null) }
         val parsed = VoiceCallPrompt.parseReply(event.reply)
         if (parsed.spoken.isNotEmpty()) {
             if (!isCurrent(seq)) return

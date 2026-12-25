@@ -12,9 +12,9 @@ const val FRAME_BYTES = 640
 const val TTS_ECHO_LEARN_FRAMES = 20
 const val PRE_ROLL_SAMPLES = 9_600
 const val PRE_ROLL_MS = 400
-const val ONSET_SPEECH_MS = 200
-const val CALL_SILENCE_END_MS = 900
-const val CALL_MIN_SPEECH_MS = 240
+const val ONSET_SPEECH_MS = 120
+const val CALL_SILENCE_END_MS = 600
+const val CALL_MIN_SPEECH_MS = 200
 const val CALL_MAX_UTTERANCE_MS = 30_000
 
 fun audioLevel(rms: Float): Float {
@@ -56,8 +56,8 @@ enum class AecState {
 }
 
 fun bargeInThreshold(idle: Float, tts: Float, audible: Boolean, aec: AecState, msIntoReply: Int): Float {
+    if (!audible) return maxOf(300f, 3f * idle)
     val base = maxOf(500f, 3f * idle)
-    if (!audible) return base
     val echoGate = if (aec == AecState.ON && tts <= 2f * maxOf(idle, 1f)) base else maxOf(base, 2.5f * tts)
     val early = if (msIntoReply < 400) 1.6f else 1f
     return echoGate * early

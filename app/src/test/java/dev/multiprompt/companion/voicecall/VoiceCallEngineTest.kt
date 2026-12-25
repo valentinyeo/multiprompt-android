@@ -251,7 +251,7 @@ class VoiceCallEngineTest {
     fun bargeInThresholdUsesEchoGateAecAndEarlyBoost() {
         assertEquals(800f, bargeInThreshold(100f, 200f, true, AecState.ON, 0), 0.001f)
         assertEquals(1250f, bargeInThreshold(100f, 500f, true, AecState.ABSENT, 500), 0.001f)
-        assertEquals(500f, bargeInThreshold(100f, 200f, false, AecState.ON, 0), 0.001f)
+        assertEquals(300f, bargeInThreshold(100f, 200f, false, AecState.ON, 0), 0.001f)
         assertEquals(1250f, bargeInThreshold(100f, 500f, true, AecState.ON, 400), 0.001f)
 
         assertEquals(900f, bargeInThreshold(300f, 500f, true, AecState.ON, 500), 0.001f)
@@ -261,22 +261,22 @@ class VoiceCallEngineTest {
     }
 
     @Test
-    fun onsetDetectorWaits200msAndIgnoresKeyClicks() {
+    fun onsetDetectorWaits120msAndIgnoresKeyClicks() {
         val onset = OnsetDetector()
         assertFalse(onset.step(3000f, 20, 500f, 100, false))
-        repeat(9) { assertFalse(onset.step(3000f, 20, 500f, 500, false)) }
+        repeat(5) { assertFalse(onset.step(3000f, 20, 500f, 500, false)) }
         assertFalse(onset.step(0f, 20, 500f, 500, false))
         assertTrue(onset.step(3000f, 20, 500f, 500, false))
         assertFalse(onset.step(3000f, 20, 500f, 500, false))
 
         val gap = OnsetDetector()
-        repeat(9) { assertFalse(gap.step(3000f, 20, 500f, 500, false)) }
+        repeat(5) { assertFalse(gap.step(3000f, 20, 500f, 500, false)) }
         assertFalse(gap.step(0f, 20, 500f, 500, false))
         assertFalse(gap.step(0f, 20, 500f, 500, false))
         assertFalse(gap.step(3000f, 20, 500f, 500, false))
 
         val continuous = OnsetDetector()
-        repeat(9) { assertFalse(continuous.step(3000f, 20, 500f, 500, true)) }
+        repeat(5) { assertFalse(continuous.step(3000f, 20, 500f, 500, true)) }
         assertFalse(continuous.step(0f, 20, 500f, 500, true))
         assertFalse(continuous.step(3000f, 20, 500f, 500, true))
     }
@@ -315,19 +315,19 @@ class VoiceCallEngineTest {
         tracker.open()
         assertTrue(tracker.isOpen)
         assertNull(tracker.step(2000f, 500f, 120))
-        assertNull(tracker.step(0f, 500f, 899))
+        assertNull(tracker.step(0f, 500f, CALL_SILENCE_END_MS - 1))
         assertEquals(false, tracker.step(0f, 500f, 1))
         assertFalse(tracker.isOpen)
         assertNull(tracker.step(2000f, 500f, 100))
 
         tracker.open()
         assertNull(tracker.step(2000f, 500f, 120))
-        assertNull(tracker.step(0f, 500f, 500))
+        assertNull(tracker.step(0f, 500f, CALL_SILENCE_END_MS - 100))
         assertNull(tracker.step(2000f, 500f, 120))
-        assertEquals(true, tracker.step(0f, 500f, 900))
+        assertEquals(true, tracker.step(0f, 500f, CALL_SILENCE_END_MS))
 
         tracker.open()
-        assertEquals(false, tracker.step(0f, 500f, 900))
+        assertEquals(false, tracker.step(0f, 500f, CALL_SILENCE_END_MS))
 
         tracker.open()
         assertEquals(true, tracker.step(2000f, 500f, CALL_MAX_UTTERANCE_MS))
@@ -398,11 +398,11 @@ class VoiceCallEngineTest {
     }
 
     @Test
-    fun utteranceNeeds900msSilenceAndDiscardsShortClicks() {
+    fun utteranceNeeds600msSilenceAndDiscardsShortClicks() {
         val processor = DuplexProcessor()
         feed(processor, 4000, 12)
         val signals = mutableListOf<DuplexEvent>()
-        repeat(44) {
+        repeat(CALL_SILENCE_END_MS / FRAME_MS - 1) {
             signals.addAll(processor.stepFrame(frame(0)))
             assertFalse(signals.any { it is DuplexEvent.UtteranceReady })
         }
@@ -410,7 +410,7 @@ class VoiceCallEngineTest {
         assertTrue(last.any { it is DuplexEvent.UtteranceReady })
 
         val short = DuplexProcessor()
-        feed(short, 4000, 11)
+        feed(short, 4000, 9)
         val shortSignals = feed(short, 0, 50)
         assertFalse(shortSignals.any { it is DuplexEvent.UtteranceReady })
 
