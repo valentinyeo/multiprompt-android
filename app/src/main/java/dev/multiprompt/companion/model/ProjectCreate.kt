@@ -93,7 +93,7 @@ object ProjectCreate {
                     val existing = merged[key]
                     val newer = existing == null ||
                         (repo.updatedAt != null && (existing.updatedAt == null || repo.updatedAt > existing.updatedAt))
-                    if (newer) merged[key] = repo
+                    if (newer) merged[key] = repo.copy(nameWithOwner = repo.nameWithOwner.trim())
                 }
             }
         }
