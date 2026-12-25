@@ -355,6 +355,14 @@ fun MultipromptApp(viewModel: MainViewModel) {
         }
     }
     val voiceCallState by viewModel.voiceCallState.collectAsState()
+    val voiceCallView = LocalView.current
+    DisposableEffect(voiceCallView, voiceCallState.isActive) {
+        val previousKeepScreenOn = voiceCallView.keepScreenOn
+        if (voiceCallState.isActive) voiceCallView.keepScreenOn = true
+        onDispose {
+            if (voiceCallState.isActive) voiceCallView.keepScreenOn = previousKeepScreenOn
+        }
+    }
     val readerSessionForCall = state.readerSession
     val voiceCallContext = LocalContext.current
     val voiceCallPermission = rememberLauncherForActivityResult(

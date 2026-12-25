@@ -8,6 +8,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -60,6 +61,18 @@ class VoiceCallControllerTest {
         }
     }
 
+    private class FakeRouter : VoiceCallAudioRouter {
+        val events = mutableListOf<String>()
+
+        override fun enterCall() {
+            events += "enter"
+        }
+
+        override fun leaveCall() {
+            events += "leave"
+        }
+    }
+
     private fun session(
         hostId: String = "host-1",
         name: String = "mb-a",
@@ -93,6 +106,7 @@ class VoiceCallControllerTest {
         sendPrompt: suspend (String, String, String) -> Result<Unit> = { _, _, _ -> Result.success(Unit) },
         stt: (suspend (ByteArray) -> Result<String>)? = { Result.success("Hello there") },
         tts: (suspend (String, VoiceSpeed) -> Result<ByteArray>)? = { _, _ -> Result.success(byteArrayOf(1, 0, 2, 0)) },
+        audioRouter: VoiceCallAudioRouter = NoOpVoiceCallAudioRouter,
     ): VoiceCallController = VoiceCallController(
         voiceTurn = voiceTurn,
         sendPromptToSession = sendPrompt,
@@ -101,6 +115,7 @@ class VoiceCallControllerTest {
         deepgramApiKey = { deepgramKey },
         loadSpeed = loadSpeed,
         saveSpeed = saveSpeed,
+        audioRouter = audioRouter,
         recorderFactory = { recorder },
         speakerFactory = { speaker },
         sttTranscribe = stt,
@@ -417,6 +432,79 @@ class VoiceCallControllerTest {
             call.sendSummary()
             assertEquals(1, sent.size)
             assertEquals(turnsAfterFirst, call.state.value.turns.size)
+        } finally {
+            call.close()
+        }
+    }
+
+    @Test
+    fun startRoutesAudioBeforeRecorderInitializationAndRestoresOnEnd() {
+        val live = session()
+        val router = FakeRouter()
+        val order = mutableListOf<String>()
+        val recorder = FakeRecorder()
+        val call = VoiceCallController(
+            voiceTurn = { _, requestId, _, _ -> MultibotProtocol.Event.VoiceTurnReply(requestId, "Ready.") },
+            sendPromptToSession = { _, _, _ -> Result.success(Unit) },
+            sessionsProvider = { listOf(live) },
+            cohereApiKey = { "cohere-key" },
+            deepgramApiKey = { "deepgram-key" },
+            audioRouter = router,
+            recorderFactory = {
+                order += "recorder"
+                assertEquals(listOf("enter"), router.events)
+                recorder
+            },
+            speakerFactory = { FakeSpeaker() },
+            sttTranscribe = { Result.success("Hello there") },
+            ttsSynthesize = { _, _ -> Result.success(byteArrayOf(1, 0, 2, 0)) },
+            dispatcher = Dispatchers.Unconfined,
+        )
+        try {
+            assertTrue(call.start(live))
+            assertEquals(listOf("recorder"), order)
+            assertEquals(listOf("enter"), router.events)
+            call.end()
+            assertEquals(listOf("enter", "leave"), router.events)
+        } finally {
+            call.close()
+        }
+    }
+
+    @Test
+    fun failedRecorderStartReleasesAudioRoute() {
+        val live = session()
+        val router = FakeRouter()
+        val failing = FakeRecorder(startResult = false)
+        val call = controller(listOf(live), recorder = failing, audioRouter = router)
+        try {
+            assertFalse(call.start(live))
+            assertEquals(listOf("enter", "leave"), router.events)
+            assertEquals(1, failing.releases)
+        } finally {
+            call.close()
+        }
+    }
+
+    @Test
+    fun errorClearsWhenNextUtteranceIsSubmitted() {
+        val live = session()
+        var attempt = 0
+        val call = controller(
+            listOf(live),
+            stt = {
+                attempt += 1
+                if (attempt == 1) Result.failure(IllegalStateException("Transcription failed"))
+                else Result.success("Hello there")
+            },
+        )
+        try {
+            assertTrue(call.start(live))
+            call.handleUtteranceAudio(byteArrayOf(1, 0, 2, 0))
+            assertEquals("Transcription failed", call.state.value.error)
+            call.submitUtterance("Check this")
+            assertNull(call.state.value.error)
+            assertEquals(VoiceCallPhase.LISTENING, call.state.value.phase)
         } finally {
             call.close()
         }

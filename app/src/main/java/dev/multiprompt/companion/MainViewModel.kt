@@ -1,6 +1,7 @@
 package dev.multiprompt.companion
 
 import android.app.Application
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.os.SystemClock
 import android.util.Log
@@ -46,6 +47,7 @@ import dev.multiprompt.companion.data.SessionHistoryHit
 import dev.multiprompt.companion.data.SessionHistorySearch
 import dev.multiprompt.companion.data.WorkspaceStore
 import dev.multiprompt.companion.data.VoiceModeStore
+import dev.multiprompt.companion.voicecall.AndroidVoiceCallAudioRouter
 import dev.multiprompt.companion.voicecall.VoiceCallController
 import dev.multiprompt.companion.voicecall.VoiceCallUiState
 import dev.multiprompt.companion.voicecall.VoiceSpeed
@@ -557,6 +559,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         deepgramApiKey = { dictation.deepgramApiKey() },
         loadSpeed = { VoiceSpeed.fromId(voiceModeStore.callSpeedId()) },
         saveSpeed = { voiceModeStore.setCallSpeedId(it.id) },
+        audioRouter = AndroidVoiceCallAudioRouter(app.getSystemService(AudioManager::class.java)),
     )
     val voiceCallState: StateFlow<VoiceCallUiState> = voiceCall.state
 

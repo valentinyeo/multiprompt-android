@@ -85,6 +85,30 @@ internal fun VoiceCallOverlay(
             onToggleMute = onToggleMute,
             onEndCall = onEndCall,
         )
+        if (!state.drawerOpen) {
+            state.error?.let { error ->
+                Row(
+                    Modifier
+                        .testTag("voice-call-pill-error")
+                        .widthIn(max = 320.dp)
+                        .shadow(8.dp, Kit.CardShape)
+                        .kitSurface(Kit.CardShape, Kit.Surface)
+                        .clickable(role = Role.Button, onClick = onToggleDrawer)
+                        .blockTouchesBelow()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        error,
+                        style = Kit.Hint,
+                        color = Kit.Danger,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
         if (state.settingsOpen) {
             VoiceCallSettings(
                 state = state,
