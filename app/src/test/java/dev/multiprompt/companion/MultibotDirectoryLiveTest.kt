@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.ViewModelStore
 import dev.multiprompt.companion.model.HostBackend
 import dev.multiprompt.companion.model.HostProfile
+import dev.multiprompt.companion.reader.MultibotCliVersionInfo
 import dev.multiprompt.companion.reader.MultibotConnection
 import dev.multiprompt.companion.reader.MultibotTransport
 import dev.multiprompt.companion.ssh.SshRepository
@@ -52,6 +53,7 @@ class MultibotDirectoryLiveTest {
             if (request.getString("op") == "hello") {
                 emit("""{"event":"hello_ack","protocol_version":1,"daemon_version":"test","hostname":"test","pid":1}""")
             }
+            if (request.getString("op") == "list_harnesses") emit("""{"event":"harnesses","choices":[]}""")
         }
         suspend fun emit(line: String) { stdout.send((line + "\n").toByteArray()) }
         override suspend fun exitDescription(): String = "exit 127"
@@ -110,6 +112,20 @@ class MultibotDirectoryLiveTest {
         assertEquals("Desktop chat", session.title)
         assertEquals("host", session.hostId)
         assertFalse(transport.closed)
+    }
+
+    @Test fun reportedCliVersionsAreKeptPerHostWithoutTouchingTheChats() {
+        deliver("""{"event":"sessions","sessions":[{"id":"s1","agent":"codex","title":"Demo","cwd":"/repo","source_path":"/p","updated_at_ms":1000,"working":false}]}""")
+        await { model.state.value.sessions.any { it.name == "s1" } }
+        deliver("""{"event":"harnesses","choices":[],"cli_versions":{"codex":{"installed":"0.160.0","latest":"0.180.0"}}}""")
+        await { model.state.value.multibotCliVersions.isNotEmpty() }
+        val expected = mapOf("host" to mapOf("codex" to MultibotCliVersionInfo("0.160.0", "0.180.0")))
+        assertEquals(expected, model.state.value.multibotCliVersions)
+        deliver("""{"event":"harnesses","choices":[]}""")
+        deliver("""{"event":"session_spawned","session":{"id":"s2","agent":"claude","title":"Next","cwd":"/repo","source_path":"/n","updated_at_ms":2000,"working":false}}""")
+        await { model.state.value.sessions.any { it.name == "s2" } }
+        assertEquals(expected, model.state.value.multibotCliVersions)
+        assertEquals(setOf("s1", "s2"), model.state.value.sessions.map { it.name }.toSet())
     }
 
     @Test fun aHarnessSwitchReplacesTheChatOnTheDirectory() {

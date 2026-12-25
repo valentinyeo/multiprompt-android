@@ -157,7 +157,8 @@ class MultibotConnection internal constructor(
         if (waiter != null && waiter.accepts(event)) {
             waiter.result.complete(event)
             if (event is MultibotProtocol.Event.SessionSpawned || event is MultibotProtocol.Event.SessionUpdated ||
-                event is MultibotProtocol.Event.SessionArchived || event is MultibotProtocol.Event.HarnessSwitched) _directory.emit(event)
+                event is MultibotProtocol.Event.SessionArchived || event is MultibotProtocol.Event.HarnessSwitched ||
+                event is MultibotProtocol.Event.Harnesses) _directory.emit(event)
             if (isRoomEvent(event)) _rooms.emit(event)
             return
         }
@@ -170,7 +171,7 @@ class MultibotConnection internal constructor(
             is MultibotProtocol.Event.PermissionResolved -> deliver(event.sessionId, event)
             is MultibotProtocol.Event.SessionUpdated, is MultibotProtocol.Event.SessionArchived, is MultibotProtocol.Event.Sessions,
             is MultibotProtocol.Event.SessionSpawned, is MultibotProtocol.Event.HarnessSwitched -> _directory.emit(event)
-            is MultibotProtocol.Event.ProjectDirs -> _directory.emit(event)
+            is MultibotProtocol.Event.ProjectDirs, is MultibotProtocol.Event.Harnesses -> _directory.emit(event)
             is MultibotProtocol.Event.Rooms, is MultibotProtocol.Event.RoomCreated, is MultibotProtocol.Event.RoomUpdated,
             is MultibotProtocol.Event.RoomDeleted, is MultibotProtocol.Event.RoomHistory,
             is MultibotProtocol.Event.RoomMessageAppend -> _rooms.emit(event)

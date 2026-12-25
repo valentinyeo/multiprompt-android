@@ -570,6 +570,18 @@ internal fun KitQueuedTag(modifier: Modifier = Modifier, text: String = "Queued"
 }
 
 @Composable
+internal fun KitVersionBadge(text: String, updateAvailable: Boolean, tag: String, modifier: Modifier = Modifier) {
+    Box(modifier.testTag(tag)) {
+        Text(
+            text,
+            style = Kit.Hint,
+            color = if (updateAvailable) Kit.AccentQueued else Kit.TextMuted,
+            modifier = Modifier.testTag(if (updateAvailable) "$tag-update" else "$tag-current"),
+        )
+    }
+}
+
+@Composable
 internal fun KitDivider(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().height(1.dp).background(Kit.Divider))
 }

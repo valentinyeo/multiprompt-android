@@ -52,6 +52,24 @@ class SessionHarnessCatalogLoadTest {
         }
     }
 
+    @Test fun aCatalogWithoutCliVersionsKeepsTheKnownOnes(): Unit = runBlocking {
+        val versions = mapOf("claude" to MultibotCliVersionInfo("2.1.358"))
+        val later = listOf(MultibotHarnessChoice("codex", null, "Codex"))
+        reader().use { reader ->
+            reader.loadHarnesses {
+                MultibotProtocol.Event.Harnesses(emptyList(), listOf(MultibotModelChoice("claude", "opus", "Opus")), versions)
+            }
+            assertEquals(versions, withTimeout(10_000) { reader.harnessCliVersions.first { it.isNotEmpty() } })
+            withTimeout(10_000) {
+                while (reader.harnesses.value != later) {
+                    reader.loadHarnesses { MultibotProtocol.Event.Harnesses(later) }
+                    kotlinx.coroutines.delay(10)
+                }
+            }
+            assertEquals(versions, reader.harnessCliVersions.value)
+        }
+    }
+
     @Test fun aLegacyCatalogWithoutModelsClearsTheLiveModels(): Unit = runBlocking {
         val choices = listOf(MultibotHarnessChoice("claude", null, "Claude"))
         reader().use { reader ->

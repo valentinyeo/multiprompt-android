@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import dev.multiprompt.companion.reader.AiStopped
 import dev.multiprompt.companion.reader.ChatHistoryProtocol
 import dev.multiprompt.companion.reader.MessageIdentity
+import dev.multiprompt.companion.reader.HostCliVersions
 import dev.multiprompt.companion.reader.MultibotHarnessChoice
 import dev.multiprompt.companion.reader.MultibotMentions
 import dev.multiprompt.companion.reader.MultibotModelChoice
@@ -249,7 +250,6 @@ import dev.multiprompt.companion.NewSessionPicker
 import dev.multiprompt.companion.NewSessionStep
 import dev.multiprompt.companion.R
 import dev.multiprompt.companion.model.AgentKind
-import dev.multiprompt.companion.model.AgentHarness
 import dev.multiprompt.companion.model.DirectoryRanking
 import dev.multiprompt.companion.model.RecentFolder
 import dev.multiprompt.companion.model.RecentFolders
@@ -257,7 +257,6 @@ import dev.multiprompt.companion.model.SessionFinder
 import dev.multiprompt.companion.model.HostBackend
 import dev.multiprompt.companion.model.HostDraft
 import dev.multiprompt.companion.model.HostProfile
-import dev.multiprompt.companion.model.MultibotHarness
 import dev.multiprompt.companion.model.TmuxSession
 import dev.multiprompt.companion.model.DissolvedSession
 import dev.multiprompt.companion.data.CrashReport
@@ -596,6 +595,7 @@ private fun AppScreens(
             onSignOut = viewModel::signOutAccount,
             session = readerSession,
             hostLabel = state.hosts.firstOrNull { it.id == readerSession.hostId }?.label ?: readerSession.hostId,
+            hostCliVersions = state.multibotCliVersions,
             mentionChats = state.mentionChats(readerSession),
             onOpenMentionedSession = viewModel::openMentionedSession,
             unread = SessionReadStore.key(readerSession.hostId, readerSession.name) in state.unreadSessionKeys,
@@ -870,13 +870,13 @@ private fun AppScreens(
                     Text(picker.chosenPath.orEmpty(), style = Kit.Hint, color = Kit.TextMuted)
                     val multibot = state.hosts.any { it.id == picker.hostId && it.backend == HostBackend.MULTIBOT }
                     state.sessionActionError?.let { message -> Text(message, color = Kit.Danger, style = Kit.Hint) }
-                    MultibotHarness.choices(multibot).forEach { harness ->
-                        if (harness == AgentHarness.CLAUDE) {
-                            KitPrimaryButton(harness.label, onClick = { viewModel.createNewSession(harness) }, enabled = !state.creatingSession, modifier = Modifier.fillMaxWidth())
-                        } else {
-                            KitSecondaryButton(harness.label, onClick = { viewModel.createNewSession(harness) }, enabled = !state.creatingSession, modifier = Modifier.fillMaxWidth())
-                        }
-                    }
+                    NewSessionHarnessButtons(
+                        multibot = multibot,
+                        hostId = picker.hostId.orEmpty(),
+                        hostCliVersions = state.multibotCliVersions,
+                        enabled = !state.creatingSession,
+                        onChoose = viewModel::createNewSession,
+                    )
                     KitSecondaryButton("Back", onClick = viewModel::backToNewSessionFolder)
                 }
             }
@@ -4003,6 +4003,7 @@ internal fun ReaderScreen(
     unreadMessageKey: String? = null,
     onMarkUnreadFrom: (String) -> Unit = {},
     mentionChats: List<MentionChat> = emptyList(),
+    hostCliVersions: HostCliVersions = emptyMap(),
     onOpenMentionedSession: (String) -> Unit = {},
     unreadSinceEpochSeconds: Long? = null,
     pinned: Boolean = false,
@@ -4150,6 +4151,8 @@ internal fun ReaderScreen(
     var showToolCalls by remember(session.hostId, session.name) { mutableStateOf(false) }
     val multibotHarnesses by connection.harnesses.collectAsState()
     val multibotModels by connection.harnessModels.collectAsState()
+    val readerCliVersions by connection.harnessCliVersions.collectAsState()
+    val knownCliVersions = mapOf(session.hostId to readerCliVersions) + hostCliVersions
     var multibotOptionsOpen by remember(connection) { mutableStateOf(false) }
     var apiKeyDialogVisible by remember(connection) { mutableStateOf(false) }
     val screenPalette = palette ?: PaletteActions(
@@ -4762,17 +4765,15 @@ internal fun ReaderScreen(
             KitListGroup {
                 if (session.isMultibot && session.multibotAgent != "shell") {
                     val choices = multibotHarnesses.ifEmpty { MultibotOptions.defaultHarnesses }
-                    choices
-                        .filterNot { it.agent == session.multibotAgent && it.model == null }
-                        .forEach { choice ->
-                            KitMenuRow(
-                                label = choice.label,
-                                onClick = {
-                                    switchAiOpen = false
-                                    onSwitchMultibotHarness(choice)
-                                },
-                            )
-                        }
+                    MultibotHarnessRows(
+                        choices = choices.filterNot { it.agent == session.multibotAgent && it.model == null },
+                        hostId = session.hostId,
+                        hostCliVersions = knownCliVersions,
+                        onChoose = { choice ->
+                            switchAiOpen = false
+                            onSwitchMultibotHarness(choice)
+                        },
+                    )
                 } else {
                     dev.multiprompt.companion.reader.SwitchAi.targets(
                         ChatHistoryProtocol.hostedProvider(session.agent, session.hostSessionId),
@@ -5438,6 +5439,8 @@ internal fun ReaderScreen(
                         harnesses = multibotHarnesses,
                         models = multibotModels,
                         sessionModel = session.multibotModel,
+                        hostId = session.hostId,
+                        hostCliVersions = knownCliVersions,
                         workers = session.multibotSubworkers.size,
                         fullAccessDisabled = MultibotOptions.fullAccessDisabled(session),
                         hostPermission = session.multibotEffectivePermission,
@@ -7234,6 +7237,8 @@ internal fun MultibotOptionsPanel(
     hostPermission: String? = null,
     models: List<MultibotModelChoice> = emptyList(),
     sessionModel: String? = null,
+    hostId: String = "",
+    hostCliVersions: HostCliVersions = emptyMap(),
 ) {
     val caps = MultibotOptions.capabilities(agent)
     val modelsList = remember(agent, harnesses, models) { MultibotOptions.modelChoices(agent, harnesses, models) }
@@ -7249,6 +7254,12 @@ internal fun MultibotOptionsPanel(
         modifier.fillMaxWidth().kitSurface(Kit.CardShape).padding(horizontal = Kit.SideChange, vertical = Kit.ControlGap),
         verticalArrangement = Arrangement.spacedBy(Kit.ControlGap),
     ) {
+        if (hostCliVersions[hostId]?.containsKey(agent) == true) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                KitSectionLabel(MultibotOptions.agentLabel(agent), Modifier.weight(1f))
+                CliVersionBadge(agent, hostId, hostCliVersions)
+            }
+        }
         if (caps.model || modelsList.isNotEmpty()) {
             KitSectionLabel("Model")
             KitRowPills(Modifier.testTag("options-model-pills")) {

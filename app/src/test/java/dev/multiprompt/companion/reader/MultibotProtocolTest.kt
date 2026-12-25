@@ -268,6 +268,30 @@ class MultibotProtocolTest {
         assertEquals(listOf(MultibotHarnessChoice("claude", null, "Claude")), harnesses.choices)
     }
 
+    @Test fun harnessesEventCarriesInstalledAndLatestCliVersions(): Unit {
+        val harnesses = event(
+            """{"event":"harnesses","choices":[],"cli_versions":{""" +
+                """"claude":{"installed":"2.1.358"},""" +
+                """"codex":{"installed":"0.160.0","latest":"0.180.0"},""" +
+                """"antigravity":{"installed":"1.6.4","latest":null},""" +
+                """"pi":{"installed":" "},"cursor":{"installed":null},"shell":"broken"}}""",
+        ) as MultibotProtocol.Event.Harnesses
+        assertEquals(
+            mapOf(
+                "claude" to MultibotCliVersionInfo("2.1.358"),
+                "codex" to MultibotCliVersionInfo("0.160.0", "0.180.0"),
+                "antigravity" to MultibotCliVersionInfo("1.6.4"),
+            ),
+            harnesses.cliVersions,
+        )
+    }
+
+    @Test fun aLegacyHarnessesEventHasNoCliVersions(): Unit {
+        val harnesses = event("""{"event":"harnesses","choices":[{"agent":"claude","label":"Claude"}]}""") as MultibotProtocol.Event.Harnesses
+        assertEquals(1, harnesses.choices.size)
+        assertTrue(harnesses.cliVersions.isEmpty())
+    }
+
     @Test fun harnessesModelsCarryTheHostDefaultFlag(): Unit {
         val harnesses = event(
             """{"event":"harnesses","choices":[],"models":[""" +

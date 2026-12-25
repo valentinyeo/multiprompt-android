@@ -61,6 +61,7 @@ import dev.multiprompt.companion.reader.ChatUploadedFiles
 import dev.multiprompt.companion.reader.UploadedRemoteFile
 import dev.multiprompt.companion.reader.ChatMention
 import dev.multiprompt.companion.reader.HostBackendDetector
+import dev.multiprompt.companion.reader.HostCliVersions
 import dev.multiprompt.companion.reader.MentionChat
 import dev.multiprompt.companion.model.ProjectCreate
 import dev.multiprompt.companion.reader.MultibotGitHubRepoSummary
@@ -191,6 +192,7 @@ data class AppUiState(
     val botPhotoRevision: Long = 0,
     val sessionFavicons: Map<String, String> = emptyMap(),
     val repoFavicons: Map<String, String> = emptyMap(),
+    val multibotCliVersions: HostCliVersions = emptyMap(),
     val accountSyncing: Boolean = false,
     val accountPending: Boolean = false,
     val accountError: String? = null,
@@ -481,6 +483,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun recordCliVersions(hostId: String, event: MultibotProtocol.Event.Harnesses) {
+        if (event.cliVersions.isEmpty()) return
+        _state.update { current ->
+            if (current.hosts.none { it.id == hostId }) current
+            else current.copy(multibotCliVersions = current.multibotCliVersions + (hostId to event.cliVersions))
+        }
+    }
+
     private fun otherHostGitRemotes(hostId: String): Map<String, String> =
         multibotGitRemotes.filterKeys { it != hostId }.values.fold(emptyMap()) { merged, remotes -> merged + remotes }
 
@@ -656,6 +666,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                     val directory = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                                         connection.directory.collect { event ->
                                             if (event is MultibotProtocol.Event.ProjectDirs) { recordProjectDirs(host.id, event); return@collect }
+                                            if (event is MultibotProtocol.Event.Harnesses) { recordCliVersions(host.id, event); return@collect }
                                             val previous = _state.value.sessions.filter { it.hostId == host.id }
                                             val sessions = MultibotDirectory.sessions(previous, event, host.id)
                                             val result = HostRefresh(host.id, sessions)
@@ -683,6 +694,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                             if (host.id in current.hostErrors) current.copy(hostErrors = current.hostErrors - host.id) else current
                                         }
                                         refreshRoomsOn(host)
+                                        launch { runCatching { connection.listHarnessesCatalog() } }
                                         kotlinx.coroutines.awaitCancellation()
                                     } finally { directory.cancel(); failures.cancel(); rooms.cancel() }
                                 }
@@ -1149,6 +1161,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 workspaceSplitIds = it.workspaceSplitIds.filter { id -> id == null || id in workspaceIds },
                 sessions = it.sessions.filterNot { session -> session.hostId == host.id },
                 hostErrors = it.hostErrors - host.id,
+                multibotCliVersions = it.multibotCliVersions - host.id,
                 cachedHostIds = it.cachedHostIds - host.id,
                 updatingHostIds = it.updatingHostIds - host.id,
                 dissolvedSessions = it.dissolvedSessions.filterNot { session -> session.hostId == host.id },
