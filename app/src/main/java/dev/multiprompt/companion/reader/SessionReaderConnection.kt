@@ -187,6 +187,8 @@ class SessionReaderConnection(
     val harnesses: StateFlow<List<MultibotHarnessChoice>> = _harnesses.asStateFlow()
     private val _harnessModels = MutableStateFlow<List<MultibotModelChoice>>(emptyList())
     val harnessModels: StateFlow<List<MultibotModelChoice>> = _harnessModels.asStateFlow()
+    private val _harnessCliVersions = MutableStateFlow<Map<String, MultibotCliVersionInfo>>(emptyMap())
+    val harnessCliVersions: StateFlow<Map<String, MultibotCliVersionInfo>> = _harnessCliVersions.asStateFlow()
 
     val multibot: Boolean get() = host.backend == dev.multiprompt.companion.model.HostBackend.MULTIBOT
     var multibotSession: dev.multiprompt.companion.model.TmuxSession? = multibotSession
@@ -375,6 +377,7 @@ class SessionReaderConnection(
         scope.launch {
             try {
                 val catalog = fetch(connection)
+                if (catalog.cliVersions.isNotEmpty()) _harnessCliVersions.value = catalog.cliVersions
                 _harnesses.value = catalog.choices
                 _harnessModels.value = catalog.models
             } catch (cancelled: CancellationException) {
@@ -783,6 +786,7 @@ class SessionReaderConnection(
         _chatHistorySource.value = null
         _harnesses.value = emptyList()
         _harnessModels.value = emptyList()
+        _harnessCliVersions.value = emptyMap()
         _state.update { it.copy(nativeSkills = emptyList(), skillsError = null, pendingPermissions = emptyList(), respondingPermissionId = null) }
         chatHistory(agent, session.workingDirectory)
         loadMultibotCommands()

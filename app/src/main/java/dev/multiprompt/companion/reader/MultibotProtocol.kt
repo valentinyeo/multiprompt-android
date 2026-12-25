@@ -103,7 +103,11 @@ object MultibotProtocol {
         ) : Event
         data class SessionSpawned(val session: MultibotSessionSummary) : Event
         data class Commands(val agent: String, val cwd: String?, val items: List<MultibotSlashCommand>) : Event
-        data class Harnesses(val choices: List<MultibotHarnessChoice>, val models: List<MultibotModelChoice> = emptyList()) : Event
+        data class Harnesses(
+            val choices: List<MultibotHarnessChoice>,
+            val models: List<MultibotModelChoice> = emptyList(),
+            val cliVersions: Map<String, MultibotCliVersionInfo> = emptyMap(),
+        ) : Event
         data class HarnessSwitched(val previous: MultibotSessionSummary, val session: MultibotSessionSummary) : Event
         data class PermissionRequest(val prompt: MultibotPermissionPrompt) : Event
         data class PermissionResolved(val sessionId: String, val requestId: String) : Event
@@ -277,7 +281,7 @@ object MultibotProtocol {
             )
             "session_spawned" -> Event.SessionSpawned(summary(json.getJSONObject("session")))
             "commands" -> Event.Commands(json.getString("agent"), json.string("cwd"), json.objects("items", ::slashCommand))
-            "harnesses" -> Event.Harnesses(json.objects("choices", ::harnessChoice), json.objects("models", ::modelChoice))
+            "harnesses" -> Event.Harnesses(json.objects("choices", ::harnessChoice), json.objects("models", ::modelChoice), json.cliVersions("cli_versions"))
             "harness_switched" -> Event.HarnessSwitched(summary(json.getJSONObject("previous")), summary(json.getJSONObject("session")))
             "permission_request" -> Event.PermissionRequest(permissionPrompt(json.getJSONObject("prompt")))
             "permission_resolved" -> Event.PermissionResolved(json.getString("session_id"), json.getString("request_id"))
@@ -436,6 +440,15 @@ object MultibotProtocol {
     private fun JSONObject.strings(key: String): List<String> =
         optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
     private fun JSONObject.long(key: String): Long? = if (isNull(key)) null else getLong(key)
+    private fun JSONObject.cliVersions(key: String): Map<String, MultibotCliVersionInfo> {
+        val obj = optJSONObject(key) ?: return emptyMap()
+        return obj.keys().asSequence().mapNotNull { agent ->
+            val entry = obj.optJSONObject(agent) ?: return@mapNotNull null
+            val installed = (entry.opt("installed") as? String)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val latest = (entry.opt("latest") as? String)?.takeIf { it.isNotBlank() }
+            agent.lowercase(java.util.Locale.ROOT) to MultibotCliVersionInfo(installed, latest)
+        }.toMap()
+    }
     private fun JSONObject.remotes(key: String): Map<String, String> {
         val obj = optJSONObject(key) ?: return emptyMap()
         return obj.keys().asSequence().mapNotNull { name ->
