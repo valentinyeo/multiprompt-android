@@ -50,32 +50,34 @@ internal class AndroidVoiceCallAudioRouter(private val audioManager: AudioManage
 
     @Suppress("DEPRECATION")
     override fun enterCall() {
-        if (active || audioManager == null) return
+        val manager = audioManager ?: return
+        if (active) return
         active = true
-        previousMode = runCatching { audioManager.mode }.getOrNull()
-        runCatching { audioManager.mode = AudioManager.MODE_IN_COMMUNICATION }
-        if (hasExternalHeadset(audioManager)) return
+        previousMode = runCatching { manager.mode }.getOrNull()
+        runCatching { manager.mode = AudioManager.MODE_IN_COMMUNICATION }
+        if (hasExternalHeadset(manager)) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val speaker = runCatching {
-                audioManager.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                manager.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
             }.getOrNull()
-            if (speaker != null) runCatching { audioManager.setCommunicationDevice(speaker) }
+            if (speaker != null) runCatching { manager.setCommunicationDevice(speaker) }
         } else {
-            previousSpeakerphone = runCatching { audioManager.isSpeakerphoneOn }.getOrNull()
-            runCatching { audioManager.isSpeakerphoneOn = true }
+            previousSpeakerphone = runCatching { manager.isSpeakerphoneOn }.getOrNull()
+            runCatching { manager.isSpeakerphoneOn = true }
         }
     }
 
     @Suppress("DEPRECATION")
     override fun leaveCall() {
-        if (!active || audioManager == null) return
+        val manager = audioManager ?: return
+        if (!active) return
         active = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching { audioManager.clearCommunicationDevice() }
+            runCatching { manager.clearCommunicationDevice() }
         } else {
-            previousSpeakerphone?.let { prev -> runCatching { audioManager.isSpeakerphoneOn = prev } }
+            previousSpeakerphone?.let { prev -> runCatching { manager.isSpeakerphoneOn = prev } }
         }
-        previousMode?.let { mode -> runCatching { audioManager.mode = mode } }
+        previousMode?.let { mode -> runCatching { manager.mode = mode } }
         previousMode = null
         previousSpeakerphone = null
     }
