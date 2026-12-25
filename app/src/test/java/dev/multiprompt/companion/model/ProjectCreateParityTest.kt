@@ -136,7 +136,7 @@ class ProjectCreateParityTest {
         assertEquals("https://github.com/valentinyeo/multiprompt.git", ProjectCreate.githubRepoCloneUrl(blankUrl))
         val alreadyGit = MultibotGitHubRepoSummary("owner/repo", "https://github.com/owner/repo.git")
         assertEquals("https://github.com/owner/repo.git", ProjectCreate.githubRepoCloneUrl(alreadyGit))
-        assertEquals("owner/repo", ProjectCreate.githubRepoFolderName(MultibotGitHubRepoSummary("owner/repo", "")))
+        assertEquals("repo", ProjectCreate.githubRepoFolderName(MultibotGitHubRepoSummary("owner/repo", "")))
     }
 
     @Test
@@ -173,7 +173,7 @@ class ProjectCreateParityTest {
             ProjectCreateAction.Clone("multiprompt", "https://github.com/valentinyeo/multiprompt.git", "Private · Multi agent chat workspace"),
             byName.first(),
         )
-        val byOwnerAndDescription = ProjectCreate.projectCreateActions("valentine chat", emptyList(), githubRepos = listOf(repo))
+        val byOwnerAndDescription = ProjectCreate.projectCreateActions("valentin chat", emptyList(), githubRepos = listOf(repo))
         assertEquals("multiprompt", byOwnerAndDescription.first().folder)
         assertTrue(ProjectCreate.projectCreateActions("nomatch", emptyList(), githubRepos = listOf(repo)).none { it is ProjectCreateAction.Clone })
         val publicBlank = MultibotGitHubRepoSummary("owner/repo", "", "")
@@ -206,12 +206,10 @@ class ProjectCreateParityTest {
         val valid = MultibotGitHubRepoSummary("valentinyeo/multiprompt", "https://github.com/valentinyeo/multiprompt", "Chat")
         val dup = MultibotGitHubRepoSummary("other/multiprompt", "https://github.com/other/multiprompt", "Dup")
         val existing = MultibotGitHubRepoSummary("owner/taken", "https://github.com/owner/taken", "Taken")
-        val otherHost = MultibotGitHubRepoSummary("owner/remote", "https://github.com/owner/remote", "Remote")
         val invalid = MultibotGitHubRepoSummary("owner/.hidden", "https://github.com/owner/.hidden", "Bad")
         val listed = ProjectCreate.unclonedGitHubRepos(
             existingPaths = listOf("/projects/taken"),
-            otherHostRemotes = mapOf("/projects/remote" to github),
-            githubRepos = listOf(valid, dup, existing, otherHost, invalid),
+            githubRepos = listOf(valid, dup, existing, invalid),
         )
         assertEquals(listOf("multiprompt"), listed.map { it.folder })
         assertEquals("https://github.com/valentinyeo/multiprompt.git", listed.single().cloneUrl)

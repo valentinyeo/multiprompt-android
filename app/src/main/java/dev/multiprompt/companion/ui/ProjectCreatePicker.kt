@@ -25,7 +25,7 @@ object ProjectCreatePicker {
         ProjectCreate.projectCreateActions(query, picker.projectPaths, picker.otherHostGitRemotes, picker.githubRepos)
 
     fun browseGitHubRepos(picker: NewSessionPicker): List<ProjectCreateAction.Clone> =
-        ProjectCreate.unclonedGitHubRepos(picker.projectPaths, picker.otherHostGitRemotes, picker.githubRepos)
+        ProjectCreate.unclonedGitHubRepos(picker.projectPaths, picker.githubRepos)
 
     fun isMultibot(hosts: List<HostProfile>, hostId: String?): Boolean =
         hosts.any { it.id == hostId && it.backend == HostBackend.MULTIBOT }

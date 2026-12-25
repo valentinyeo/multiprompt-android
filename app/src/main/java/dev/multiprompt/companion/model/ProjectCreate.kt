@@ -153,10 +153,9 @@ object ProjectCreate {
 
     fun unclonedGitHubRepos(
         existingPaths: Collection<String>,
-        otherHostRemotes: Map<String, String>,
         githubRepos: List<MultibotGitHubRepoSummary>,
     ): List<ProjectCreateAction.Clone> {
-        val taken = existingPaths.map(::folderLeaf).toSet() + otherHostRemotes.keys.map(::folderLeaf)
+        val taken = existingPaths.map(::folderLeaf).toSet()
         return githubRepos
             .filter { repo ->
                 val folder = githubRepoFolderName(repo)
