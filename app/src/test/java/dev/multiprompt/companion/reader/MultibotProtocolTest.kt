@@ -525,6 +525,28 @@ class MultibotProtocolTest {
         assertEquals(listOf(MultibotQueuedPrompt("q-1", "Line one…")), withBlank.items)
     }
 
+    @Test fun projectDirsDecodesGitHubReposWithFullFieldsAndDefaults() {
+        val full = event(
+            """{"event":"project_dirs","directories":["/projects/foo"],"git_remotes":{"/projects/foo":"https://github.com/owner/foo.git"},"github_repos":[{"name_with_owner":"valentinyeo/multiprompt","url":"https://github.com/valentinyeo/multiprompt","description":"Multi agent chat workspace","is_private":true,"updated_at":"2026-11-26T10:00:00Z"}]}""",
+        ) as MultibotProtocol.Event.ProjectDirs
+        assertEquals(listOf("/projects/foo"), full.directories)
+        assertEquals(mapOf("/projects/foo" to "https://github.com/owner/foo.git"), full.gitRemotes)
+        assertEquals(
+            listOf(MultibotGitHubRepoSummary("valentinyeo/multiprompt", "https://github.com/valentinyeo/multiprompt", "Multi agent chat workspace", true, "2026-11-26T10:00:00Z")),
+            full.githubRepos,
+        )
+        val defaults = event(
+            """{"event":"project_dirs","directories":[],"github_repos":[{"name_with_owner":"owner/repo","url":"https://github.com/owner/repo"}]}""",
+        ) as MultibotProtocol.Event.ProjectDirs
+        assertEquals(listOf(MultibotGitHubRepoSummary("owner/repo", "https://github.com/owner/repo")), defaults.githubRepos)
+        val missing = event("""{"event":"project_dirs","directories":["/projects/foo"]}""") as MultibotProtocol.Event.ProjectDirs
+        assertTrue(missing.githubRepos.isEmpty())
+        val malformed = event(
+            """{"event":"project_dirs","directories":[],"github_repos":[{"name_with_owner":"","url":"https://github.com/owner/repo"},{"url":"https://github.com/owner/two"}]}""",
+        ) as MultibotProtocol.Event.ProjectDirs
+        assertTrue(malformed.githubRepos.isEmpty())
+    }
+
     @Test fun framesBytesNotCharactersAndBoundsIncompleteLines() {
         val bytes = "{\"event\":\"é\"}\r\n{\"event\":\"two\"}\n".toByteArray()
         val framer = LineAccumulator()

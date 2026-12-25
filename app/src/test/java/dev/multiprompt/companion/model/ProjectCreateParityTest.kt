@@ -1,5 +1,6 @@
 package dev.multiprompt.companion.model
 
+import dev.multiprompt.companion.reader.MultibotGitHubRepoSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -124,5 +125,94 @@ class ProjectCreateParityTest {
     fun cloneRowWinsOverCreateForTheSameTypedUrl() {
         val actions = ProjectCreate.projectCreateActions("owner/repo", emptyList())
         assertEquals(listOf(ProjectCreateAction.Clone("repo", "https://github.com/owner/repo.git")), actions)
+    }
+
+    @Test
+    fun githubRepoFolderAndCloneUrlAreDerived() {
+        val repo = MultibotGitHubRepoSummary(" valentinyeo/multiprompt.git/", "https://github.com/valentinyeo/multiprompt/")
+        assertEquals("multiprompt", ProjectCreate.githubRepoFolderName(repo))
+        assertEquals("https://github.com/valentinyeo/multiprompt.git", ProjectCreate.githubRepoCloneUrl(repo))
+        val blankUrl = MultibotGitHubRepoSummary(" valentinyeo/multiprompt ", "   ")
+        assertEquals("https://github.com/valentinyeo/multiprompt.git", ProjectCreate.githubRepoCloneUrl(blankUrl))
+        val alreadyGit = MultibotGitHubRepoSummary("owner/repo", "https://github.com/owner/repo.git")
+        assertEquals("https://github.com/owner/repo.git", ProjectCreate.githubRepoCloneUrl(alreadyGit))
+        assertEquals("repo", ProjectCreate.githubRepoFolderName(MultibotGitHubRepoSummary("owner/repo", "")))
+    }
+
+    @Test
+    fun mergeGitHubReposPrefersNewestAndSortsByUpdatedAtThenName() {
+        val older = MultibotGitHubRepoSummary("owner/repo", "", "old", false, "2026-01-01T00:00:00Z")
+        val newer = MultibotGitHubRepoSummary(" Owner/Repo ", "", "new", true, "2026-02-01T00:00:00Z")
+        val noDate = MultibotGitHubRepoSummary("owner/alpha", "", "alpha")
+        val dated = MultibotGitHubRepoSummary("owner/beta", "", "beta", false, "2026-01-15T00:00:00Z")
+        val merged = ProjectCreate.mergeGitHubRepos(
+            mapOf(
+                "host-a" to listOf(older, noDate),
+                "host-b" to listOf(newer, dated, MultibotGitHubRepoSummary("owner/gamma", "", "gamma", false, "2026-01-15T00:00:00Z")),
+            ),
+        )
+        assertEquals(listOf("new", "beta", "gamma", "alpha"), merged.map { it.description })
+        assertEquals("Owner/Repo", merged.first().nameWithOwner)
+        val nullLoses = ProjectCreate.mergeGitHubRepos(
+            mapOf("a" to listOf(noDate), "b" to listOf(dated.copy(nameWithOwner = "owner/alpha"))),
+        )
+        assertEquals("beta", nullLoses.single().description)
+    }
+
+    @Test
+    fun githubRepoMatchesQueryByNameOwnerOrDescription() {
+        val repo = MultibotGitHubRepoSummary(
+            "valentinyeo/multiprompt",
+            "https://github.com/valentinyeo/multiprompt",
+            "Multi agent chat workspace",
+            true,
+            "2026-11-26T10:00:00Z",
+        )
+        val byName = ProjectCreate.projectCreateActions("multiprompt", emptyList(), githubRepos = listOf(repo))
+        assertEquals(
+            ProjectCreateAction.Clone("multiprompt", "https://github.com/valentinyeo/multiprompt.git", "Private · Multi agent chat workspace"),
+            byName.first(),
+        )
+        val byOwnerAndDescription = ProjectCreate.projectCreateActions("valentin chat", emptyList(), githubRepos = listOf(repo))
+        assertEquals("multiprompt", byOwnerAndDescription.first().folder)
+        assertTrue(ProjectCreate.projectCreateActions("nomatch", emptyList(), githubRepos = listOf(repo)).none { it is ProjectCreateAction.Clone })
+        val publicBlank = MultibotGitHubRepoSummary("owner/repo", "", "")
+        assertEquals(
+            ProjectCreateAction.Clone("repo", "https://github.com/owner/repo.git", "owner/repo"),
+            ProjectCreate.projectCreateActions("repo", emptyList(), githubRepos = listOf(publicBlank)).first(),
+        )
+        val privateBlank = MultibotGitHubRepoSummary("owner/priv", "", "", true)
+        assertEquals("Private", ProjectCreate.githubRepoSubtitle(privateBlank))
+    }
+
+    @Test
+    fun githubRepoClonesSkipExistingAndOtherHostFolders() {
+        val repo = MultibotGitHubRepoSummary("valentinyeo/multiprompt", "https://github.com/valentinyeo/multiprompt", "Chat")
+        assertTrue(
+            ProjectCreate.projectCreateActions(
+                "multiprompt",
+                listOf("/home/me/projects/multiprompt"),
+                githubRepos = listOf(repo),
+            ).none { it is ProjectCreateAction.Clone },
+        )
+        val remote = mapOf("/home/me/projects/multiprompt" to github)
+        val actions = ProjectCreate.projectCreateActions("multiprompt", emptyList(), remote, listOf(repo))
+        assertEquals(1, actions.count { it is ProjectCreateAction.Clone })
+        assertEquals(github, (actions.first { it is ProjectCreateAction.Clone } as ProjectCreateAction.Clone).cloneUrl)
+    }
+
+    @Test
+    fun unclonedGitHubReposListsFreshReposOnly() {
+        val valid = MultibotGitHubRepoSummary("valentinyeo/multiprompt", "https://github.com/valentinyeo/multiprompt", "Chat")
+        val dup = MultibotGitHubRepoSummary("other/multiprompt", "https://github.com/other/multiprompt", "Dup")
+        val existing = MultibotGitHubRepoSummary("owner/taken", "https://github.com/owner/taken", "Taken")
+        val invalid = MultibotGitHubRepoSummary("owner/.hidden", "https://github.com/owner/.hidden", "Bad")
+        val listed = ProjectCreate.unclonedGitHubRepos(
+            existingPaths = listOf("/projects/taken"),
+            githubRepos = listOf(valid, dup, existing, invalid),
+        )
+        assertEquals(listOf("multiprompt"), listed.map { it.folder })
+        assertEquals("https://github.com/valentinyeo/multiprompt.git", listed.single().cloneUrl)
+        assertEquals("Chat", listed.single().subtitle)
     }
 }
