@@ -1,6 +1,7 @@
 package dev.multiprompt.companion.data
 
 import android.content.Context
+import dev.multiprompt.companion.voicecall.VoiceTurnPace
 
 class VoiceModeStore(context: Context) {
     private val preferences = context.getSharedPreferences("voice_mode", Context.MODE_PRIVATE)
@@ -19,9 +20,18 @@ class VoiceModeStore(context: Context) {
         preferences.edit().putString(CALL_SPEED, id).apply()
     }
 
+    fun callTurnPaceId(): String = preferences.getString(CALL_TURN_PACE, null)
+        ?.takeIf { it.isNotBlank() }
+        ?: VoiceTurnPace.BALANCED.id
+
+    fun setCallTurnPaceId(id: String) {
+        preferences.edit().putString(CALL_TURN_PACE, id).apply()
+    }
+
     private companion object {
         const val ENABLED = "enabled"
         const val CALL_SPEED = "call_speed"
+        const val CALL_TURN_PACE = "call_turn_pace"
         const val DEFAULT_CALL_SPEED = "s100"
     }
 }

@@ -36,6 +36,27 @@ enum class VoiceSpeed(val id: String, val label: String, val queryValue: String)
     }
 }
 
+enum class VoiceTurnPace(
+    val id: String,
+    val label: String,
+    val baseSilenceMs: Long,
+    val extendedSilenceMs: Long,
+) {
+    SNAPPY("snappy", "Snappy", 750L, 1_050L),
+    BALANCED("balanced", "Balanced", CALL_SILENCE_END_MS.toLong(), 1_650L),
+    PATIENT("patient", "Patient", 1_700L, 2_300L),
+    ;
+
+    fun next(): VoiceTurnPace = entries[(ordinal + 1) % entries.size]
+
+    fun silenceEndMs(speechMs: Long): Long =
+        if (speechMs < CALL_EXTENDED_SPEECH_MS) baseSilenceMs else extendedSilenceMs
+
+    companion object {
+        fun fromId(raw: String?): VoiceTurnPace = entries.firstOrNull { it.id == raw } ?: BALANCED
+    }
+}
+
 enum class VoiceTurnRole {
     USER,
     AGENT,
@@ -50,7 +71,43 @@ sealed interface VoiceCallAction {
     data class HandoffToMain(val summary: String) : VoiceCallAction
 }
 
-data class ParsedVoiceReply(val spoken: String, val actions: List<VoiceCallAction>)
+data class ParsedVoiceReply(
+    val spoken: String,
+    val actions: List<VoiceCallAction>,
+    val waitForUser: Boolean = false,
+)
+
+private const val WAIT_MARKER = "[[WAIT]]"
+private val BREAK_OFF_MARKS = listOf("...", "…", ",", "—", "–", "-")
+private val FILLER_WORDS = setOf("um", "uh", "uhh", "umm", "hmm", "hm", "er", "erm", "like", "well")
+private val CONTINUATION_WORDS = setOf(
+    "and", "or", "but", "so", "because", "if", "when", "while", "although", "though", "that",
+    "which", "who", "where", "with", "for", "to", "of", "in", "on", "at", "about", "like", "um",
+    "uh", "uhh", "umm", "well", "then", "also",
+)
+
+fun isPureFiller(text: String): Boolean {
+    val words = lowerWords(text)
+    return words.size in 1..2 && words.all { it in FILLER_WORDS }
+}
+
+fun looksIncompleteUtterance(text: String): Boolean {
+    if (isPureFiller(text)) return true
+    val trimmed = text.trim()
+    if (trimmed.endsWith("?") || trimmed.endsWith("!")) return false
+    return BREAK_OFF_MARKS.any { trimmed.endsWith(it) } || lowerWords(trimmed).lastOrNull() in CONTINUATION_WORDS
+}
+
+fun stitchContinuation(previous: String, next: String): String {
+    var first = previous.trim()
+    val second = next.trim()
+    if (second.isEmpty()) return first
+    while (true) {
+        val mark = BREAK_OFF_MARKS.firstOrNull { first.endsWith(it) } ?: break
+        first = first.removeSuffix(mark).trimEnd()
+    }
+    return if (first.isEmpty()) second else "$first $second"
+}
 
 data class VoiceSessionContext(
     val id: String,
@@ -124,6 +181,10 @@ object VoiceCallPrompt {
         appendLine("ACTION: SWITCH_SESSION <session_id>")
         appendLine("ACTION: HANDOFF_TO_MAIN | <summary>")
         appendLine("Do not emit an action line otherwise.")
+        appendLine(
+            "If the user's transcript clearly stopped mid-sentence and they seem to be thinking, reply with only " +
+                "$WAIT_MARKER so the call stays quiet and listens for the rest of their thought."
+        )
         appendLine()
         append("User: ${userUtterance.trim()}\nAssistant: ")
     }
@@ -131,15 +192,17 @@ object VoiceCallPrompt {
     fun parseReply(raw: String): ParsedVoiceReply {
         val spokenLines = mutableListOf<String>()
         val actions = mutableListOf<VoiceCallAction>()
+        var waitForUser = false
         for (line in raw.lineSequence()) {
             val rest = stripActionPrefix(line.trim())
             if (rest != null) {
                 parseAction(rest)?.let { actions.add(it) }
                 continue
             }
-            spokenLines.add(line)
+            if (line.contains(WAIT_MARKER)) waitForUser = true
+            spokenLines.add(line.replace(WAIT_MARKER, ""))
         }
-        return ParsedVoiceReply(prepareForSpeech(spokenLines.joinToString("\n")), actions)
+        return ParsedVoiceReply(prepareForSpeech(spokenLines.joinToString("\n")), actions, waitForUser)
     }
 
     private fun stripActionPrefix(line: String): String? {

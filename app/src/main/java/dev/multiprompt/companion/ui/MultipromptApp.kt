@@ -422,6 +422,7 @@ fun MultipromptApp(viewModel: MainViewModel) {
                 onToggleMute = viewModel::toggleVoiceCallMute,
                 onEndCall = viewModel::endVoiceCall,
                 onCycleSpeed = viewModel::cycleVoiceCallSpeed,
+                onCycleTurnPace = viewModel::cycleVoiceCallTurnPace,
                 onFollowCurrentSession = viewModel::followCurrentSessionInVoiceCall,
                 onSendSummary = viewModel::sendVoiceCallSummary,
                 modifier = Modifier.align(Alignment.TopCenter),

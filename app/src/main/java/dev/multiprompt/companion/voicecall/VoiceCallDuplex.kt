@@ -13,7 +13,8 @@ const val TTS_ECHO_LEARN_FRAMES = 20
 const val PRE_ROLL_SAMPLES = 9_600
 const val PRE_ROLL_MS = 400
 const val ONSET_SPEECH_MS = 120
-const val CALL_SILENCE_END_MS = 600
+const val CALL_SILENCE_END_MS = 1_200
+const val CALL_EXTENDED_SPEECH_MS = 3_000L
 const val CALL_MIN_SPEECH_MS = 200
 const val CALL_MAX_UTTERANCE_MS = 30_000
 
@@ -138,7 +139,12 @@ class CallUtteranceTracker {
         speechMs = 0
     }
 
-    fun step(rms: Float, threshold: Float, frameMs: Int): Boolean? {
+    fun step(
+        rms: Float,
+        threshold: Float,
+        frameMs: Int,
+        pace: VoiceTurnPace = VoiceTurnPace.BALANCED,
+    ): Boolean? {
         if (!active) return null
         elapsedMs += frameMs
         if (rms >= threshold) {
@@ -147,7 +153,7 @@ class CallUtteranceTracker {
         } else {
             silenceMs += frameMs
         }
-        if (silenceMs < CALL_SILENCE_END_MS && elapsedMs < CALL_MAX_UTTERANCE_MS) return null
+        if (silenceMs < pace.silenceEndMs(speechMs.toLong()) && elapsedMs < CALL_MAX_UTTERANCE_MS) return null
         active = false
         return speechMs >= CALL_MIN_SPEECH_MS
     }
@@ -156,10 +162,14 @@ class CallUtteranceTracker {
 sealed interface DuplexEvent {
     data class Level(val value: Float) : DuplexEvent
     data object BargeIn : DuplexEvent
+    data class SpeechActive(val active: Boolean) : DuplexEvent
     data class UtteranceReady(val pcm: ByteArray) : DuplexEvent
 }
 
-class DuplexProcessor(private val aec: AecState = AecState.UNKNOWN) {
+class DuplexProcessor(
+    private val aec: AecState = AecState.UNKNOWN,
+    private var turnPace: VoiceTurnPace = VoiceTurnPace.BALANCED,
+) {
     private val noiseFloor = NoiseFloor()
     private val ttsEcho = TtsEchoPeak()
     private var onset = OnsetDetector()
@@ -176,6 +186,10 @@ class DuplexProcessor(private val aec: AecState = AecState.UNKNOWN) {
     fun setSpeaking(speaking: Boolean) {
         this.speaking = speaking
         msIntoReply = 0
+    }
+
+    fun setTurnPace(pace: VoiceTurnPace) {
+        turnPace = pace
     }
 
     fun setMuted(muted: Boolean) {
@@ -237,7 +251,8 @@ class DuplexProcessor(private val aec: AecState = AecState.UNKNOWN) {
         if (!tracker.isOpen && onset.step(rms, FRAME_MS, threshold, msSinceKey, speaking)) {
             tracker.open()
             activePcm = preroll.copyLastPcmBytes(PRE_ROLL_MS)
-            tracker.step(rms, threshold, ONSET_SPEECH_MS)
+            tracker.step(rms, threshold, ONSET_SPEECH_MS, turnPace)
+            signals.add(DuplexEvent.SpeechActive(true))
             if (speaking) {
                 speaking = false
                 msIntoReply = 0
@@ -245,12 +260,16 @@ class DuplexProcessor(private val aec: AecState = AecState.UNKNOWN) {
             }
         } else if (tracker.isOpen) {
             activePcm = activePcm + frame
-            when (tracker.step(rms, threshold, FRAME_MS)) {
+            when (tracker.step(rms, threshold, FRAME_MS, turnPace)) {
                 true -> {
+                    signals.add(DuplexEvent.SpeechActive(false))
                     signals.add(DuplexEvent.UtteranceReady(activePcm))
                     activePcm = ByteArray(0)
                 }
-                false -> activePcm = ByteArray(0)
+                false -> {
+                    signals.add(DuplexEvent.SpeechActive(false))
+                    activePcm = ByteArray(0)
+                }
                 null -> {}
             }
         }
@@ -274,7 +293,7 @@ class DuplexProcessor(private val aec: AecState = AecState.UNKNOWN) {
 
 private data class WordSpan(val text: String, val end: Int)
 
-private fun lowerWords(text: String): List<String> {
+internal fun lowerWords(text: String): List<String> {
     val words = mutableListOf<String>()
     val current = StringBuilder()
     for (ch in text) {

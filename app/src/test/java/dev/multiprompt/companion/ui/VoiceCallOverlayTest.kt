@@ -38,6 +38,7 @@ import dev.multiprompt.companion.voicecall.VoiceCallPhase
 import dev.multiprompt.companion.voicecall.VoiceCallTurn
 import dev.multiprompt.companion.voicecall.VoiceCallUiState
 import dev.multiprompt.companion.voicecall.VoiceSpeed
+import dev.multiprompt.companion.voicecall.VoiceTurnPace
 import dev.multiprompt.companion.voicecall.VoiceTurnRole
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -109,6 +110,7 @@ class VoiceCallOverlayTest {
                         onToggleMute = { calls += "mute" },
                         onEndCall = { calls += "end" },
                         onCycleSpeed = { calls += "speed" },
+                        onCycleTurnPace = { calls += "pace" },
                         onFollowCurrentSession = { calls += "follow" },
                         onSendSummary = { calls += "summary" },
                         modifier = Modifier.align(Alignment.TopCenter),
@@ -191,6 +193,19 @@ class VoiceCallOverlayTest {
     }
 
     @Test
+    fun turnPauseControlShowsThePaceAndCycles() {
+        var state by mutableStateOf(activeState(settingsOpen = true))
+        setOverlay({ state })
+        compose.onNodeWithText("Turn pause").assertIsDisplayed()
+        compose.onNodeWithTag("voice-call-turn-pace").assertIsDisplayed().assertTextEquals("Balanced")
+        compose.onNodeWithTag("voice-call-turn-pace").performClick()
+        compose.runOnIdle { assertEquals(listOf("pace"), calls) }
+
+        state = state.copy(turnPace = VoiceTurnPace.PATIENT)
+        compose.onNodeWithTag("voice-call-turn-pace").assertTextEquals("Patient")
+    }
+
+    @Test
     fun callChatWindowAutoScrollsOnOpenAndOnNewMessages() {
         var state by mutableStateOf(activeState(turns = 25))
         setOverlay({ state })
@@ -233,6 +248,7 @@ class VoiceCallOverlayTest {
                         onToggleMute = {},
                         onEndCall = {},
                         onCycleSpeed = {},
+                        onCycleTurnPace = {},
                         onFollowCurrentSession = {},
                         onSendSummary = {},
                         modifier = Modifier.align(Alignment.TopCenter),

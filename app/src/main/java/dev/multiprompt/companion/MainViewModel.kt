@@ -51,6 +51,7 @@ import dev.multiprompt.companion.voicecall.AndroidVoiceCallAudioRouter
 import dev.multiprompt.companion.voicecall.VoiceCallController
 import dev.multiprompt.companion.voicecall.VoiceCallUiState
 import dev.multiprompt.companion.voicecall.VoiceSpeed
+import dev.multiprompt.companion.voicecall.VoiceTurnPace
 import dev.multiprompt.companion.data.CrashReport
 import dev.multiprompt.companion.model.Workspace
 import dev.multiprompt.companion.dictation.DeepgramDictation
@@ -572,6 +573,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         deepgramApiKey = { dictation.deepgramApiKey() },
         loadSpeed = { VoiceSpeed.fromId(voiceModeStore.callSpeedId()) },
         saveSpeed = { voiceModeStore.setCallSpeedId(it.id) },
+        loadTurnPace = { VoiceTurnPace.fromId(voiceModeStore.callTurnPaceId()) },
+        saveTurnPace = { voiceModeStore.setCallTurnPaceId(it.id) },
         audioRouter = AndroidVoiceCallAudioRouter(app.getSystemService(AudioManager::class.java)),
     )
     val voiceCallState: StateFlow<VoiceCallUiState> = voiceCall.state
@@ -615,6 +618,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleVoiceCallMute() = voiceCall.toggleMute()
 
     fun cycleVoiceCallSpeed() = voiceCall.cycleSpeed()
+
+    fun cycleVoiceCallTurnPace() = voiceCall.cycleTurnPace()
 
     fun toggleVoiceCallDrawer() = voiceCall.toggleDrawer()
 

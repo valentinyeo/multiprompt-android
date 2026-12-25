@@ -68,6 +68,7 @@ internal fun VoiceCallOverlay(
     onToggleMute: () -> Unit,
     onEndCall: () -> Unit,
     onCycleSpeed: () -> Unit,
+    onCycleTurnPace: () -> Unit,
     onFollowCurrentSession: () -> Unit,
     onSendSummary: () -> Unit,
     modifier: Modifier = Modifier,
@@ -114,6 +115,7 @@ internal fun VoiceCallOverlay(
                 state = state,
                 currentSession = currentSession,
                 onCycleSpeed = onCycleSpeed,
+                onCycleTurnPace = onCycleTurnPace,
                 onFollowCurrentSession = onFollowCurrentSession,
             )
         }
@@ -251,6 +253,7 @@ private fun VoiceCallSettings(
     state: VoiceCallUiState,
     currentSession: TmuxSession?,
     onCycleSpeed: () -> Unit,
+    onCycleTurnPace: () -> Unit,
     onFollowCurrentSession: () -> Unit,
 ) {
     val canFollow = currentSession != null &&
@@ -268,26 +271,32 @@ private fun VoiceCallSettings(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Voice speed", style = Kit.Body, color = Kit.Text, modifier = Modifier.weight(1f))
-            Box(
-                Modifier
-                    .testTag("voice-call-speed-btn")
-                    .heightIn(min = PillControlSize)
-                    .kitSurface(Kit.PillShape, Kit.SurfaceRaised)
-                    .clickable(role = Role.Button, onClick = onCycleSpeed)
-                    .padding(horizontal = 14.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(state.speed.label, style = Kit.BodyStrong, color = Kit.Text, maxLines = 1)
-            }
-        }
+        VoiceCallSettingRow("Voice speed", state.speed.label, "voice-call-speed-btn", onCycleSpeed)
+        VoiceCallSettingRow("Turn pause", state.turnPace.label, "voice-call-turn-pace", onCycleTurnPace)
         KitSecondaryButton(
             "Use current session",
             onClick = onFollowCurrentSession,
             modifier = Modifier.fillMaxWidth().testTag("voice-call-follow-btn"),
             enabled = canFollow,
         )
+    }
+}
+
+@Composable
+private fun VoiceCallSettingRow(title: String, value: String, tag: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = Kit.Body, color = Kit.Text, modifier = Modifier.weight(1f))
+        Box(
+            Modifier
+                .testTag(tag)
+                .heightIn(min = PillControlSize)
+                .kitSurface(Kit.PillShape, Kit.SurfaceRaised)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = 14.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(value, style = Kit.BodyStrong, color = Kit.Text, maxLines = 1)
+        }
     }
 }
 
