@@ -1,5 +1,7 @@
 package dev.multiprompt.companion.model
 
+import dev.multiprompt.companion.reader.MultibotGitHubRepoSummary
+
 sealed interface ProjectCreateAction {
     val folder: String
     val label: String
@@ -9,7 +11,7 @@ sealed interface ProjectCreateAction {
         override val label: String get() = "Create $name"
     }
 
-    data class Clone(val name: String, val cloneUrl: String) : ProjectCreateAction {
+    data class Clone(val name: String, val cloneUrl: String, val subtitle: String? = null) : ProjectCreateAction {
         override val folder: String get() = name
         override val label: String get() = "Clone $name"
     }
@@ -67,10 +69,52 @@ object ProjectCreate {
         return if (isValidNewProjectName(folder)) url to folder else null
     }
 
+    fun githubRepoFolderName(repo: MultibotGitHubRepoSummary): String =
+        repo.nameWithOwner.trim().trimEnd('/').substringAfterLast('/').removeSuffix(GIT_SUFFIX)
+
+    fun githubRepoCloneUrl(repo: MultibotGitHubRepoSummary): String {
+        val trimmed = repo.url.trim()
+        if (trimmed.isEmpty()) return "$GITHUB/${repo.nameWithOwner.trim()}$GIT_SUFFIX"
+        return if (trimmed.endsWith(GIT_SUFFIX)) trimmed else "${trimmed.trimEnd('/')}$GIT_SUFFIX"
+    }
+
+    fun githubRepoSubtitle(repo: MultibotGitHubRepoSummary): String {
+        val description = repo.description.trim()
+        if (repo.isPrivate) return if (description.isEmpty()) "Private" else "Private · $description"
+        return description.ifEmpty { repo.nameWithOwner.trim() }
+    }
+
+    fun mergeGitHubRepos(byHost: Map<String, List<MultibotGitHubRepoSummary>>): List<MultibotGitHubRepoSummary> {
+        val merged = linkedMapOf<String, MultibotGitHubRepoSummary>()
+        byHost.values.forEach { repos ->
+            repos.forEach { repo ->
+                val key = repo.nameWithOwner.trim().lowercase()
+                if (key.isNotEmpty()) {
+                    val existing = merged[key]
+                    val newer = existing == null ||
+                        (repo.updatedAt != null && (existing.updatedAt == null || repo.updatedAt > existing.updatedAt))
+                    if (newer) merged[key] = repo
+                }
+            }
+        }
+        return merged.values.sortedWith(
+            compareBy<MultibotGitHubRepoSummary> { it.updatedAt == null }
+                .thenByDescending { it.updatedAt ?: "" }
+                .thenBy { it.nameWithOwner.lowercase() },
+        )
+    }
+
+    private fun githubRepoMatches(repo: MultibotGitHubRepoSummary, tokens: List<String>): Boolean {
+        val name = repo.nameWithOwner.lowercase()
+        val description = repo.description.lowercase()
+        return tokens.all { token -> name.contains(token) || description.contains(token) }
+    }
+
     fun projectCreateActions(
         query: String,
         existingPaths: Collection<String>,
         otherHostRemotes: Map<String, String> = emptyMap(),
+        githubRepos: List<MultibotGitHubRepoSummary> = emptyList(),
     ): List<ProjectCreateAction> {
         val raw = query
         if (raw.isBlank()) return emptyList()
@@ -79,14 +123,50 @@ object ProjectCreate {
             return if (folder in taken) emptyList() else listOf(ProjectCreateAction.Clone(folder, url))
         }
         val needle = raw.trim().lowercase()
-        val clones = otherHostRemotes.entries
+        val remoteClones = otherHostRemotes.entries
             .map { (path, url) -> folderLeaf(path) to url }
             .filter { (folder, _) -> folder !in taken && isValidNewProjectName(folder) }
             .filter { (folder, url) -> parseCloneQuery(url) != null && folder.lowercase().contains(needle) }
             .distinctBy { it.first }
             .map { (folder, url) -> ProjectCreateAction.Clone(folder, url) }
+        val remoteFolders = otherHostRemotes.entries
+            .filter { (_, url) -> parseCloneQuery(url) != null }
+            .map { (path, _) -> folderLeaf(path) }
+            .filter { isValidNewProjectName(it) }
+            .toSet()
+        val tokens = raw.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val repoClones = githubRepos
+            .filter { repo ->
+                val folder = githubRepoFolderName(repo)
+                isValidNewProjectName(folder) && folder !in taken && folder !in remoteFolders
+            }
+            .filter { repo -> githubRepoMatches(repo, tokens) }
+            .distinctBy { githubRepoFolderName(it) }
+            .map { repo ->
+                val folder = githubRepoFolderName(repo)
+                ProjectCreateAction.Clone(folder, githubRepoCloneUrl(repo), githubRepoSubtitle(repo))
+            }
+        val clones = remoteClones + repoClones
         val name = normalizeNewProjectName(raw)
         return if (name != null && name !in taken) clones + ProjectCreateAction.Create(name) else clones
+    }
+
+    fun unclonedGitHubRepos(
+        existingPaths: Collection<String>,
+        otherHostRemotes: Map<String, String>,
+        githubRepos: List<MultibotGitHubRepoSummary>,
+    ): List<ProjectCreateAction.Clone> {
+        val taken = existingPaths.map(::folderLeaf).toSet() + otherHostRemotes.keys.map(::folderLeaf)
+        return githubRepos
+            .filter { repo ->
+                val folder = githubRepoFolderName(repo)
+                isValidNewProjectName(folder) && folder !in taken
+            }
+            .distinctBy { githubRepoFolderName(it) }
+            .map { repo ->
+                val folder = githubRepoFolderName(repo)
+                ProjectCreateAction.Clone(folder, githubRepoCloneUrl(repo), githubRepoSubtitle(repo))
+            }
     }
 
     fun folderLeaf(path: String): String = ProjectDirs.folderName(path)}

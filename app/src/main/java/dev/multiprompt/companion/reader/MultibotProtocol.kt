@@ -72,7 +72,11 @@ object MultibotProtocol {
         data class HelloAck(val protocolVersion: Int, val daemonVersion: String, val hostname: String, val pid: Long, val binaryHash: String) : Event
         data class Pong(val nonce: Long, val serverTimeMs: Long) : Event
         data class Sessions(val sessions: List<MultibotSessionSummary>) : Event
-        data class ProjectDirs(val directories: List<String>, val gitRemotes: Map<String, String> = emptyMap()) : Event
+        data class ProjectDirs(
+            val directories: List<String>,
+            val gitRemotes: Map<String, String> = emptyMap(),
+            val githubRepos: List<MultibotGitHubRepoSummary> = emptyList(),
+        ) : Event
         data class ProjectDirReady(val path: String, val created: Boolean = false, val cloned: Boolean = false) : Event
         data class RepoFavicon(val cwd: String, val hash: String?, val ext: String?, val dataBase64: String?) : Event
         data class SearchResults(val requestId: String, val sessionId: String, val hits: List<MultibotSearchHit>,
@@ -240,7 +244,11 @@ object MultibotProtocol {
             "hello_ack" -> Event.HelloAck(json.getInt("protocol_version"), json.getString("daemon_version"), json.getString("hostname"), json.getLong("pid"), json.optString("binary_hash"))
             "pong" -> Event.Pong(json.getLong("nonce"), json.getLong("server_time_ms"))
             "sessions" -> Event.Sessions(json.objects("sessions", ::summary))
-            "project_dirs" -> Event.ProjectDirs(json.strings("directories"), json.remotes("git_remotes"))
+            "project_dirs" -> Event.ProjectDirs(
+                json.strings("directories"),
+                json.remotes("git_remotes"),
+                json.objects("github_repos", ::githubRepo).filter { it.nameWithOwner.isNotBlank() },
+            )
             "project_dir_ready" -> Event.ProjectDirReady(json.getString("path"), json.optBoolean("created"), json.optBoolean("cloned"))
             "repo_favicon" -> Event.RepoFavicon(json.getString("cwd"), json.string("hash"), json.string("ext"), json.string("data_base64"))
             "search_results" -> Event.SearchResults(json.getString("request_id"), json.getString("session_id"),
@@ -288,6 +296,14 @@ object MultibotProtocol {
             else -> Event.Unknown(event)
         }
     }
+
+    private fun githubRepo(j: JSONObject) = MultibotGitHubRepoSummary(
+        nameWithOwner = j.optString("name_with_owner"),
+        url = j.optString("url"),
+        description = j.optString("description"),
+        isPrivate = j.optBoolean("is_private"),
+        updatedAt = j.string("updated_at"),
+    )
 
     private fun searchHit(j: JSONObject) = MultibotSearchHit(
         messageId = j.getString("message_id"), byteOffset = j.getLong("byte_offset"),
@@ -495,6 +511,14 @@ data class MultibotPermissionPrompt(
     val reason: String? = null,
     val canAllowForSession: Boolean = false,
     val createdAtMs: Long = 0,
+)
+
+data class MultibotGitHubRepoSummary(
+    val nameWithOwner: String,
+    val url: String,
+    val description: String = "",
+    val isPrivate: Boolean = false,
+    val updatedAt: String? = null,
 )
 
 data class MultibotSessionOptions(val model: String? = null, val effort: String? = null, val permission: String? = null) {

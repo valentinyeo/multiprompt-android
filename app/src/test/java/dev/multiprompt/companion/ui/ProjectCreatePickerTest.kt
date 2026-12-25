@@ -16,7 +16,9 @@ import dev.multiprompt.companion.NewSessionMode
 import dev.multiprompt.companion.NewSessionPicker
 import dev.multiprompt.companion.model.HostBackend
 import dev.multiprompt.companion.model.HostProfile
+import dev.multiprompt.companion.model.ProjectCreateAction
 import dev.multiprompt.companion.model.RemoteDirectory
+import dev.multiprompt.companion.reader.MultibotGitHubRepoSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -169,5 +171,52 @@ class ProjectCreatePickerTest {
         show()
         compose.onNodeWithText("multiprompt").assertExists()
         assertNull(created.firstOrNull())
+    }
+
+    private val githubRepo = MultibotGitHubRepoSummary(
+        "valentinyeo/multiprompt",
+        "https://github.com/valentinyeo/multiprompt",
+        "Multi agent chat workspace",
+        true,
+        "2026-11-26T10:00:00Z",
+    )
+
+    private fun pickerWithGitHubRepos(
+        projectPaths: List<String> = listOf("/home/user/projects/multiprompt"),
+    ) = NewSessionPicker(
+        hostId = "host",
+        path = "/home/user/projects",
+        directories = emptyList(),
+        projectPaths = projectPaths,
+        githubRepos = listOf(githubRepo),
+    )
+
+    @Test
+    fun typingAGitHubRepoNameOrDescriptionOffersCloneAndCallsBack() {
+        show(picker = pickerWithGitHubRepos(projectPaths = emptyList()))
+        projectField().performTextInput("chat workspace")
+        compose.onNodeWithTag("new-project-action-clone-multiprompt").performClick()
+        assertEquals(listOf("multiprompt" to "https://github.com/valentinyeo/multiprompt.git"), created)
+        compose.onNodeWithText("Private · Multi agent chat workspace").assertExists()
+    }
+
+    @Test
+    fun alreadyClonedFoldersDoNotDuplicateAsGitHubCloneActions() {
+        show(picker = pickerWithGitHubRepos())
+        projectField().performTextInput("multiprompt")
+        compose.onAllNodesWithTag("new-project-action-clone-multiprompt").assertCountEquals(0)
+    }
+
+    @Test
+    fun emptyQueryBrowsesUnclonedGitHubRepositories() {
+        val picker = pickerWithGitHubRepos(projectPaths = listOf("/home/user/projects/other"))
+        assertEquals(
+            listOf(ProjectCreateAction.Clone("multiprompt", "https://github.com/valentinyeo/multiprompt.git", "Private · Multi agent chat workspace")),
+            ProjectCreatePicker.browseGitHubRepos(picker),
+        )
+        show(picker = picker)
+        compose.onNodeWithText("GITHUB REPOSITORIES").assertExists()
+        compose.onNodeWithTag("new-project-action-clone-multiprompt").performClick()
+        assertEquals(listOf("multiprompt" to "https://github.com/valentinyeo/multiprompt.git"), created)
     }
 }

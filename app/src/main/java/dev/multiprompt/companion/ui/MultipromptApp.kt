@@ -1489,6 +1489,17 @@ internal fun NewSessionFolderScreen(
                     onClick = { if (entry.isRepo) onChoose(full) else onBrowse(full) },
                 )
             }
+            if (canCreate && query.isBlank()) {
+                val githubBrowse = ProjectCreatePicker.browseGitHubRepos(picker)
+                if (githubBrowse.isNotEmpty()) {
+                    item(key = "github-repos-title") { KitSectionLabel("GitHub repositories") }
+                    items(githubBrowse, key = { "gh-${it.folder}" }) { action ->
+                        ProjectCreateRow(action, picker.creatingProject) { clicked ->
+                            ProjectCreatePicker.request(clicked).let { (name, cloneUrl) -> onCreateProject(name, cloneUrl) }
+                        }
+                    }
+                }
+            }
         }
     }
 }

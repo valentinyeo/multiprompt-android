@@ -61,6 +61,8 @@ import dev.multiprompt.companion.reader.UploadedRemoteFile
 import dev.multiprompt.companion.reader.ChatMention
 import dev.multiprompt.companion.reader.HostBackendDetector
 import dev.multiprompt.companion.reader.MentionChat
+import dev.multiprompt.companion.model.ProjectCreate
+import dev.multiprompt.companion.reader.MultibotGitHubRepoSummary
 import dev.multiprompt.companion.reader.MultibotHandoverContext
 import dev.multiprompt.companion.reader.MultibotHarnessChoice
 import dev.multiprompt.companion.reader.MultibotMentions
@@ -295,6 +297,7 @@ data class NewSessionPicker(
     val recentFolders: List<RecentFolder> = emptyList(),
     val projectPaths: List<String> = emptyList(),
     val otherHostGitRemotes: Map<String, String> = emptyMap(),
+    val githubRepos: List<MultibotGitHubRepoSummary> = emptyList(),
     val creatingProject: Boolean = false,
 ) {
     val step: NewSessionStep
@@ -456,14 +459,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val multibotConnections = mutableMapOf<String, Pair<HostProfile, MultibotConnection>>()
     private val multibotProjectDirs = mutableMapOf<String, List<String>>()
     private val multibotGitRemotes = mutableMapOf<String, Map<String, String>>()
+    private val multibotGitHubRepos = mutableMapOf<String, List<MultibotGitHubRepoSummary>>()
 
     private fun recordProjectDirs(hostId: String, event: MultibotProtocol.Event.ProjectDirs) {
         multibotProjectDirs[hostId] = event.directories
         if (event.gitRemotes.isEmpty()) multibotGitRemotes.remove(hostId) else multibotGitRemotes[hostId] = event.gitRemotes
+        if (event.githubRepos.isEmpty()) multibotGitHubRepos.remove(hostId) else multibotGitHubRepos[hostId] = event.githubRepos
+        val mergedRepos = ProjectCreate.mergeGitHubRepos(multibotGitHubRepos)
         _state.update { current ->
-            current.newSession?.takeIf { it.hostId == hostId }?.let { picker ->
-                current.copy(newSession = picker.copy(projectPaths = event.directories, otherHostGitRemotes = otherHostGitRemotes(hostId)))
-            } ?: current
+            val picker = current.newSession ?: return@update current
+            if (picker.hostId == hostId) {
+                current.copy(newSession = picker.copy(
+                    projectPaths = event.directories,
+                    otherHostGitRemotes = otherHostGitRemotes(hostId),
+                    githubRepos = mergedRepos,
+                ))
+            } else {
+                current.copy(newSession = picker.copy(githubRepos = mergedRepos))
+            }
         }
     }
 
@@ -3047,6 +3060,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     recentFolders = it.newSession?.recentFolders.orEmpty(),
                     projectPaths = multibotProjectDirs[hostId].orEmpty(),
                     otherHostGitRemotes = otherHostGitRemotes(hostId),
+                    githubRepos = ProjectCreate.mergeGitHubRepos(multibotGitHubRepos),
                     loading = true,
                 ),
             )
@@ -3065,6 +3079,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     recentFolders = it.newSession?.recentFolders.orEmpty(),
                     projectPaths = multibotProjectDirs[folder.hostId].orEmpty(),
                     otherHostGitRemotes = otherHostGitRemotes(folder.hostId),
+                    githubRepos = ProjectCreate.mergeGitHubRepos(multibotGitHubRepos),
                 ),
                 sessionActionError = null,
             )
