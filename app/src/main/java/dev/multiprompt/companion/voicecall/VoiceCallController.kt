@@ -4,6 +4,7 @@ import dev.multiprompt.companion.dictation.CohereTranscribe
 import dev.multiprompt.companion.model.TmuxSession
 import dev.multiprompt.companion.reader.MultibotProtocol
 import dev.multiprompt.companion.reader.MultibotVoiceTranscriptEntry
+import dev.multiprompt.companion.reader.MultibotVoiceTurnImage
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -135,6 +136,7 @@ class VoiceCallController(
         cwd: String?,
         model: String?,
         effort: String?,
+        images: List<MultibotVoiceTurnImage>,
     ) -> MultibotProtocol.Event.VoiceTurnReply,
     private val sendPromptToSession: suspend (hostId: String, sessionId: String, text: String) -> Result<Unit>,
     private val saveTranscript: suspend (
@@ -145,6 +147,7 @@ class VoiceCallController(
     ) -> Result<MultibotProtocol.Event.VoiceTranscriptSaved>,
     private val sessionsProvider: () -> List<TmuxSession>,
     private val recentMessagesProvider: (hostId: String, sessionId: String) -> List<Pair<String, String>> = { _, _ -> emptyList() },
+    private val loadChatImages: suspend (TmuxSession) -> List<MultibotVoiceTurnImage> = { emptyList() },
     private val cohereApiKey: () -> String? = { null },
     private val deepgramApiKey: () -> String? = { null },
     private val loadSpeed: () -> VoiceSpeed = { VoiceSpeed.S100 },
@@ -329,8 +332,14 @@ class VoiceCallController(
         val context = target?.let { sessionContext(request.hostId, it) }
             ?: VoiceSessionContext(id = request.sessionId, title = request.sessionTitle, working = false, unread = false)
         val others = otherSessions(request.hostId, request.sessionId)
-        val prompt = VoiceCallPrompt.buildPrompt(context, others, request.history, request.utterance)
         val job = scope.launch(start = CoroutineStart.LAZY) {
+            val images = target?.let { chatImages(it) }.orEmpty()
+            val prompt = VoiceCallPrompt.buildPrompt(
+                context.copy(attachedImages = images.mapNotNull { it.label }),
+                others,
+                request.history,
+                request.utterance,
+            )
             val outcome: Result<MultibotProtocol.Event.VoiceTurnReply> = try {
                 Result.success(
                     voiceTurn(
@@ -341,6 +350,7 @@ class VoiceCallController(
                         cwd,
                         request.agentModel.wireModel,
                         request.agentModel.wireEffort,
+                        images,
                     ),
                 )
             } catch (cancelled: CancellationException) {
@@ -358,6 +368,12 @@ class VoiceCallController(
             turnJob = job
         }
         job.start()
+    }
+
+    private suspend fun chatImages(session: TmuxSession): List<MultibotVoiceTurnImage> {
+        val images = runCatching { loadChatImages(session) }.getOrDefault(emptyList())
+        currentCoroutineContext().ensureActive()
+        return images
     }
 
     private fun clearHold() {

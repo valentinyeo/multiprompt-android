@@ -134,6 +134,7 @@ data class VoiceSessionContext(
     val working: Boolean,
     val unread: Boolean,
     val recentMessages: List<Pair<String, String>> = emptyList(),
+    val attachedImages: List<String> = emptyList(),
 )
 
 object VoiceCallPrompt {
@@ -166,6 +167,9 @@ object VoiceCallPrompt {
         appendLine(
             "Use them to inspect files, code, docs, or configs and answer questions yourself instead of handing them off."
         )
+        appendLine(
+            "When screenshots from the main chat are attached, look at them directly and answer questions about what they show."
+        )
         appendLine()
         appendLine("Target session: \"${target.title.trim()}\" (id: ${target.id.trim()}) - ${sessionStatus(target)}.")
         if (target.recentMessages.isEmpty()) {
@@ -174,6 +178,12 @@ object VoiceCallPrompt {
         } else {
             appendLine("Recent messages in target session:")
             for ((role, text) in target.recentMessages) appendLine("- ${role.trim()}: ${text.trim()}")
+            appendLine()
+        }
+        if (target.attachedImages.isNotEmpty()) {
+            appendLine(
+                "Attached screenshots from the main chat (shown in order above): ${target.attachedImages.joinToString("; ")}."
+            )
             appendLine()
         }
         if (otherSessions.isEmpty()) {

@@ -333,12 +333,13 @@ class MultibotConnection internal constructor(
         cwd: String? = null,
         model: String? = null,
         effort: String? = null,
+        images: List<MultibotVoiceTurnImage> = emptyList(),
     ): MultibotProtocol.Event.VoiceTurnReply {
         val deferred = CompletableDeferred<MultibotProtocol.Event.VoiceTurnReply>()
         voiceTurns[requestId] = deferred
         try {
             requestLock.withLock {
-                write(connect(), MultibotProtocol.Request.VoiceTurn(requestId, targetSessionId, prompt, cwd, model, effort))
+                write(connect(), MultibotProtocol.Request.VoiceTurn(requestId, targetSessionId, prompt, cwd, model, effort, images))
             }
             return withTimeout(timeoutMs) { deferred.await() }
         } finally {
