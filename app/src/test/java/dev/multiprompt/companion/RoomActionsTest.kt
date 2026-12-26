@@ -117,21 +117,23 @@ class RoomActionsTest {
     @Test fun sendingGoesStraightToTheDaemonAndClearsTheSendingFlag() {
         model.openRoom("r-1")
         advance(50)
-        model.sendRoomMessage("hello @design")
+        model.sendRoomMessage("/review hello @design")
         advance(50)
-        assertTrue(calls.contains("post:r-1:hello @design"))
+        assertTrue(calls.contains("post:r-1:/review hello @design"))
         assertTrue(!state.value.roomSending)
         assertEquals(1, state.value.roomSent)
+        assertEquals(1, model.slashSkillUsage.usage.value.getValue("review").count)
     }
 
     @Test fun aFailedSendClearsTheSendingFlagAndExplainsItself() {
         model.openRoom("r-1")
         advance(50)
         failure = dev.multiprompt.companion.room.RoomFailure("room_request_failed")
-        model.sendRoomMessage("hello")
+        model.sendRoomMessage("/review hello")
         advance(50)
         assertTrue(!state.value.roomSending)
         assertNotNull(state.value.roomEventsError)
+        assertTrue(model.slashSkillUsage.usage.value.isEmpty())
     }
 
     @Test fun closingTheRoomClearsTheThreadButKeepsTheList() {

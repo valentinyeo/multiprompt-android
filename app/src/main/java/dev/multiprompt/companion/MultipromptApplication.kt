@@ -9,6 +9,7 @@ import dev.multiprompt.companion.data.SessionReadStore
 import dev.multiprompt.companion.data.SessionCacheStore
 import dev.multiprompt.companion.data.DissolvedSessionStore
 import dev.multiprompt.companion.data.CrashReportStore
+import dev.multiprompt.companion.data.SlashSkillUsageStore
 import dev.multiprompt.companion.data.WorkspaceStore
 import dev.multiprompt.companion.dictation.DeepgramDictation
 import dev.multiprompt.companion.security.SecretStore
@@ -47,6 +48,7 @@ class MultipromptApplication : Application() {
     val dissolvedSessionStore by lazy { DissolvedSessionStore(this) }
     val crashReportStore by lazy { CrashReportStore(this) }
     val workspaceStore by lazy { WorkspaceStore(this) }
+    val slashSkillUsageStore by lazy { SlashSkillUsageStore(this) }
     val secretStore by lazy { SecretStore(this) }
     val chatHistoryCache by lazy { ChatHistoryCache(File(filesDir, "chat-history")) }
     val messageJournal by lazy { dev.multiprompt.companion.reader.MessageJournal(getSharedPreferences("shared-message-journal", MODE_PRIVATE)) }
