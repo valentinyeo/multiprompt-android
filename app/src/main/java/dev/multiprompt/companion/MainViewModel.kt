@@ -81,6 +81,8 @@ import dev.multiprompt.companion.reader.MultibotRestart
 import dev.multiprompt.companion.reader.MultibotRewind
 import dev.multiprompt.companion.reader.MultibotSearchHit
 import dev.multiprompt.companion.reader.MultibotVoiceTurnImage
+import dev.multiprompt.companion.reader.hubVersionNotice
+import dev.multiprompt.companion.reader.userMessage
 import dev.multiprompt.companion.reader.ReaderStatus
 import dev.multiprompt.companion.reader.RepoFaviconCache
 import dev.multiprompt.companion.reader.RestartNewest
@@ -608,7 +610,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }.onSuccess { saved ->
                 voiceTranscripts.record(hostId, saved)
             }.onFailure { failure ->
-                val reason = failure.message ?: "connection closed"
+                val reason = failure.userMessage() ?: "connection closed"
                 _state.update { it.copy(sessionActionError = "Could not save the voice call transcript: $reason") }
             }
         },
@@ -756,7 +758,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             } catch (cancelled: CancellationException) { throw cancelled }
                             catch (failure: Exception) {
                                 val quiet = failure is MultibotDisconnected && _state.value.sessions.any { it.hostId == host.id }
-                                if (!quiet) _state.update { it.copy(hostErrors = it.hostErrors + (host.id to (failure.message ?: "Multibot daemon disconnected"))) }
+                                if (!quiet) _state.update { it.copy(hostErrors = it.hostErrors + (host.id to (failure.userMessage() ?: "Multibot daemon disconnected"))) }
                                 delay(3_000)
                             } finally {
                                 withContext(kotlinx.coroutines.NonCancellable) { kotlinx.coroutines.withTimeoutOrNull(2_000) { runCatching { connection.unwatchDirectory() } } }
@@ -1349,7 +1351,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { roomAccess.post(host, accountId, roomId, text) }
                 .onFailure { failure ->
                     val code = (failure as? dev.multiprompt.companion.room.RoomFailure)?.code
-                    _state.update { it.copy(roomSending = false, roomEventsError = roomSendError(code)) }
+                    _state.update { it.copy(roomSending = false, roomEventsError = failure.hubVersionNotice() ?: roomSendError(code)) }
                     return@launch
                 }
             slashSkillUsage.record(SlashSkillFrecency.extractSentSlashCommands(text))
@@ -1379,7 +1381,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(roomEventsLoading = true, roomEventsError = null) }
         viewModelScope.launch {
             val page = runCatching { roomAccess.page(host, accountId, roomId) }.getOrElse { failure ->
-                _state.update { it.copy(roomEventsLoading = false, roomEventsError = failure.message ?: "Could not load room messages") }
+                _state.update { it.copy(roomEventsLoading = false, roomEventsError = failure.userMessage() ?: "Could not load room messages") }
                 return@launch
             }
             _state.update { state ->
@@ -1451,7 +1453,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     openRoom(created.id)
                 }
                 .onFailure { failure ->
-                    _state.update { it.copy(roomEditorSaving = false, roomEditorError = failure.message ?: "Could not create the room") }
+                    _state.update { it.copy(roomEditorSaving = false, roomEditorError = failure.userMessage() ?: "Could not create the room") }
                 }
         }
     }
@@ -1480,7 +1482,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 .onFailure { failure ->
-                    _state.update { it.copy(roomEditorSaving = false, roomEditorError = failure.message ?: "Could not save the room") }
+                    _state.update { it.copy(roomEditorSaving = false, roomEditorError = failure.userMessage() ?: "Could not save the room") }
                 }
         }
     }
@@ -1504,7 +1506,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 .onFailure { failure ->
-                    _state.update { it.copy(roomEditorSaving = false, roomEditorError = failure.message ?: "Could not delete the room") }
+                    _state.update { it.copy(roomEditorSaving = false, roomEditorError = failure.userMessage() ?: "Could not delete the room") }
                 }
         }
     }
@@ -2186,7 +2188,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (killProcess && _state.value.readerSession?.let { it.hostId == session.hostId && it.name == session.name } == true) closeReader()
                 refresh()
             }.onFailure { failure ->
-                _state.update { it.copy(sessionActionError = failure.message ?: "Could not update the session") }
+                _state.update { it.copy(sessionActionError = failure.userMessage() ?: "Could not update the session") }
             }
         }
     }
@@ -2482,6 +2484,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val host = _state.value.hosts.firstOrNull { it.id == session.hostId } ?: return
         if (!session.isMultibot || session.multibotAgent == "shell") return
         viewModelScope.launch {
+            _state.update { it.copy(sessionActionError = null) }
             val notice = try {
                 val saved = multibotConnection(host).setProactive(session, proactive, runNow).session.proactive
                 fun updated(chat: TmuxSession) =
@@ -2491,6 +2494,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 proactiveNotice(session, proactive, runNow)
             } catch (failure: Exception) {
                 if (failure is CancellationException && failure !is kotlinx.coroutines.TimeoutCancellationException) throw failure
+                failure.hubVersionNotice()?.let { hubNotice ->
+                    _state.update { it.copy(sessionActionError = hubNotice) }
+                    return@launch
+                }
                 (failure as? MultibotProtocol.DaemonError)?.message ?: "Could not update proactive mode. Check the connection and try again."
             }
             Toast.makeText(getApplication(), notice, Toast.LENGTH_LONG).show()
@@ -2525,7 +2532,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         sessionCache.save(host.id, _state.value.sessions.filter { it.hostId == host.id })
                         refresh()
                     }
-                    .onFailure { failure -> _state.update { it.copy(sessionActionError = failure.message ?: "Could not rename the session") } }
+                    .onFailure { failure -> _state.update { it.copy(sessionActionError = failure.userMessage() ?: "Could not rename the session") } }
             }
             return null
         }
@@ -2892,7 +2899,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                _state.update { it.copy(sessionActionError = failure.message ?: RESTART_FAILED) }
+                _state.update { it.copy(sessionActionError = failure.userMessage() ?: RESTART_FAILED) }
             }
         }
     }
@@ -2939,7 +2946,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                val message = failure.message ?: "Could not rewind chat"
+                val message = failure.userMessage() ?: "Could not rewind chat"
                 _state.update { it.copy(sessionActionError = message) }
                 Toast.makeText(getApplication(), message, Toast.LENGTH_SHORT).show()
             }
@@ -2976,7 +2983,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (problem: Exception) {
-                    deliverError = deliverError ?: "Could not deliver to ${target.label}: ${problem.message ?: "connection closed"}"
+                    deliverError = deliverError ?: "Could not deliver to ${target.label}: ${problem.userMessage() ?: "connection closed"}"
                 }
             }
             deliverError?.let { Toast.makeText(getApplication(), it, Toast.LENGTH_LONG).show() }
@@ -3373,8 +3380,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     refresh()
                 }
                 .onFailure { throwable ->
-                    val reason = (throwable as? MultibotProtocol.DaemonError)?.message
-                        ?: throwable.message
+                    val reason = throwable.userMessage()
                         ?: "Could not create the session"
                     _state.update { it.copy(creatingSession = false, sessionActionError = reason) }
                 }
@@ -3479,8 +3485,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                val reason = (failure as? MultibotProtocol.DaemonError)?.message
-                    ?: failure.message
+                val reason = failure.userMessage()
                     ?: "Could not create project folder"
                 _state.update {
                     val open = it.newSession?.takeIf(NewSessionPicker::creatingProject) ?: return@update it

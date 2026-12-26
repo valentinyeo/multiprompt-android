@@ -1,0 +1,1 @@
+Show plain-English update notice when a server hub is older than the app

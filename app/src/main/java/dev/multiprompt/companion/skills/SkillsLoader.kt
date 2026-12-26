@@ -1,5 +1,6 @@
 package dev.multiprompt.companion.skills
 
+import dev.multiprompt.companion.reader.userMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
@@ -31,7 +32,7 @@ object SkillsLoader {
     }
 
     fun describe(failure: Exception): String {
-        val reason = failure.message?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim().orEmpty().take(200)
+        val reason = failure.userMessage()?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim().orEmpty().take(200)
         return if (reason.isEmpty()) "Could not load skills (tap to retry)" else "Could not load skills: $reason (tap to retry)"
     }
 }

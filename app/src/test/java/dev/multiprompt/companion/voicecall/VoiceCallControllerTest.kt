@@ -928,6 +928,25 @@ class VoiceCallControllerTest {
     }
 
     @Test
+    fun olderHubNoticeReplacesTheRawVoiceError() {
+        val live = session()
+        val notice = "Voice mode needs a newer contabo hub. Update or restart the server hub, then retry."
+        val call = controller(
+            sessions = listOf(live),
+            voiceTurn = { _, _, _, _, _, _, _, _ ->
+                throw MultibotProtocol.DaemonError("bad_request", "unknown variant `voice_turn`", notice)
+            },
+        )
+        try {
+            assertTrue(call.start(live))
+            call.submitUtterance("Are you there?")
+            assertEquals(notice, call.state.value.error)
+        } finally {
+            call.close()
+        }
+    }
+
+    @Test
     fun endResetsStateAndReleasesAudio() {
         val live = session()
         val recorder = FakeRecorder()

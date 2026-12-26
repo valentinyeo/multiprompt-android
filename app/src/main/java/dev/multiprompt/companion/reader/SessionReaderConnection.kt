@@ -497,8 +497,8 @@ class SessionReaderConnection(
             if (accepted.queueId == null) _state.update { it.copy(working = true) }
             PromptAdmission.Recorded(clientRequestId)
         } catch (rejected: MultibotProtocol.DaemonError) {
-            _state.update { it.copy(failedActions = it.failedActions + 1, actionError = rejected.message) }
-            PromptAdmission.Rejected(rejected.message)
+            _state.update { it.copy(failedActions = it.failedActions + 1, actionError = rejected.userMessage()) }
+            PromptAdmission.Rejected(rejected.userMessage() ?: MultibotProtocol.UNKNOWN_DELIVERY)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (timeout: TimeoutCancellationException) {
@@ -526,6 +526,7 @@ class SessionReaderConnection(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
+            failure.hubVersionNotice()?.let { notice -> _state.update { it.copy(actionError = notice) } }
             return QueuedEdit.Outcome.TooLate
         }
         when (queuedCancelOutcome(cancelled)) {
@@ -611,7 +612,7 @@ class SessionReaderConnection(
                 throw cancelledException
             } catch (failure: Exception) {
                 history.recordQueued(prompt.queueId, prompt.text)
-                _state.update { it.copy(failedActions = it.failedActions + 1, actionError = failure.message ?: MultibotProtocol.UNKNOWN_DELIVERY) }
+                _state.update { it.copy(failedActions = it.failedActions + 1, actionError = failure.userMessage() ?: MultibotProtocol.UNKNOWN_DELIVERY) }
             }
         }
         return true
@@ -665,9 +666,9 @@ class SessionReaderConnection(
             } catch (cancelledException: CancellationException) {
                 throw cancelledException
             } catch (rejected: MultibotProtocol.DaemonError) {
-                _state.update { it.copy(actionError = rejected.message) }
+                _state.update { it.copy(actionError = rejected.userMessage()) }
             } catch (failure: Exception) {
-                _state.update { it.copy(actionError = failure.message ?: "Could not cancel the queued message") }
+                _state.update { it.copy(actionError = failure.userMessage() ?: "Could not cancel the queued message") }
             }
         }
         return true
@@ -833,9 +834,9 @@ class SessionReaderConnection(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (rejected: MultibotProtocol.DaemonError) {
-                _state.update { it.copy(failedActions = it.failedActions + 1, actionError = rejected.message) }
+                _state.update { it.copy(failedActions = it.failedActions + 1, actionError = rejected.userMessage()) }
             } catch (failure: Exception) {
-                _state.update { it.copy(failedActions = it.failedActions + 1, actionError = failure.message ?: PERMISSION_NOT_SENT) }
+                _state.update { it.copy(failedActions = it.failedActions + 1, actionError = failure.userMessage() ?: PERMISSION_NOT_SENT) }
             } finally {
                 _state.update { it.copy(respondingPermissionId = it.respondingPermissionId?.takeIf { id -> id != prompt.requestId }) }
             }
@@ -861,9 +862,9 @@ class SessionReaderConnection(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (rejected: MultibotProtocol.DaemonError) {
-                _state.update { it.copy(failedActions = it.failedActions + 1, actionError = rejected.message) }
+                _state.update { it.copy(failedActions = it.failedActions + 1, actionError = rejected.userMessage()) }
             } catch (failure: Exception) {
-                _state.update { it.copy(failedActions = it.failedActions + 1, actionError = failure.message ?: "Could not stop the turn") }
+                _state.update { it.copy(failedActions = it.failedActions + 1, actionError = failure.userMessage() ?: "Could not stop the turn") }
             } finally {
                 _state.update { it.copy(sending = false) }
             }

@@ -6961,15 +6961,15 @@ internal fun DismissibleError(
     Row(
         Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.errorContainer)
+            .kitSurface(Kit.CardShape, Kit.Surface)
             .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             message,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onErrorContainer,
-            maxLines = 1,
+            color = Kit.Danger,
+            maxLines = 5,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )

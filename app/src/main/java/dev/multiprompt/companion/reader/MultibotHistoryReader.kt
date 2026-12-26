@@ -106,7 +106,7 @@ class MultibotHistoryReader(
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
-                        val message = failure.message ?: "Multibot daemon disconnected"
+                        val message = failure.userMessage() ?: "Multibot daemon disconnected"
                         _state.update { it.copy(connected = false, retrying = true, connectionError = message) }
                         onStatus(ReaderStatus.Failed(message))
                         withTimeoutOrNull(3_000) { wake.receive() }
@@ -170,7 +170,7 @@ class MultibotHistoryReader(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            _state.update { it.copy(olderError = failure.message ?: OLDER_FAILED) }
+            _state.update { it.copy(olderError = failure.userMessage() ?: OLDER_FAILED) }
             return false
         } finally {
             _state.update { it.copy(loadingOlder = false) }

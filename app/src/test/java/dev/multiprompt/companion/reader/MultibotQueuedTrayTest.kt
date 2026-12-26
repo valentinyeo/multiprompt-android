@@ -240,6 +240,28 @@ class MultibotQueuedTrayTest {
         } finally { lease.close(); reader.close(); connection.close() }
     }
 
+    @Test fun deleteOnAnOlderHubShowsThePlainVersionNoticeAndKeepsTheRow(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000, hostLabel = "contabo", appVersion = "0.9.1")
+        val session = MultibotSessionSummary("s", "claude", "Demo", "/repo", "/p.jsonl", 1000, false).toTmuxSession("h")
+        val reader = reader(connection, session)
+        val lease = reader.observe(pane = false)
+        try {
+            reader.start()
+            val chat = reader.chatHistory(AgentKind.CLAUDE, "/repo")
+            transport.next("watch_session")
+            transport.emit("""{"event":"history","session_id":"s","messages":[]}""")
+            withTimeout(5_000) { chat.state.first { it.loaded } }
+            (chat as MultibotHistoryReader).recordQueued("q-8", "Keep me")
+            assertTrue(reader.cancelQueuedPrompt(MultibotQueuedPrompt("q-8", "Keep me")))
+            transport.next("cancel_queued_prompt")
+            transport.emit("""{"event":"error","code":"bad_request","message":"Invalid request JSON: unknown variant `cancel_queued_prompt`, expected `ping`"}""")
+            val shown = withTimeout(5_000) { reader.state.first { it.actionError != null } }.actionError.orEmpty()
+            assertTrue(shown.startsWith("Prompt queue controls needs a newer contabo hub (running v"))
+            assertEquals(listOf("q-8"), chat.state.value.history.multibotQueued.map { it.queueId })
+        } finally { lease.close(); reader.close(); connection.close() }
+    }
+
     @Test fun deleteClearsTheGhostRowWhenTheDaemonCannotFindIt(): Unit = runBlocking {
         val transport = Transport()
         val connection = MultibotConnection("h", { transport }, 5_000)
