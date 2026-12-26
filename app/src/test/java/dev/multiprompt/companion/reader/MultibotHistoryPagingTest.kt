@@ -1,12 +1,14 @@
 package dev.multiprompt.companion.reader
 
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -146,6 +148,112 @@ class MultibotHistoryPagingTest {
             gate.close()
             connection.close()
         }
+    }
+
+    private fun withReader(timeoutMs: Long = 5_000, body: suspend (Transport, MultibotHistoryReader) -> Unit): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, timeoutMs)
+        val gate = ChatPollGate()
+        val reader = MultibotHistoryReader(connection, session, gate, {}, {})
+        try {
+            gate.acquire()
+            transport.next("watch_session")
+            body(transport, reader)
+        } finally {
+            reader.close()
+            gate.close()
+            connection.close()
+        }
+    }
+
+    private fun toolMessage(id: String) =
+        """{"id":"$id","role":"assistant","text":"","blocks":[{"type":"tool_use","call_id":"$id","name":"Read","status":"completed"}]}"""
+
+    private fun textMessages(prefix: String, count: Int) =
+        (1..count).joinToString(",") { """{"id":"$prefix$it","role":"assistant","text":"Reply $prefix$it"}""" }
+
+    private suspend fun Transport.page(messages: String, oldest: Long, latest: Long, more: Boolean = true) = emit(
+        """{"event":"history","session_id":"same","messages":[$messages],"oldest_offset":$oldest,"latest_offset":$latest,"has_more":$more,"probe_sha256":"probe"}""",
+    )
+
+    @Test fun aSparseChatBackfillsSixPagesWithoutScrollingAndThenStops() = withReader { transport, reader ->
+        transport.page(toolMessage("tail"), 9_000, 10_000)
+        repeat(6) { index ->
+            val before = 9_000L - index * 1_000L
+            assertEquals(before, transport.next("read_history").getLong("before_offset"))
+            transport.page(toolMessage("page$index"), before - 1_000, before)
+        }
+        withTimeout(5_000) { reader.state.first { it.history.start == 3_000L && !it.loadingOlder } }
+        delay(500)
+        assertTrue(transport.requests.tryReceive().isFailure)
+        assertTrue(reader.state.value.history.more)
+        reader.requestOlder()
+        assertEquals(3_000L, transport.next("read_history").getLong("before_offset"))
+    }
+
+    @Test fun backfillStopsOnceTwentyFiveMessagesAreReadable() = withReader { transport, reader ->
+        transport.page(textMessages("t", 5) + "," + toolMessage("tool"), 900, 1_000)
+        transport.next("read_history")
+        transport.page(textMessages("a", 20), 800, 900)
+        withTimeout(5_000) { reader.state.first { it.history.start == 800L && !it.loadingOlder } }
+        delay(500)
+        assertTrue(transport.requests.tryReceive().isFailure)
+        assertNull(reader.state.value.olderError)
+    }
+
+    @Test fun aFullFirstPageDoesNotBackfill() = withReader { transport, reader ->
+        transport.page(textMessages("t", 25), 900, 1_000)
+        withTimeout(5_000) { reader.state.first { it.loaded } }
+        delay(300)
+        assertTrue(transport.requests.tryReceive().isFailure)
+        assertFalse(reader.state.value.loadingOlder)
+    }
+
+    @Test fun loadingOlderIsSetDuringTheFetchAndClearedAfterwards() = withReader { transport, reader ->
+        transport.page(textMessages("t", 25), 900, 1_000)
+        withTimeout(5_000) { reader.state.first { it.loaded } }
+        reader.requestOlder()
+        transport.next("read_history")
+        assertTrue(reader.state.value.loadingOlder)
+        transport.page(textMessages("a", 1), 0, 900, more = false)
+        val done = withTimeout(5_000) { reader.state.first { it.history.start == 0L && !it.loadingOlder } }
+        assertFalse(done.history.more)
+        assertNull(done.olderError)
+    }
+
+    @Test fun aTapRecoversAfterTheAutomaticRetriesRunOut() = withReader { transport, reader ->
+        transport.page(textMessages("t", 25), 900, 1_000)
+        withTimeout(5_000) { reader.state.first { it.loaded } }
+        delay(200)
+        reader.nearTop(true)
+        repeat(3) {
+            transport.next("read_history")
+            transport.emit("""{"event":"error","code":"read_failed","message":"Disk busy"}""")
+        }
+        withTimeout(5_000) { reader.state.first { !it.loadingOlder && it.olderError == "Disk busy" } }
+        delay(1_300)
+        assertTrue(transport.requests.tryReceive().isFailure)
+        val failed = reader.state.value
+        assertEquals("Disk busy", failed.olderError)
+        assertNull(failed.connectionError)
+        assertTrue(failed.connected)
+        reader.requestOlder()
+        transport.next("read_history")
+        assertNull(reader.state.value.olderError)
+        transport.page(textMessages("a", 1), 0, 900, more = false)
+        val recovered = withTimeout(5_000) { reader.state.first { it.history.start == 0L && !it.loadingOlder } }
+        assertNull(recovered.olderError)
+        assertEquals(26, recovered.history.messages.size)
+    }
+
+    @Test fun aTimedOutPageShowsAnErrorInsteadOfStoppingSilently() = withReader(timeoutMs = 700) { transport, reader ->
+        transport.page(textMessages("t", 25), 900, 1_000)
+        withTimeout(5_000) { reader.state.first { it.loaded } }
+        reader.requestOlder()
+        transport.next("read_history")
+        val failed = withTimeout(5_000) { reader.state.first { it.olderError != null } }
+        assertEquals("Could not load earlier messages", failed.olderError)
+        withTimeout(5_000) { reader.state.first { !it.loadingOlder } }
     }
 
     @Test fun aReconnectKeepsTheOlderPagesAlreadyLoaded() {

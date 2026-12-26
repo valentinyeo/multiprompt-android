@@ -5,6 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -15,7 +16,23 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.coroutineContext
+
+internal const val MIN_VISIBLE_MESSAGES = 25
+
+internal fun needsSparseBackfill(messages: List<MultibotMessage>): Boolean =
+    messages.count(::isReadable) < MIN_VISIBLE_MESSAGES
+
+private fun isReadable(message: MultibotMessage): Boolean =
+    (message.role == "user" || message.role == "assistant") &&
+        (message.text.isNotBlank() || message.todos.isNotEmpty() || message.blocks.any { block ->
+            when (block) {
+                is MultibotMessageBlock.ToolUse -> false
+                is MultibotMessageBlock.Text -> block.text.isNotBlank()
+                else -> true
+            }
+        })
 
 class MultibotHistoryReader(
     private val connection: MultibotConnection,
@@ -33,6 +50,9 @@ class MultibotHistoryReader(
     override val hostError = MutableStateFlow<String?>(null).asStateFlow()
     private val wake = Channel<Unit>(Channel.CONFLATED)
     @Volatile private var nearTop = false
+    private val manualOlderRequested = AtomicBoolean(false)
+    @Volatile private var autoBackfillPages = 0
+    @Volatile private var stalledStart: Long? = null
 
     init {
         pollGate.launchIn(scope) {
@@ -42,7 +62,7 @@ class MultibotHistoryReader(
                     try {
                         coroutineScope {
                             val pages = launch {
-                                for (unused in wake) loadOlderWhileAtTop()
+                                for (unused in wake) loadOlderPages()
                             }
                             try {
                                 connection.watchSession(session) { event ->
@@ -58,7 +78,7 @@ class MultibotHistoryReader(
                                                 )
                                             }
                                             onWorking(session.multibotWorking)
-                                            if (nearTop) wake.trySend(Unit)
+                                            wake.trySend(Unit)
                                         }
                                         is MultibotProtocol.Event.HistoryAppend -> {
                                             _state.update { it.copy(history = it.history.appendMultibot(event), connected = true, retrying = false, connectionError = null) }
@@ -98,29 +118,62 @@ class MultibotHistoryReader(
         }
     }
 
-    private fun canLoadOlder(): Boolean {
+    private fun nextOlderTrigger(): OlderTrigger? {
         val current = _state.value
-        return nearTop && current.loaded && current.history.more && current.history.start > 0
+        if (!current.loaded) return null
+        val requested = manualOlderRequested.getAndSet(false)
+        val history = current.history
+        return when {
+            !history.more || history.start <= 0 -> null
+            requested -> OlderTrigger.MANUAL
+            history.start == stalledStart -> null
+            nearTop -> OlderTrigger.NEAR_TOP
+            autoBackfillPages < MAX_AUTO_BACKFILL_PAGES && needsSparseBackfill(history.multibotMessages) -> OlderTrigger.BACKFILL
+            else -> null
+        }
     }
 
-    private suspend fun loadOlderWhileAtTop() {
+    private suspend fun loadOlderPages() {
         var consecutiveErrors = 0
-        while (coroutineContext.isActive && canLoadOlder()) {
-            val history = _state.value.history
-            val page = try {
-                connection.readOlderHistory(session, history.start)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                _state.update { it.copy(connectionError = failure.message ?: "Could not load older messages") }
+        while (coroutineContext.isActive) {
+            val trigger = nextOlderTrigger() ?: return
+            if (trigger == OlderTrigger.MANUAL) consecutiveErrors = 0
+            if (trigger == OlderTrigger.BACKFILL) autoBackfillPages++
+            if (loadOlderPage(_state.value.history.start)) {
+                consecutiveErrors = 0
+                delay(PAGE_PAUSE_MS)
+            } else {
                 consecutiveErrors++
                 if (consecutiveErrors > MAX_OLDER_RETRIES) return
                 delay(RETRY_BACKOFF_MS)
-                continue
             }
-            consecutiveErrors = 0
-            _state.update { it.copy(history = it.history.applyMultibot(session.hostId, page, older = true), connectionError = null) }
-            if (_state.value.history.start >= history.start) return
+        }
+    }
+
+    private suspend fun loadOlderPage(start: Long): Boolean {
+        _state.update { it.copy(loadingOlder = true, olderError = null) }
+        try {
+            val page = connection.readOlderHistory(session, start)
+            val advanced = (page.oldestOffset ?: 0L) < start
+            if (!advanced) stalledStart = page.oldestOffset
+            _state.update {
+                if (it.history.start != start) it
+                else it.copy(
+                    history = it.history.applyMultibot(session.hostId, page, older = true),
+                    olderError = if (advanced) null else OLDER_FAILED,
+                )
+            }
+            return true
+        } catch (timeout: TimeoutCancellationException) {
+            _state.update { it.copy(olderError = OLDER_FAILED) }
+            return false
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            _state.update { it.copy(olderError = failure.message ?: OLDER_FAILED) }
+            return false
+        } finally {
+            _state.update { it.copy(loadingOlder = false) }
         }
     }
 
@@ -128,6 +181,11 @@ class MultibotHistoryReader(
     override fun nearTop(value: Boolean) {
         nearTop = value
         if (value) wake.trySend(Unit)
+    }
+
+    override fun requestOlder() {
+        manualOlderRequested.set(true)
+        wake.trySend(Unit)
     }
 
     fun recordQueued(queueId: String, text: String) {
@@ -144,8 +202,13 @@ class MultibotHistoryReader(
 
     override fun close() { scope.cancel() }
 
+    private enum class OlderTrigger { MANUAL, NEAR_TOP, BACKFILL }
+
     private companion object {
         const val RETRY_BACKOFF_MS = 1_000L
         const val MAX_OLDER_RETRIES = 2
+        const val MAX_AUTO_BACKFILL_PAGES = 6
+        const val PAGE_PAUSE_MS = 150L
+        const val OLDER_FAILED = "Could not load earlier messages"
     }
 }

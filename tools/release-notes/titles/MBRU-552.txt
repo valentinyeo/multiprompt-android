@@ -1,0 +1,1 @@
+Show loading and Load earlier controls when scrolling up in long chats
