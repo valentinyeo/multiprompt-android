@@ -1,6 +1,7 @@
 package dev.multiprompt.companion.data
 
 import dev.multiprompt.companion.model.BoardPulse
+import dev.multiprompt.companion.model.MultibotProactiveConfig
 import dev.multiprompt.companion.model.TmuxSession
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -151,6 +152,17 @@ class SessionCacheStoreTest {
 
         val legacy = SessionCacheCodec.decode("h1", """[{"name":"old","multibotSessionId":"s9","multibotAgent":"claude"}]""").single()
         assertNull(legacy.multibotBoardPulse)
+    }
+
+    @Test
+    fun proactiveRoundTripsAndDefaultsWhenMissing() {
+        val proactive = MultibotProactiveConfig(true, 30, "Watch CI", 1L, 2L)
+        val decoded = SessionCacheCodec.decode(
+            "h1",
+            SessionCacheCodec.encode(listOf(session("a").copy(multibotSessionId = "s1", multibotProactive = proactive), session("b"))),
+        ).associateBy { it.name }
+        assertEquals(proactive, decoded.getValue("a").multibotProactive)
+        assertNull(decoded.getValue("b").multibotProactive)
     }
 
     @Test

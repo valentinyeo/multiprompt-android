@@ -1,6 +1,7 @@
 package dev.multiprompt.companion.reader
 
 import dev.multiprompt.companion.model.BoardPulse
+import dev.multiprompt.companion.model.MultibotProactiveConfig
 import dev.multiprompt.companion.model.SessionWorker
 import dev.multiprompt.companion.model.TmuxSession
 import java.io.ByteArrayOutputStream
@@ -52,6 +53,13 @@ object MultibotProtocol {
             val agent: String,
             val sourcePath: String? = null,
             val options: MultibotSessionOptions = MultibotSessionOptions(),
+        ) : Request
+        data class SetProactive(
+            val sessionId: String,
+            val agent: String,
+            val sourcePath: String?,
+            val proactive: MultibotProactiveConfig?,
+            val runNow: Boolean = false,
         ) : Request
         data class ListCommands(val agent: String, val cwd: String? = null) : Request
         data object ListHarnesses : Request
@@ -204,6 +212,13 @@ object MultibotProtocol {
                 request.options.effort?.let { payload.put("effort", it) }
                 request.options.permission?.let { payload.put("permission", it) }
                 json.put("options", payload)
+            }
+            is Request.SetProactive -> {
+                op("set_session_proactive")
+                json.put("session_id", request.sessionId).put("agent", request.agent)
+                request.sourcePath?.takeIf { it.isNotBlank() }?.let { json.put("source_path", it) }
+                request.proactive?.let { json.put("proactive", it.sanitized().toWireJson()) }
+                json.put("run_now", request.runNow)
             }
             is Request.ListCommands -> { op("list_commands"); json.put("agent", request.agent).put("cwd", request.cwd) }
             Request.ListHarnesses -> op("list_harnesses")
@@ -371,6 +386,7 @@ object MultibotProtocol {
             loopArmed = p.optBoolean("loop_armed", false),
             loopName = p.string("loop_name").orEmpty(), loopEvery = p.string("loop_every").orEmpty(),
         ) },
+        proactive = j.optJSONObject("proactive")?.let { MultibotProactiveConfig.fromWireJson(it) },
     )
 
     private fun message(j: JSONObject): MultibotMessage {
@@ -425,6 +441,7 @@ object MultibotProtocol {
         .putOpt("context_tokens", contextTokens).putOpt("context_limit", contextLimit).putOpt("workspace", workspace)
         .putOpt("repo_favicon_hash", repoFaviconHash)
         .putOpt("effective_permission", effectivePermission).putOpt("full_access_disabled", fullAccessDisabled.takeIf { it })
+        .putOpt("proactive", proactive?.toWireJson())
         .put("subworkers", JSONArray().apply { subworkers.forEach { put(it.wire()) } })
 
     private fun MultibotSubworker.wire(): JSONObject = JSONObject()
@@ -482,6 +499,7 @@ data class MultibotSessionSummary(
     val escalation: String? = null, val blockedReason: String? = null,
     val effectivePermission: String? = null, val fullAccessDisabled: Boolean = false,
     val boardPulse: BoardPulse? = null,
+    val proactive: MultibotProactiveConfig? = null,
 ) {
     fun toTmuxSession(hostId: String): TmuxSession = TmuxSession(
         hostId = hostId, name = id, windows = 1, attachedClients = if (shellAttached == true) 1 else 0,
@@ -504,6 +522,7 @@ data class MultibotSessionSummary(
         multibotContextTokens = contextTokens, multibotContextLimit = contextLimit,
         multibotTodosDone = todosDone, multibotTodosTotal = todosTotal,
         multibotBoardPulse = boardPulse,
+        multibotProactive = proactive,
     )
 }
 
@@ -668,6 +687,7 @@ fun TmuxSession.toMultibotSummary(): MultibotSessionSummary = MultibotSessionSum
     todosDone = multibotTodosDone,
     todosTotal = multibotTodosTotal,
     boardPulse = multibotBoardPulse,
+    proactive = multibotProactive,
 )
 
 class LineAccumulator(private val maxLineBytes: Int = 8 * 1024 * 1024) {

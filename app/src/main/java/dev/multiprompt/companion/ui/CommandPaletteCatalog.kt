@@ -1,6 +1,7 @@
 package dev.multiprompt.companion.ui
 
 import dev.multiprompt.companion.BuildConfig
+import dev.multiprompt.companion.model.activeProactive
 
 internal data class PaletteActions(
     val newSession: () -> Unit,
@@ -56,6 +57,7 @@ internal object PaletteIds {
     const val COMPUTER_FULL_SCREEN = "computer-full-screen"
     const val COMPUTER_HIDE = "computer-hide"
     const val VOICE_CALL = "voice-call"
+    const val PROACTIVE_MODE = "proactive-mode"
 }
 
 internal fun globalPaletteCommands(actions: PaletteActions): List<PaletteCommand> = buildList {
@@ -443,6 +445,17 @@ internal fun chatPaletteCommands(
     if (session.isMultibot && session.multibotAgent != "shell") {
         add(
             PaletteCommand(
+                id = PaletteIds.PROACTIVE_MODE,
+                label = "Proactive mode",
+                category = PaletteCategory.CHAT,
+                contexts = setOf(PaletteContext.CHAT),
+                keywords = listOf("proactive", "grokbot", "grok bot", "dots", "duet", "autonomous", "autopilot", "schedule", "heartbeat", "always on", "watch"),
+                detail = session.activeProactive()?.scheduleLabel() ?: "Schedule periodic check-ins",
+                onRun = chat.proactive,
+            ),
+        )
+        add(
+            PaletteCommand(
                 id = "restart-session",
                 label = "Restart session",
                 category = PaletteCategory.CHAT,
@@ -729,6 +742,7 @@ internal data class PaletteChatActions(
     val switchAi: () -> Unit = {},
     val restartEnabled: Boolean = true,
     val restartSession: () -> Unit = {},
+    val proactive: () -> Unit = {},
     val freshStartAvailable: Boolean = false,
     val freshStart: () -> Unit = {},
     val restartNewestAvailable: Boolean = false,

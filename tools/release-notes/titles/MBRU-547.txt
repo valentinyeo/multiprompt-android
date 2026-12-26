@@ -1,0 +1,1 @@
+Add Proactive mode scheduling from the command palette

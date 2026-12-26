@@ -1,6 +1,7 @@
 package dev.multiprompt.companion.reader
 
 import dev.multiprompt.companion.model.HostProfile
+import dev.multiprompt.companion.model.MultibotProactiveConfig
 import dev.multiprompt.companion.model.TmuxSession
 import dev.multiprompt.companion.ssh.SshRepository
 import kotlinx.coroutines.CompletableDeferred
@@ -282,6 +283,24 @@ class MultibotConnection internal constructor(
             options = options,
         )
         requestLock.withLock { write(connect(), wire) }
+    }
+
+    suspend fun setProactive(
+        session: TmuxSession,
+        proactive: MultibotProactiveConfig?,
+        runNow: Boolean = false,
+    ): MultibotProtocol.Event.SessionUpdated {
+        require(session.hostId == hostId && session.isMultibot && session.multibotAgent != "shell")
+        val wire = MultibotProtocol.Request.SetProactive(
+            sessionId = session.multibotSessionId,
+            agent = session.multibotAgent,
+            sourcePath = session.multibotSourcePath.takeIf { it.isNotBlank() },
+            proactive = proactive,
+            runNow = runNow,
+        )
+        return request(wire) {
+            it is MultibotProtocol.Event.SessionUpdated && it.session.id == session.multibotSessionId
+        } as MultibotProtocol.Event.SessionUpdated
     }
 
     suspend fun watchSession(session: TmuxSession, onEvent: (MultibotProtocol.Event) -> Unit) {
