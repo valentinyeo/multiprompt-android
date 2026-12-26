@@ -3,6 +3,7 @@ package dev.multiprompt.companion
 import android.content.Intent
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -20,6 +21,7 @@ import dev.multiprompt.companion.notify.ReplyNotifier
 import dev.multiprompt.companion.ui.MultipromptApp
 import dev.multiprompt.companion.ui.AppTheme
 import dev.multiprompt.companion.ui.MultipromptTheme
+import dev.multiprompt.companion.ui.isNewSessionShortcut
 
 class MainActivity : ComponentActivity() {
 
@@ -56,6 +58,11 @@ class MainActivity : ComponentActivity() {
         handleAuthIntent(intent)
         handleReplyIntent(intent)
         handleOpenUpdate(intent)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (isNewSessionShortcut(androidx.compose.ui.input.key.KeyEvent(event)) && viewModel.startNewSessionFromShortcut()) return true
+        return super.onKeyDown(keyCode, event)
     }
 
     override fun onUserInteraction() {

@@ -18,6 +18,7 @@ import dev.multiprompt.companion.model.HostDraft
 import dev.multiprompt.companion.model.PlanUsage
 import dev.multiprompt.companion.network.NetworkReturnWatcher
 import dev.multiprompt.companion.model.HostProfile
+import dev.multiprompt.companion.model.LauncherScope
 import dev.multiprompt.companion.model.MultibotHarness
 import dev.multiprompt.companion.model.MultibotProactiveConfig
 import dev.multiprompt.companion.model.proactiveNotice
@@ -307,6 +308,9 @@ data class NewSessionPicker(
     val otherHostGitRemotes: Map<String, String> = emptyMap(),
     val githubRepos: List<MultibotGitHubRepoSummary> = emptyList(),
     val creatingProject: Boolean = false,
+    val allHostProjectDirs: Map<String, List<String>> = emptyMap(),
+    val allHostGitRemotes: Map<String, Map<String, String>> = emptyMap(),
+    val initialScope: LauncherScope = LauncherScope.All,
 ) {
     val step: NewSessionStep
         get() = when {
@@ -476,7 +480,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (event.githubRepos.isEmpty()) multibotGitHubRepos.remove(hostId) else multibotGitHubRepos[hostId] = event.githubRepos
         val mergedRepos = ProjectCreate.mergeGitHubRepos(multibotGitHubRepos)
         _state.update { current ->
-            val picker = current.newSession ?: return@update current
+            val picker = current.newSession?.copy(
+                allHostProjectDirs = multibotProjectDirs.toMap(),
+                allHostGitRemotes = multibotGitRemotes.toMap(),
+            ) ?: return@update current
             if (picker.hostId == hostId) {
                 current.copy(newSession = picker.copy(
                     projectPaths = event.directories,
@@ -3107,9 +3114,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 usageByHost = current.hosts.associate { host -> host.id to workspaceStore.pathUsage(host.id) },
             )
         }
-        _state.update { it.copy(newSession = NewSessionPicker(accountWorkspace = it.selectedWorkspaceId?.takeUnless { id -> id == FAVORITES_SPLIT_ID || id == FREQUENT_SPLIT_ID }, recentFolders = recent), sessionActionError = null) }
-        _state.value.hosts.singleOrNull()?.let { host -> chooseNewSessionHost(host.id) }
+        if (_state.value.reader != null) closeReader()
+        _state.update {
+            val workspace = it.selectedWorkspaceId?.takeUnless { id -> id == FAVORITES_SPLIT_ID || id == FREQUENT_SPLIT_ID }
+            it.copy(newSession = launcherPicker(workspace, recent), sessionActionError = null)
+        }
+        val hosts = _state.value.hosts
+        hosts.singleOrNull()?.takeIf { it.backend != HostBackend.MULTIBOT }?.let { host -> chooseNewSessionHost(host.id) }
+        hosts.filter { it.backend == HostBackend.MULTIBOT }.forEach { host ->
+            viewModelScope.launch {
+                runCatching { multibotConnection(host).listProjectDirsWithRemotes() }
+                    .onSuccess { listing -> recordProjectDirs(host.id, listing) }
+            }
+        }
     }
+
+    fun startNewSessionFromShortcut(): Boolean {
+        val current = _state.value
+        if (current.terminal != null) return false
+        if (current.newSession == null || current.reader != null) startNewSession()
+        return true
+    }
+
+    private fun launcherPicker(accountWorkspace: String?, recentFolders: List<RecentFolder>) = NewSessionPicker(
+        accountWorkspace = accountWorkspace,
+        recentFolders = recentFolders,
+        githubRepos = ProjectCreate.mergeGitHubRepos(multibotGitHubRepos),
+        allHostProjectDirs = multibotProjectDirs.toMap(),
+        allHostGitRemotes = multibotGitRemotes.toMap(),
+    )
 
     fun closeNewSession() {
         _state.update { it.copy(newSession = null) }
@@ -3163,9 +3196,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun backToNewSessionFolder() {
         val picker = _state.value.newSession ?: return
-        if (picker.path.isBlank() && picker.recentFolders.isNotEmpty()) {
+        if (picker.path.isBlank()) {
             _state.update {
-                it.copy(newSession = NewSessionPicker(accountWorkspace = picker.accountWorkspace, recentFolders = picker.recentFolders), sessionActionError = null)
+                it.copy(newSession = launcherPicker(picker.accountWorkspace, picker.recentFolders), sessionActionError = null)
             }
             return
         }
@@ -3389,9 +3422,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun createProjectFolder(name: String, cloneUrl: String? = null) {
+        _state.value.newSession?.hostId?.let { hostId -> createProjectFolderOnHost(hostId, name, cloneUrl) }
+    }
+
+    fun createProjectFolderOnHost(hostId: String, name: String, cloneUrl: String? = null) {
         val picker = _state.value.newSession ?: return
         if (picker.creatingProject) return
-        val hostId = picker.hostId ?: return
         val host = _state.value.hosts.firstOrNull { it.id == hostId } ?: return
         if (host.backend != HostBackend.MULTIBOT) return
         _state.update { it.copy(newSession = it.newSession?.copy(creatingProject = true, error = null)) }
@@ -3402,12 +3438,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (ready.path !in cached) multibotProjectDirs[host.id] = (cached + ready.path).distinct().sorted()
                 _state.update {
                     it.copy(
-                        newSession = it.newSession?.copy(
-                            chosenPath = ready.path,
-                            creatingProject = false,
-                            error = null,
-                            projectPaths = multibotProjectDirs[host.id].orEmpty(),
-                        ),
+                        newSession = it.newSession?.let { open ->
+                            if (!open.creatingProject) open else open.copy(
+                                hostId = host.id,
+                                chosenPath = ready.path,
+                                creatingProject = false,
+                                error = null,
+                                projectPaths = multibotProjectDirs[host.id].orEmpty(),
+                                otherHostGitRemotes = otherHostGitRemotes(host.id),
+                                allHostProjectDirs = multibotProjectDirs.toMap(),
+                            )
+                        },
                     )
                 }
             } catch (cancelled: CancellationException) {
@@ -3416,7 +3457,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val reason = (failure as? MultibotProtocol.DaemonError)?.message
                     ?: failure.message
                     ?: "Could not create project folder"
-                _state.update { it.copy(newSession = it.newSession?.copy(creatingProject = false, error = reason)) }
+                _state.update {
+                    val open = it.newSession?.takeIf(NewSessionPicker::creatingProject) ?: return@update it
+                    it.copy(newSession = open.copy(creatingProject = false, error = reason))
+                }
             }
         }
     }
