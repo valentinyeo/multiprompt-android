@@ -657,6 +657,7 @@ private fun AppScreens(
                 viewModel.closeReader()
             },
             onOpenTerminal = { viewModel.openTerminal(readerSession, userInitiated = true) },
+            onOpenInCli = { viewModel.openSessionInCli(readerSession) },
             onFontScaleChanged = { scale -> viewModel.saveReaderFontScale(readerSession, scale) },
             onRename = { name -> viewModel.renameSession(readerSession, name) },
             onRestore = { viewModel.restoreSession(readerSession) },
@@ -3989,6 +3990,7 @@ internal fun ReaderScreen(
     onWake: () -> Unit = {},
     hibernated: Boolean = false,
     onOpenTerminal: () -> Unit,
+    onOpenInCli: () -> Unit = {},
     onFontScaleChanged: (Float) -> Unit,
     onRename: (String) -> String?,
     onDissolve: () -> Unit,
@@ -5214,6 +5216,7 @@ internal fun ReaderScreen(
                             computer = { setComputerOpen(!computerOpen) },
                             terminalAvailable = !session.isMultibot || session.multibotAgent == "shell",
                             terminal = onOpenTerminal,
+                            openInCli = onOpenInCli,
                             fontScale = transcriptZoom,
                             fontSize = { transcriptZoom = onResetFontScale() },
                             forget = onForget,
@@ -6708,6 +6711,7 @@ internal fun TerminalTopBar(
     onShowKeyboard: () -> Unit,
     onDictate: () -> Unit = {},
     dictating: Boolean = false,
+    historyAvailable: Boolean = true,
 ) {
     TopAppBar(
         modifier = Modifier
@@ -6731,8 +6735,10 @@ internal fun TerminalTopBar(
         },
         actions = {
             VersionLabel(onClick = onReleaseNotes)
-            KitRoundButton(onClick = onOpenHistory, icon = Icons.Default.KeyboardArrowUp, description = "Open shell history", modifier = Modifier.minimumInteractiveComponentSize())
-            KitRoundButton(onClick = onLiveView, icon = Icons.Default.KeyboardArrowDown, description = "Back to the live view", modifier = Modifier.minimumInteractiveComponentSize())
+            if (historyAvailable) {
+                KitRoundButton(onClick = onOpenHistory, icon = Icons.Default.KeyboardArrowUp, description = "Open shell history", modifier = Modifier.minimumInteractiveComponentSize())
+                KitRoundButton(onClick = onLiveView, icon = Icons.Default.KeyboardArrowDown, description = "Back to the live view", modifier = Modifier.minimumInteractiveComponentSize())
+            }
             KitRoundButton(onClick = onDictate, icon = if (dictating) Icons.Default.Mic else Icons.Default.MicNone, description = if (dictating) "Stop dictation" else "Dictate into the shell", modifier = Modifier.minimumInteractiveComponentSize())
             KitRoundButton(onClick = onShowKeyboard, icon = Icons.Default.Keyboard, description = "Show keyboard", modifier = Modifier.minimumInteractiveComponentSize())
         },
@@ -6809,7 +6815,7 @@ private fun TerminalScreen(
         topBar = {
             TerminalTopBar(
                 title = title,
-                subtitle = "${connection.tmuxSessionName} · ${statusLabel(status)}",
+                subtitle = "${if (connection.attachesTmux) connection.tmuxSessionName else "CLI"} · ${statusLabel(status)}",
                 onBack = onBack,
                 onReleaseNotes = onReleaseNotes,
                 onOpenHistory = { historyVisible = true },
@@ -6817,6 +6823,7 @@ private fun TerminalScreen(
                 onShowKeyboard = openKeyboard,
                 onDictate = toggleDictation,
                 dictating = dictating,
+                historyAvailable = connection.attachesTmux,
             )
         },
         bottomBar = {
@@ -6892,6 +6899,7 @@ private fun TerminalScreen(
                 onFontSizeChange = onFontSizeChange,
                 contentWidth = maxWidth,
                 onLiveTap = openKeyboard,
+                historyAvailable = connection.attachesTmux,
             ) { liveModifier ->
                 Terminal(
                     terminalEmulator = connection.emulator,

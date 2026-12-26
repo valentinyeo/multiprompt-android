@@ -44,6 +44,29 @@ class DeepWorkProtocolTest {
     }
 
     @Test
+    fun nativeSessionIdSurvivesCacheAndWireAndMayBeMissing() {
+        fun wire(summary: dev.multiprompt.companion.reader.MultibotSessionSummary) = JSONObject(MultibotProtocol.encodeRequest(
+            MultibotProtocol.Request.SwitchHarness(summary, MultibotHarnessChoice("codex", null, "Codex"), MultibotHandoverContext(emptyList())),
+        )).getJSONObject("session")
+        val known = summary(""", "native_session_id":"native-1" """)
+        assertEquals("native-1", known.nativeSessionId)
+        val session = known.toTmuxSession("host")
+        assertEquals("native-1", session.multibotNativeSessionId)
+        val cached = SessionCacheCodec.decode("host", SessionCacheCodec.encode(listOf(session))).single()
+        assertEquals(session, cached)
+        assertEquals("native-1", cached.toMultibotSummary().nativeSessionId)
+        assertEquals("native-1", wire(cached.toMultibotSummary()).getString("native_session_id"))
+
+        for (extra in listOf("", """, "native_session_id":null""")) {
+            val unknown = summary(extra)
+            assertNull(unknown.nativeSessionId)
+            val decoded = SessionCacheCodec.decode("host", SessionCacheCodec.encode(listOf(unknown.toTmuxSession("host")))).single()
+            assertNull(decoded.multibotNativeSessionId)
+            assertFalse(wire(decoded.toMultibotSummary()).has("native_session_id"))
+        }
+    }
+
+    @Test
     fun missingAndNullFieldsKeepOldDaemonsCompatible() {
         for (extra in listOf("", """, "last_turn_origin":null, "waiting_for_permission":null, "escalation":null, "blocked_reason":null""")) {
             val summary = summary(extra)

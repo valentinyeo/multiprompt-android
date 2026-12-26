@@ -35,12 +35,15 @@ class TerminalConnection(
     val tmuxSessionName: String,
     windowColumns: Int = 0,
     windowRows: Int = 0,
+    private val execCommand: String? = null,
 ) : AutoCloseable {
     private val fixedSize = if (windowColumns > 0 && windowRows > 0) {
         TerminalDimensions(rows = windowRows, columns = windowColumns)
     } else {
         null
     }
+
+    val attachesTmux: Boolean get() = execCommand == null
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val keyboard = Channel<ByteArray>(Channel.UNLIMITED)
@@ -81,8 +84,10 @@ class TerminalConnection(
                     ),
                 ) { "The SSH server refused a PTY" }
 
-                val command = TmuxCommands.attach(tmuxSessionName)
-                check(connectedSession.requestExec(command)) { "tmux attach was refused" }
+                val command = execCommand ?: TmuxCommands.attach(tmuxSessionName)
+                check(connectedSession.requestExec(command)) {
+                    if (attachesTmux) "tmux attach was refused" else "The SSH server refused to start the CLI"
+                }
                 _status.value = TerminalStatus.Connected
 
                 launch {
