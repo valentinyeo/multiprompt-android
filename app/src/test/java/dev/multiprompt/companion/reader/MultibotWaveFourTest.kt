@@ -3,6 +3,7 @@ package dev.multiprompt.companion.reader
 import android.app.Application
 import dev.multiprompt.companion.data.SessionCacheCodec
 import dev.multiprompt.companion.data.WorkspaceStore
+import dev.multiprompt.companion.model.MultibotProactiveConfig
 import dev.multiprompt.companion.model.SessionWorker
 import dev.multiprompt.companion.model.Workspace
 import kotlinx.coroutines.CoroutineStart
@@ -148,6 +149,23 @@ class MultibotWaveFourTest {
                 assertEquals(restore.await(), withTimeout(5_000) { restoreEvent.await() })
             }
             Unit
+        } finally { connection.close() }
+    }
+
+    @Test fun setProactiveReturnsTheSavedScheduleOrTheDaemonError(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("host", { transport }, 5_000)
+        val session = summary().toTmuxSession("host")
+        try {
+            val saved = MultibotProactiveConfig(true, 30, "Watch CI", nextRunMs = 9L)
+            val enable = async { connection.setProactive(session, MultibotProactiveConfig(true, 30, "Watch CI"), runNow = true) }
+            assertTrue(transport.next("set_session_proactive").getBoolean("run_now"))
+            transport.emit(JSONObject().put("event", "session_updated").put("session", JSONObject(summaryJson).put("proactive", saved.toWireJson())).toString())
+            assertEquals(saved, enable.await().session.proactive)
+            val rejected = async { runCatching { connection.setProactive(session, null) } }
+            assertFalse(transport.next("set_session_proactive").has("proactive"))
+            transport.emit("""{"event":"error","code":"proactive_failed","message":"disk full"}""")
+            assertEquals("disk full", (rejected.await().exceptionOrNull() as MultibotProtocol.DaemonError).message)
         } finally { connection.close() }
     }
 

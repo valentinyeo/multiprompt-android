@@ -259,6 +259,7 @@ import dev.multiprompt.companion.model.SlashSkillUsage
 import dev.multiprompt.companion.model.HostBackend
 import dev.multiprompt.companion.model.HostDraft
 import dev.multiprompt.companion.model.HostProfile
+import dev.multiprompt.companion.model.MultibotProactiveConfig
 import dev.multiprompt.companion.model.TmuxSession
 import dev.multiprompt.companion.model.DissolvedSession
 import dev.multiprompt.companion.data.CrashReport
@@ -669,6 +670,7 @@ private fun AppScreens(
             onSendCrossSession = { targets, text -> viewModel.sendCrossSession(readerSession, targets, text) },
             slashSkillUsage = viewModel.slashSkillUsage.usage.collectAsState().value,
             onSlashSkillsUsed = { names -> viewModel.slashSkillUsage.record(names) },
+            onSetProactive = { proactive, runNow -> viewModel.setProactive(readerSession, proactive, runNow) },
             onRestartNewest = { viewModel.restartNewest(readerSession) },
             onSessionInteraction = { viewModel.noteSessionInteraction(readerSession) },
             onSessionInput = { viewModel.stampSessionInput(readerSession) },
@@ -3991,6 +3993,7 @@ internal fun ReaderScreen(
     onSendCrossSession: (List<MultibotMentions.Target>, String) -> Unit = { _, _ -> },
     slashSkillUsage: Map<String, SlashSkillUsage> = emptyMap(),
     onSlashSkillsUsed: (Collection<String>) -> Unit = {},
+    onSetProactive: (MultibotProactiveConfig?, Boolean) -> Unit = { _, _ -> },
     onRestartNewest: () -> Unit = {},
     onSessionInteraction: () -> Unit,
     onSessionInput: () -> Unit,
@@ -4049,6 +4052,8 @@ internal fun ReaderScreen(
     val aiStopped = AiStopped.stopped(connection.agent, session.paneCommand, reader.aiRestartRequestedAtMillis, aiClockMillis)
     var workersOpen by remember(session.hostId, session.name) { mutableStateOf(false) }
     if (workersOpen) ActiveWorkersSheet(session.multibotSubworkers, session.multibotWorking) { workersOpen = false }
+    var proactiveOpen by remember(session.hostId, session.name) { mutableStateOf(false) }
+    if (proactiveOpen) ProactiveModeSheet(session.multibotProactive, onSetProactive) { proactiveOpen = false }
     var boardPulseOpen by remember(session.hostId, session.name) { mutableStateOf(false) }
     if (boardPulseOpen) {
         session.multibotBoardPulse?.let { BoardPulseSheet(it) { boardPulseOpen = false } }
@@ -5139,6 +5144,7 @@ internal fun ReaderScreen(
                                 connection.loadHarnesses()
                                 switchAiOpen = true
                             },
+                            proactive = { proactiveOpen = true },
                             restartEnabled = !reader.sending && !working,
                             restartSession = {
                                 if (reader.sending || working) {

@@ -19,6 +19,8 @@ import dev.multiprompt.companion.model.PlanUsage
 import dev.multiprompt.companion.network.NetworkReturnWatcher
 import dev.multiprompt.companion.model.HostProfile
 import dev.multiprompt.companion.model.MultibotHarness
+import dev.multiprompt.companion.model.MultibotProactiveConfig
+import dev.multiprompt.companion.model.proactiveNotice
 import dev.multiprompt.companion.model.AgentHarness
 import dev.multiprompt.companion.model.AgentKind
 import dev.multiprompt.companion.model.TmuxSession
@@ -2428,6 +2430,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         addAccountSession(session, workspace.name)?.let { error -> _state.update { it.copy(accountError = error) } }
+    }
+
+    fun setProactive(session: TmuxSession, proactive: MultibotProactiveConfig?, runNow: Boolean = false) {
+        val host = _state.value.hosts.firstOrNull { it.id == session.hostId } ?: return
+        if (!session.isMultibot || session.multibotAgent == "shell") return
+        viewModelScope.launch {
+            val notice = try {
+                val saved = multibotConnection(host).setProactive(session, proactive, runNow).session.proactive
+                fun updated(chat: TmuxSession) =
+                    if (chat.hostId == host.id && chat.name == session.name) chat.copy(multibotProactive = saved) else chat
+                _state.update { it.copy(sessions = it.sessions.map(::updated), readerSession = it.readerSession?.let(::updated)) }
+                sessionCache.save(host.id, _state.value.sessions.filter { it.hostId == host.id })
+                proactiveNotice(session, proactive, runNow)
+            } catch (failure: Exception) {
+                if (failure is CancellationException && failure !is kotlinx.coroutines.TimeoutCancellationException) throw failure
+                (failure as? MultibotProtocol.DaemonError)?.message ?: "Could not update proactive mode. Check the connection and try again."
+            }
+            Toast.makeText(getApplication(), notice, Toast.LENGTH_LONG).show()
+        }
     }
 
     fun renameSession(session: TmuxSession, requestedName: String): String? {

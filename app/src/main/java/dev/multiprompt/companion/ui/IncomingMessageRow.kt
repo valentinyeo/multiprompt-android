@@ -44,6 +44,7 @@ private val TAGS = listOf(
     Tag("[tests-done]", IncomingKind.CI, "CI"),
     Tag("[verify-done]", IncomingKind.CI, "CI"),
     Tag("[multibot heartbeat]", IncomingKind.SYSTEM, "Heartbeat"),
+    Tag("[multibot proactive]", IncomingKind.SYSTEM, "Proactive"),
 )
 
 private val BOARD_CHECK_PREFIXES = listOf("Work Hypertask Board", "Work the ")

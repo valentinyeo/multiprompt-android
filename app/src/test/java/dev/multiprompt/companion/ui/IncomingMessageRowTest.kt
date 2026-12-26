@@ -42,6 +42,14 @@ class IncomingMessageRowTest {
     }
 
     @Test
+    fun proactiveCheckInIsASystemRow() {
+        val incoming = classifyIncoming("[Message from CLI]: [multibot proactive] check in")!!
+        assertEquals(IncomingKind.SYSTEM, incoming.kind)
+        assertEquals("Proactive", incoming.label)
+        assertEquals("Proactive", classifyIncoming("[multibot proactive] check in")!!.label)
+    }
+
+    @Test
     fun crossSessionSenderDropsTheTrailingId() {
         val incoming = classifyIncoming(
             "[Message from Multi Bot Desktop (3f2a9c1e-8b7d-4e21-9a0f-1c2d3e4f5a6b)]: Can you check the release?",
