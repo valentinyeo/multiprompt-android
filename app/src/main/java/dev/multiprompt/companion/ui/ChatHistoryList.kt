@@ -492,6 +492,7 @@ internal fun ChatHistoryList(
         )
     }
     val fontSize = (14f * fontScale).sp
+    val showLoadOlder = loaded && hasOlder && (onLoadOlder != null || loadingOlder || olderError != null)
     CompositionLocalProvider(LocalChatGalleryOpener provides openGallery) {
     LazyColumn(
         modifier = modifier.fillMaxSize()
@@ -568,7 +569,7 @@ internal fun ChatHistoryList(
                 }
             }
         }
-        if (loaded && hasOlder && (onLoadOlder != null || loadingOlder || olderError != null)) {
+        if (showLoadOlder) {
             item(key = if (visible.isEmpty()) "load-older-empty" else "load-older-history") {
                 Column(
                     Modifier.fillMaxWidth().padding(vertical = 8.dp),
