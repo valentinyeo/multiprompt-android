@@ -1,5 +1,7 @@
 package dev.multiprompt.companion.skills
 
+import dev.multiprompt.companion.model.SlashSkillFrecency
+import dev.multiprompt.companion.model.SlashSkillUsage
 import org.json.JSONArray
 
 data class NativeSkill(val name: String, val description: String, val trigger: String = "/", val source: String = "", val opensInTerminal: Boolean = false)
@@ -182,7 +184,14 @@ object NativeSkills {
         NativeSkill("workflows", "Browse running and completed workflows"),
     )
 
-    fun menu(skills: List<NativeSkill>, query: String, trigger: Char = '/', includeBuiltin: Boolean = true): List<NativeSkill> {
+    fun menu(
+        skills: List<NativeSkill>,
+        query: String,
+        trigger: Char = '/',
+        includeBuiltin: Boolean = true,
+        usage: Map<String, SlashSkillUsage> = emptyMap(),
+        nowMs: Long = System.currentTimeMillis(),
+    ): List<NativeSkill> {
         val seen = mutableSetOf<String>()
         val rows = ArrayList<Pair<NativeSkill, Boolean>>(claudeCommands.size + skills.size)
         if (trigger == '/' && includeBuiltin) {
@@ -203,19 +212,21 @@ object NativeSkills {
                 nameMatch == 1 && command -> 0
                 else -> nameMatch
             }
-            Scored(rank, group, skill)
-        }.sortedWith { left, right ->
-            val byRank = left.rank.compareTo(right.rank)
-            if (byRank != 0) byRank else {
-                val byGroup = left.group.compareTo(right.group)
-                if (byGroup != 0) byGroup else left.skill.name.compareTo(right.skill.name, ignoreCase = true)
-            }
-        }.map { it.skill }
+            val used = usage[SlashSkillFrecency.usageKey(skill.name)]
+            val frecency = used?.let { SlashSkillFrecency.score(it, nowMs) } ?: 0L
+            Scored(rank, frecency, used?.lastUsedMs ?: 0L, group, skill)
+        }.sortedWith(MENU_ORDER).map { it.skill }
     }
 
     private const val NAME_MATCH = 3
 
-    private data class Scored(val rank: Int, val group: Int, val skill: NativeSkill)
+    private data class Scored(val rank: Int, val frecency: Long, val lastUsedMs: Long, val group: Int, val skill: NativeSkill)
+
+    private val MENU_ORDER = compareBy<Scored> { it.rank }
+        .thenByDescending { it.frecency }
+        .thenByDescending { it.lastUsedMs }
+        .thenBy { it.group }
+        .thenBy(String.CASE_INSENSITIVE_ORDER) { it.skill.name }
 
     private fun score(name: String, description: String, query: String): Int? {
         if (query.isEmpty()) return 6

@@ -52,6 +52,7 @@ class ComposerPickerOverlayTest {
     private lateinit var f: SessionActivityFixture
     private lateinit var connection: SessionReaderConnection
 
+    private val usedSkills = mutableListOf<String>()
     private val lastReply = "Bottom reply ready"
     private val designLead = MentionChat("Design lead", "two", hostLabel = "Hetzner")
 
@@ -99,6 +100,7 @@ class ComposerPickerOverlayTest {
                 sessionActionError = null, onClearSessionActionError = {}, onForget = {},
                 onShowEtaAccuracy = {}, onReleaseNotes = {},
                 mentionChats = listOf(designLead),
+                onSlashSkillsUsed = { usedSkills += it },
             )
         }
     }
@@ -147,6 +149,7 @@ class ComposerPickerOverlayTest {
         compose.onNodeWithText("/review-native").performClick()
         settle()
         field.assertTextEquals("hi /review-native ")
+        assertEquals(listOf("review-native"), usedSkills)
         compose.onNodeWithTag("composer-picker").assertDoesNotExist()
     }
 

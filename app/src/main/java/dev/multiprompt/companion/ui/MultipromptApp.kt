@@ -254,6 +254,8 @@ import dev.multiprompt.companion.model.DirectoryRanking
 import dev.multiprompt.companion.model.RecentFolder
 import dev.multiprompt.companion.model.RecentFolders
 import dev.multiprompt.companion.model.SessionFinder
+import dev.multiprompt.companion.model.SlashSkillFrecency
+import dev.multiprompt.companion.model.SlashSkillUsage
 import dev.multiprompt.companion.model.HostBackend
 import dev.multiprompt.companion.model.HostDraft
 import dev.multiprompt.companion.model.HostProfile
@@ -665,6 +667,8 @@ private fun AppScreens(
             onRestartMultibotSession = { session -> viewModel.restartMultibotSession(session) },
             onRewindMultibotMessage = viewModel::rewindMultibotSession,
             onSendCrossSession = { targets, text -> viewModel.sendCrossSession(readerSession, targets, text) },
+            slashSkillUsage = viewModel.slashSkillUsage.usage.collectAsState().value,
+            onSlashSkillsUsed = { names -> viewModel.slashSkillUsage.record(names) },
             onRestartNewest = { viewModel.restartNewest(readerSession) },
             onSessionInteraction = { viewModel.noteSessionInteraction(readerSession) },
             onSessionInput = { viewModel.stampSessionInput(readerSession) },
@@ -3985,6 +3989,8 @@ internal fun ReaderScreen(
     onRestartMultibotSession: (TmuxSession) -> Unit = {},
     onRewindMultibotMessage: ((TmuxSession, String, (String) -> Unit) -> Unit)? = null,
     onSendCrossSession: (List<MultibotMentions.Target>, String) -> Unit = { _, _ -> },
+    slashSkillUsage: Map<String, SlashSkillUsage> = emptyMap(),
+    onSlashSkillsUsed: (Collection<String>) -> Unit = {},
     onRestartNewest: () -> Unit = {},
     onSessionInteraction: () -> Unit,
     onSessionInput: () -> Unit,
@@ -4560,6 +4566,9 @@ internal fun ReaderScreen(
             loadSkills()
         }
     }
+    val recordSentSlashSkills: (String) -> Unit = { text ->
+        onSlashSkillsUsed(SlashSkillFrecency.extractSentSlashCommands(text, pillSkills.map { it.name }.ifEmpty { null }))
+    }
     val routeSlashCommand: (String) -> Boolean = { draftText ->
         val route = if (replyTo != null || imageAttachments.isNotEmpty()) {
             dev.multiprompt.companion.model.SlashCommand.Route.SEND
@@ -4578,6 +4587,7 @@ internal fun ReaderScreen(
             else -> null
         }
         if (pickerSection != null) {
+            recordSentSlashSkills(draftText)
             val piModelSection = !session.isMultibot && session.agent == AgentKind.PI && pickerSection == PiModels.SECTION
             if (piModelSection || (!session.isMultibot && HostChange.sections(connection.hostSettings() != null).any { it.first == pickerSection })) {
                 attachMenuSection = pickerSection
@@ -4615,7 +4625,9 @@ internal fun ReaderScreen(
                     is QueuedEdit.Outcome.TooLate -> dev.multiprompt.companion.reader.PromptAdmission.Rejected(QueuedEdit.TOO_LATE_NOTICE)
                     is QueuedEdit.Outcome.Lost -> dev.multiprompt.companion.reader.PromptAdmission.Rejected(edit.reason)
                 }
-                if (editing != null && sent !is dev.multiprompt.companion.reader.PromptAdmission.Rejected) editingMessageId = null
+                if (sent !is dev.multiprompt.companion.reader.PromptAdmission.Rejected) {
+                    if (editing == null) recordSentSlashSkills(draftText) else editingMessageId = null
+                }
                 when (val admission = sent) {
                     is dev.multiprompt.companion.reader.PromptAdmission.Rejected -> {
                         android.widget.Toast.makeText(context, admission.reason, android.widget.Toast.LENGTH_SHORT).show()
@@ -4697,8 +4709,10 @@ internal fun ReaderScreen(
                     sendDraft(promptField.value.text)
                 } else {
                     val error = onRename(renameTo)
-                    if (error == null) setPrompt("")
-                    else android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_SHORT).show()
+                    if (error == null) {
+                        recordSentSlashSkills(promptField.value.text)
+                        setPrompt("")
+                    } else android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -6308,12 +6322,14 @@ internal fun ReaderScreen(
                 skillsLoading = reader.skillsLoading,
                 skillsError = reader.skillsError,
                 includeBuiltinSkills = !session.isMultibot,
+                slashSkillUsage = slashSkillUsage,
                 shown = !dictationActive,
                 reloadKey = connection,
                 onReloadSkills = reloadSkills,
                 onSkill = { skill ->
                     val field = promptField.value
                     val inserted = NativeSkills.insert(field.text, skill, field.selection.start)
+                    onSlashSkillsUsed(listOf(skill.name))
                     promptField.value = TextFieldValue(inserted.text, selection = TextRange(inserted.cursor.coerceIn(0, inserted.text.length)))
                     promptFocusRequester.requestFocus()
                 },
@@ -7160,6 +7176,7 @@ private fun ComposerPickerOverlay(
     skillsLoading: Boolean,
     skillsError: String?,
     includeBuiltinSkills: Boolean,
+    slashSkillUsage: Map<String, SlashSkillUsage>,
     shown: Boolean,
     reloadKey: Any,
     onReloadSkills: () -> Unit,
@@ -7177,7 +7194,7 @@ private fun ComposerPickerOverlay(
     Box(modifier.fillMaxWidth().testTag("composer-picker")) {
         if (skill != null) {
             NativeSkillPicker(
-                skills = NativeSkills.menu(skills, skill.text, skill.trigger, includeBuiltin = includeBuiltinSkills),
+                skills = NativeSkills.menu(skills, skill.text, skill.trigger, includeBuiltinSkills, slashSkillUsage),
                 loading = skillsLoading,
                 error = skillsError,
                 onRetry = onReloadSkills,

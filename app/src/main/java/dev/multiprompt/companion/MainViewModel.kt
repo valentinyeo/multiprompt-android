@@ -31,6 +31,7 @@ import dev.multiprompt.companion.model.ProjectDirs
 import dev.multiprompt.companion.model.RemoteDirectory
 import dev.multiprompt.companion.model.RefreshMerge
 import dev.multiprompt.companion.model.SessionWake
+import dev.multiprompt.companion.model.SlashSkillFrecency
 import dev.multiprompt.companion.data.UnreadCount
 import dev.multiprompt.companion.room.RoomHosts
 import dev.multiprompt.companion.room.RoomLoadPolicy
@@ -342,6 +343,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val dissolvedStore = app.dissolvedSessionStore
     private val crashReportStore = app.crashReportStore
     private val workspaceStore = app.workspaceStore
+    val slashSkillUsage = app.slashSkillUsageStore
     private val ssh = app.sshRepository
     internal var roomAccess: dev.multiprompt.companion.room.RoomAccess =
         dev.multiprompt.companion.room.RoomService(app, ssh) { host -> multibotConnection(host) }
@@ -1302,6 +1304,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _state.update { it.copy(roomSending = false, roomEventsError = roomSendError(code)) }
                     return@launch
                 }
+            slashSkillUsage.record(SlashSkillFrecency.extractSentSlashCommands(text))
             _state.update { it.copy(roomSending = false, roomSent = it.roomSent + 1) }
             if (roomAccess.native(host)) return@launch
             pollRoomEvents(roomId)
