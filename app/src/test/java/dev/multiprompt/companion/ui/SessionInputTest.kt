@@ -63,6 +63,7 @@ class SessionInputTest {
                     technicalMode = false, onTechnicalModeChanged = {}, sunlightMode = false,
                     onSetAppTheme = {}, onResetFontScale = { 1f }, sessionActionError = null,
                     onClearSessionActionError = {}, onForget = {}, onShowEtaAccuracy = {}, onReleaseNotes = {},
+                    onSlashSkillsUsed = { f.model.slashSkillUsage.record(it) },
                 )
             }
         }
@@ -79,6 +80,16 @@ class SessionInputTest {
             assertEquals(input(), f.model.state.value.accountLayout!!.tabs.first().used)
             assertNull(f.model.state.value.accountLayout!!.tabs.first().visits)
             assertEquals(listOf("hello"), connection.state.value.sentPrompts)
+        }
+    }
+
+    @Test fun sendingATypedSlashSkillCountsItOnce() {
+        render()
+        compose.onNodeWithText("Message ${f.session.displayName}").performTextInput("/compact keep src/main")
+        compose.runOnIdle { assertTrue(f.model.slashSkillUsage.usage.value.isEmpty()) }
+        compose.onNodeWithContentDescription("Send prompt").performClick()
+        compose.runOnIdle {
+            assertEquals(mapOf("compact" to 1), f.model.slashSkillUsage.usage.value.mapValues { it.value.count })
         }
     }
 

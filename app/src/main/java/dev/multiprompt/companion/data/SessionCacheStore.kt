@@ -3,6 +3,7 @@ package dev.multiprompt.companion.data
 import android.content.Context
 import android.content.SharedPreferences
 import dev.multiprompt.companion.model.BoardPulse
+import dev.multiprompt.companion.model.MultibotProactiveConfig
 import dev.multiprompt.companion.model.SessionWorker
 import dev.multiprompt.companion.model.TmuxSession
 import org.json.JSONArray
@@ -88,6 +89,7 @@ internal object SessionCacheCodec {
                                 loopName = p.optString("loopName"), loopEvery = p.optString("loopEvery"),
                             )
                         },
+                        multibotProactive = item.optJSONObject("multibotProactive")?.let { MultibotProactiveConfig.fromWireJson(it) },
                         multibotSubworkers = item.optJSONArray("multibotSubworkers")?.let { workers ->
                             (0 until workers.length()).map { workerIndex ->
                                 val worker = workers.getJSONObject(workerIndex)
@@ -167,6 +169,7 @@ internal object SessionCacheCodec {
                             .put("loopName", pulse.loopName)
                             .put("loopEvery", pulse.loopEvery)
                     })
+                    .put("multibotProactive", session.multibotProactive?.toWireJson())
                     .put("multibotSubworkers", JSONArray().apply {
                         session.multibotSubworkers.forEach { worker ->
                             put(JSONObject().put("pid", worker.pid).put("label", worker.label)

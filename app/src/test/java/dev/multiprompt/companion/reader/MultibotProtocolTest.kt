@@ -3,6 +3,8 @@ package dev.multiprompt.companion.reader
 import dev.multiprompt.companion.model.AgentKind
 import dev.multiprompt.companion.model.BoardPulse
 import dev.multiprompt.companion.model.MultibotHarness
+import dev.multiprompt.companion.model.MultibotProactiveConfig
+import dev.multiprompt.companion.model.proactiveNotice
 import dev.multiprompt.companion.model.AgentHarness
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -630,6 +632,80 @@ class MultibotProtocolTest {
             """{"event":"session_updated","session":{"id":"s1","agent":"claude","title":"demo","cwd":"/repo","source_path":"/p.jsonl","updated_at_ms":1000,"working":false,"board_pulse":{"board":null,"loop_name":null,"loop_every":null}}}""",
         ) as MultibotProtocol.Event.SessionUpdated).session.boardPulse
         assertEquals(BoardPulse(), nullStrings)
+    }
+
+    private fun proactive(intervalMins: Int, goal: String = "") = MultibotProactiveConfig(true, intervalMins, goal)
+
+    @Test fun proactiveConfigIsClampedTrimmedAndCutOnACharBoundary() {
+        assertEquals(5, proactive(0).sanitized().intervalMins)
+        assertEquals(1440, proactive(99_999).sanitized().intervalMins)
+        assertEquals(30, proactive(30).sanitized().intervalMins)
+        assertEquals("Watch CI", proactive(30, "  Watch CI \n").sanitized().goal)
+        assertEquals("€".repeat(170), proactive(30, "€".repeat(300)).sanitized().goal)
+        assertEquals("a".repeat(512), proactive(30, "a".repeat(513)).sanitized().goal)
+        assertEquals("a" + "🚀".repeat(127), proactive(30, "a" + "🚀".repeat(200)).sanitized().goal)
+        assertEquals("a".repeat(511), proactive(30, "a".repeat(511) + " tail").sanitized().goal)
+    }
+
+    @Test fun proactiveCadenceLabelsMatchDesktop() {
+        mapOf(5 to "5m", 30 to "30m", 60 to "1h", 90 to "90m", 240 to "4h", 1440 to "Daily").forEach { (mins, label) ->
+            assertEquals(label, proactive(mins).cadenceLabel())
+        }
+        assertEquals("Every 30m", proactive(30).scheduleLabel())
+        assertEquals("Daily", proactive(1440).scheduleLabel())
+    }
+
+    @Test fun proactiveIsOptionalOnSummariesAndRoundTrips() {
+        fun summary(extra: String) = (event(
+            """{"event":"session_updated","session":{"id":"s1","agent":"claude","title":"demo","cwd":"/repo","source_path":"/p.jsonl","updated_at_ms":1000,"working":false$extra}}""",
+        ) as MultibotProtocol.Event.SessionUpdated).session
+        assertNull(summary("").proactive)
+        assertNull(summary("").toTmuxSession("host-one").multibotProactive)
+        assertNull(summary(""","proactive":null""").proactive)
+        assertEquals(proactive(60), summary(""","proactive":{"enabled":true,"interval_mins":60}""").proactive)
+        val full = MultibotProactiveConfig(true, 30, "Watch CI", 1L, 2L)
+        val decoded = summary(""","proactive":{"enabled":true,"interval_mins":30,"goal":"Watch CI","last_run_ms":1,"next_run_ms":2}""")
+        assertEquals(full, decoded.proactive)
+        assertEquals(full, decoded.toTmuxSession("host-one").multibotProactive)
+        assertEquals(full, decoded.toTmuxSession("host-one").toMultibotSummary().proactive)
+        assertEquals(full, MultibotProactiveConfig.fromWireJson(full.toWireJson()))
+        assertEquals(setOf("enabled", "interval_mins"), proactive(60).toWireJson().keys().asSequence().toSet())
+        fun switched(session: MultibotSessionSummary) = JSONObject(MultibotProtocol.encodeRequest(
+            MultibotProtocol.Request.SwitchHarness(session, MultibotHarnessChoice("codex", null, "Codex"), MultibotHandoverContext(emptyList())),
+        )).getJSONObject("session")
+        assertFalse(switched(summary("")).has("proactive"))
+        assertEquals(30, switched(decoded).getJSONObject("proactive").getInt("interval_mins"))
+    }
+
+    @Test fun setProactiveEncodesEnableRunNowAndDisable() {
+        val enable = JSONObject(MultibotProtocol.encodeRequest(
+            MultibotProtocol.Request.SetProactive("s1", "claude", "/p.jsonl", proactive(2, " Watch CI ")),
+        ))
+        assertEquals("set_session_proactive", enable.getString("op"))
+        assertEquals("s1", enable.getString("session_id"))
+        assertEquals("claude", enable.getString("agent"))
+        assertEquals("/p.jsonl", enable.getString("source_path"))
+        assertEquals(5, enable.getJSONObject("proactive").getInt("interval_mins"))
+        assertEquals("Watch CI", enable.getJSONObject("proactive").getString("goal"))
+        assertFalse(enable.getBoolean("run_now"))
+        val runNow = JSONObject(MultibotProtocol.encodeRequest(
+            MultibotProtocol.Request.SetProactive("s1", "claude", "/p.jsonl", proactive(30), runNow = true),
+        ))
+        assertTrue(runNow.getBoolean("run_now"))
+        val disable = JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.SetProactive("s1", "claude", null, null)))
+        assertEquals(setOf("op", "session_id", "agent", "run_now"), disable.keys().asSequence().toSet())
+        assertFalse(disable.getBoolean("run_now"))
+    }
+
+    @Test fun proactiveNoticeNeverClaimsABusyChatStarted() {
+        val idle = dev.multiprompt.companion.model.TmuxSession("h", "s", 1, 0, 0, multibotSessionId = "s", multibotAgent = "claude")
+        assertEquals("Proactive mode off.", proactiveNotice(idle, null, false))
+        assertEquals("Proactive mode on (every 30m).", proactiveNotice(idle, proactive(30), false))
+        assertEquals("Proactive mode on (daily). Starting a check-in.", proactiveNotice(idle, proactive(1440), true))
+        assertEquals(
+            "Chat is busy or paused. The next check-in runs on schedule.",
+            proactiveNotice(idle.copy(multibotWorking = true), proactive(30), true),
+        )
     }
 
     @Test fun setSessionOptionsAlwaysSerializesOptionsObject() {
