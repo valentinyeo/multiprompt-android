@@ -34,6 +34,7 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import dev.multiprompt.companion.model.TmuxSession
+import dev.multiprompt.companion.voicecall.VoiceAgentModel
 import dev.multiprompt.companion.voicecall.VoiceCallPhase
 import dev.multiprompt.companion.voicecall.VoiceCallTurn
 import dev.multiprompt.companion.voicecall.VoiceCallUiState
@@ -111,6 +112,7 @@ class VoiceCallOverlayTest {
                         onEndCall = { calls += "end" },
                         onCycleSpeed = { calls += "speed" },
                         onCycleTurnPace = { calls += "pace" },
+                        onCycleAgentModel = { calls += "model" },
                         onFollowCurrentSession = { calls += "follow" },
                         onSendSummary = { calls += "summary" },
                         modifier = Modifier.align(Alignment.TopCenter),
@@ -206,6 +208,19 @@ class VoiceCallOverlayTest {
     }
 
     @Test
+    fun voiceBrainControlShowsTheModelAndCycles() {
+        var state by mutableStateOf(activeState(settingsOpen = true))
+        setOverlay({ state })
+        compose.onNodeWithText("Voice brain").assertIsDisplayed()
+        compose.onNodeWithTag("voice-call-agent-model").assertIsDisplayed().assertTextEquals("Opus 5.6 Medium")
+        compose.onNodeWithTag("voice-call-agent-model").performClick()
+        compose.runOnIdle { assertEquals(listOf("model"), calls) }
+
+        state = state.copy(agentModel = VoiceAgentModel.SONNET_LOW)
+        compose.onNodeWithTag("voice-call-agent-model").assertTextEquals("Sonnet 5.6 Low")
+    }
+
+    @Test
     fun callChatWindowAutoScrollsOnOpenAndOnNewMessages() {
         var state by mutableStateOf(activeState(turns = 25))
         setOverlay({ state })
@@ -249,6 +264,7 @@ class VoiceCallOverlayTest {
                         onEndCall = {},
                         onCycleSpeed = {},
                         onCycleTurnPace = {},
+                        onCycleAgentModel = {},
                         onFollowCurrentSession = {},
                         onSendSummary = {},
                         modifier = Modifier.align(Alignment.TopCenter),

@@ -88,11 +88,14 @@ class MultibotVoiceTurnTest {
         val transport = Transport()
         val connection = MultibotConnection("h", { transport }, 5_000)
         try {
-            val voice = async { connection.voiceTurn("voice-1", "s1", "hello", 5_000) }
+            val voice = async { connection.voiceTurn("voice-1", "s1", "hello", 5_000, "/repo", "sonnet", "low") }
             val request = transport.next("voice_turn")
             assertEquals("voice-1", request.getString("request_id"))
             assertEquals("s1", request.getString("target_session_id"))
             assertEquals("hello", request.getString("prompt"))
+            assertEquals("/repo", request.getString("cwd"))
+            assertEquals("sonnet", request.getString("model"))
+            assertEquals("low", request.getString("effort"))
 
             val harnesses = async { connection.listHarnesses() }
             transport.next("list_harnesses")

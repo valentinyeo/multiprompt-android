@@ -65,7 +65,14 @@ object MultibotProtocol {
         data class DeleteRoom(val roomId: String) : Request
         data class GetRoomHistory(val roomId: String, val limit: Int? = null) : Request
         data class SendRoomMessage(val roomId: String, val text: String) : Request
-        data class VoiceTurn(val requestId: String, val targetSessionId: String, val prompt: String) : Request
+        data class VoiceTurn(
+            val requestId: String,
+            val targetSessionId: String,
+            val prompt: String,
+            val cwd: String? = null,
+            val model: String? = null,
+            val effort: String? = null,
+        ) : Request
     }
 
     sealed interface Event {
@@ -237,6 +244,9 @@ object MultibotProtocol {
                 json.put("request_id", request.requestId)
                     .put("target_session_id", request.targetSessionId)
                     .put("prompt", request.prompt)
+                request.cwd?.takeIf { it.isNotBlank() }?.let { json.put("cwd", it) }
+                request.model?.let { json.put("model", it) }
+                request.effort?.let { json.put("effort", it) }
             }
         }
         return json.toString() + "\n"

@@ -154,6 +154,8 @@ class VoiceCallEngineTest {
         assertTrue(prompt.contains("ACTION: SWITCH_SESSION <session_id>"))
         assertTrue(prompt.contains("ACTION: HANDOFF_TO_MAIN | <summary>"))
         assertTrue(prompt.contains("reply with only [[WAIT]]"))
+        assertTrue(prompt.contains("strictly read-only file and search tools (Read, Grep, Glob)"))
+        assertTrue(prompt.contains("only when the user wants to edit code, run commands or builds"))
         assertTrue(prompt.endsWith("User: Send an update\nAssistant: "))
 
         val emptyPrompt = VoiceCallPrompt.buildPrompt(
@@ -460,6 +462,27 @@ class VoiceCallEngineTest {
         assertEquals("", stripEchoPrefix("Hello, this is THE reply.", "Hello this is the reply"))
         assertEquals("two words", stripEchoPrefix("two words", "two words"))
         assertEquals("Something else entirely", stripEchoPrefix("Something else entirely", "Nothing matches here"))
+    }
+
+    @Test
+    fun voiceAgentModelCyclesAndDefaults() {
+        val opus = VoiceAgentModel.OPUS_MEDIUM
+        val sonnet = VoiceAgentModel.SONNET_LOW
+        assertEquals(listOf(opus, sonnet), VoiceAgentModel.entries.toList())
+        assertEquals(
+            listOf("opus_medium", "Opus 5.6 Medium", "opus", "medium"),
+            listOf(opus.id, opus.label, opus.wireModel, opus.wireEffort),
+        )
+        assertEquals(
+            listOf("sonnet_low", "Sonnet 5.6 Low", "sonnet", "low"),
+            listOf(sonnet.id, sonnet.label, sonnet.wireModel, sonnet.wireEffort),
+        )
+        assertEquals(sonnet, opus.next())
+        assertEquals(opus, sonnet.next())
+        for (model in VoiceAgentModel.entries) assertEquals(model, VoiceAgentModel.fromId(model.id))
+        assertEquals(opus, VoiceAgentModel.fromId(null))
+        assertEquals(opus, VoiceAgentModel.fromId("unknown"))
+        assertEquals(opus, VoiceCallUiState().agentModel)
     }
 
     @Test
