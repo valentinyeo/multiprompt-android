@@ -1,5 +1,6 @@
 package dev.multiprompt.companion.reader
 
+import dev.multiprompt.companion.model.TmuxSession
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
@@ -107,6 +108,33 @@ class MultibotVoiceTurnTest {
             val reply = withTimeout(2_000) { voice.await() }
             assertEquals("Ready.", reply.reply)
             assertNull(reply.error)
+        } finally {
+            connection.close()
+        }
+    }
+
+    @Test
+    fun savingTranscriptSendsNoPromptAndOnlyAcceptedPromptsNotify() = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        val accepted = mutableListOf<String>()
+        connection.onPromptAccepted = { accepted += it }
+        try {
+            val save = async {
+                connection.saveVoiceTranscript("s1", "Release train", listOf(MultibotVoiceTranscriptEntry("user", "Is it live?")))
+            }
+            transport.next("save_voice_transcript")
+            transport.emit("""{"event":"voice_transcript_saved","session_id":"s1","transcript_id":"vc-1","turn_count":1,"saved_at_ms":42}""")
+            assertEquals(MultibotProtocol.Event.VoiceTranscriptSaved("s1", "vc-1", 1, 42L), withTimeout(2_000) { save.await() })
+            assertEquals(listOf("hello", "save_voice_transcript"), transport.sent)
+            assertTrue(accepted.isEmpty())
+
+            val session = TmuxSession("h", "s1", 1, 0, 1, multibotSessionId = "s1", multibotAgent = "claude")
+            val prompt = async { connection.sendPrompt(session, "Ship it", "c1") }
+            transport.next("send_prompt")
+            transport.emit("""{"event":"send_accepted","client_request_id":"c1","session_id":"s1","detail":"ok"}""")
+            withTimeout(2_000) { prompt.await() }
+            assertEquals(listOf("s1"), accepted)
         } finally {
             connection.close()
         }

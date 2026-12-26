@@ -76,6 +76,7 @@ class MultibotConnection internal constructor(
     private val _failure = MutableSharedFlow<Throwable>(extraBufferCapacity = 1)
     val failures: SharedFlow<Throwable> = _failure.asSharedFlow()
     @Volatile private var closed = false
+    @Volatile var onPromptAccepted: (sessionId: String) -> Unit = {}
 
     private suspend fun connect(): MultibotTransport = connectLock.withLock {
         check(!closed) { "Multibot connection is closed" }
@@ -345,6 +346,15 @@ class MultibotConnection internal constructor(
         }
     }
 
+    suspend fun saveVoiceTranscript(
+        sessionId: String,
+        sessionTitle: String,
+        turns: List<MultibotVoiceTranscriptEntry>,
+    ): MultibotProtocol.Event.VoiceTranscriptSaved =
+        request(MultibotProtocol.Request.SaveVoiceTranscript(sessionId, sessionTitle, turns)) {
+            it is MultibotProtocol.Event.VoiceTranscriptSaved && it.sessionId == sessionId
+        } as MultibotProtocol.Event.VoiceTranscriptSaved
+
     suspend fun sendPrompt(
         session: TmuxSession,
         text: String,
@@ -353,11 +363,13 @@ class MultibotConnection internal constructor(
     ): MultibotProtocol.Event.SendAccepted {
         require(session.hostId == hostId && session.isMultibot && session.multibotAgent != "shell")
         require(text.isNotBlank()) { "Message is empty or invalid" }
-        return request(MultibotProtocol.Request.SendPrompt(clientRequestId, session.multibotSessionId, session.multibotAgent,
+        val accepted = request(MultibotProtocol.Request.SendPrompt(clientRequestId, session.multibotSessionId, session.multibotAgent,
             session.workingDirectory.takeIf { it.isNotBlank() }, text, options)) {
             it is MultibotProtocol.Event.SendAccepted && it.sessionId == session.multibotSessionId &&
                 (it.clientRequestId == null || it.clientRequestId == clientRequestId)
         } as MultibotProtocol.Event.SendAccepted
+        onPromptAccepted(session.multibotSessionId)
+        return accepted
     }
 
     suspend fun steerSession(session: TmuxSession, text: String, options: MultibotSessionOptions? = null): MultibotProtocol.Event.PromptStatus {

@@ -2,6 +2,7 @@ package dev.multiprompt.companion.voicecall
 
 import dev.multiprompt.companion.model.TmuxSession
 import dev.multiprompt.companion.reader.MultibotProtocol
+import dev.multiprompt.companion.reader.MultibotVoiceTranscriptEntry
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -111,12 +112,16 @@ class VoiceCallControllerTest {
             MultibotProtocol.Event.VoiceTurnReply(requestId, "Ready.")
         },
         sendPrompt: suspend (String, String, String) -> Result<Unit> = { _, _, _ -> Result.success(Unit) },
+        saveTranscript: suspend (String, String, String, List<MultibotVoiceTranscriptEntry>) -> Result<MultibotProtocol.Event.VoiceTranscriptSaved> = { _, sessionId, _, turns ->
+            Result.success(MultibotProtocol.Event.VoiceTranscriptSaved(sessionId, "vc-1", turns.size, 1L))
+        },
         stt: (suspend (ByteArray) -> Result<String>)? = { Result.success("Hello there") },
         tts: (suspend (String, VoiceSpeed) -> Result<ByteArray>)? = { _, _ -> Result.success(byteArrayOf(1, 0, 2, 0)) },
         audioRouter: VoiceCallAudioRouter = NoOpVoiceCallAudioRouter,
     ): VoiceCallController = VoiceCallController(
         voiceTurn = voiceTurn,
         sendPromptToSession = sendPrompt,
+        saveTranscript = saveTranscript,
         sessionsProvider = { sessions },
         cohereApiKey = { cohereKey },
         deepgramApiKey = { deepgramKey },
@@ -778,6 +783,7 @@ class VoiceCallControllerTest {
         val call = VoiceCallController(
             voiceTurn = { _, requestId, _, _, _, _, _ -> MultibotProtocol.Event.VoiceTurnReply(requestId, "Ready.") },
             sendPromptToSession = { _, _, _ -> Result.success(Unit) },
+            saveTranscript = { _, _, _, _ -> Result.failure(IllegalStateException("unused")) },
             sessionsProvider = { listOf(live) },
             cohereApiKey = { "cohere-key" },
             deepgramApiKey = { "deepgram-key" },
@@ -954,5 +960,89 @@ class VoiceCallControllerTest {
             "Add a Cohere or Deepgram API key in Settings -> Voice.",
             missing.exceptionOrNull()?.message,
         )
+    }
+
+    private data class SavedTranscript(
+        val hostId: String,
+        val sessionId: String,
+        val sessionTitle: String,
+        val turns: List<MultibotVoiceTranscriptEntry>,
+    )
+
+    @Test
+    fun hangUpArchivesSpokenTurnsOnceWithoutSendingPrompt() {
+        val current = session(sessionId = "sess-a", name = "mb-a", title = "Release train")
+        val switched = session(sessionId = "sess-b", name = "mb-b", title = "Design review")
+        val saved = mutableListOf<SavedTranscript>()
+        val prompts = mutableListOf<String>()
+        val call = controller(
+            listOf(current, switched),
+            sendPrompt = { _, _, text ->
+                prompts += text
+                Result.success(Unit)
+            },
+            saveTranscript = { hostId, sessionId, title, turns ->
+                saved += SavedTranscript(hostId, sessionId, title, turns)
+                Result.success(MultibotProtocol.Event.VoiceTranscriptSaved(sessionId, "vc-1", turns.size, 1L))
+            },
+        )
+        assertTrue(call.start(current))
+        call.submitUtterance("Is the release live?")
+        call.followSession(switched)
+        assertTrue(saved.isEmpty())
+
+        call.end()
+        call.close()
+
+        assertEquals(
+            listOf(
+                SavedTranscript(
+                    "host-1",
+                    "sess-b",
+                    "Design review",
+                    listOf(
+                        MultibotVoiceTranscriptEntry("user", "Is the release live?", "Release train"),
+                        MultibotVoiceTranscriptEntry("assistant", "Ready.", "Release train"),
+                        MultibotVoiceTranscriptEntry("system", "Switched call to Design review", "Design review"),
+                    ),
+                ),
+            ),
+            saved,
+        )
+        assertTrue(prompts.isEmpty())
+        assertEquals(VoiceCallPhase.OFF, call.state.value.phase)
+    }
+
+    @Test
+    fun hangUpSkipsArchiveWithoutSpokenTurnsOrAfterSummary() {
+        val current = session(sessionId = "sess-a", name = "mb-a", title = "Release train")
+        val switched = session(sessionId = "sess-b", name = "mb-b", title = "Design review")
+        var saves = 0
+        val call = controller(
+            listOf(current, switched),
+            saveTranscript = { _, sessionId, _, turns ->
+                saves += 1
+                Result.success(MultibotProtocol.Event.VoiceTranscriptSaved(sessionId, "vc-1", turns.size, 1L))
+            },
+        )
+        try {
+            assertTrue(call.start(current))
+            call.end()
+            assertEquals(0, saves)
+
+            assertTrue(call.start(current))
+            call.followSession(switched)
+            call.end()
+            assertEquals(0, saves)
+
+            assertTrue(call.start(current))
+            call.submitUtterance("Is the release live?")
+            call.sendSummary()
+            assertTrue(call.state.value.summaryPosted)
+            call.end()
+            assertEquals(0, saves)
+        } finally {
+            call.close()
+        }
     }
 }
