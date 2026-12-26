@@ -1,5 +1,6 @@
 package dev.multiprompt.companion.reader
 
+import dev.multiprompt.companion.BuildConfig
 import dev.multiprompt.companion.model.HostProfile
 import dev.multiprompt.companion.model.MultibotProactiveConfig
 import dev.multiprompt.companion.model.TmuxSession
@@ -57,8 +58,10 @@ class MultibotConnection internal constructor(
     val hostId: String,
     private val open: suspend () -> MultibotTransport,
     private val timeoutMs: Long = 20_000,
+    private val hostLabel: String = hostId,
+    private val appVersion: String = BuildConfig.VERSION_NAME,
 ) : AutoCloseable {
-    constructor(repository: SshRepository, host: HostProfile) : this(host.id, { repository.openMultibot(host) })
+    constructor(repository: SshRepository, host: HostProfile) : this(host.id, { repository.openMultibot(host) }, hostLabel = host.label)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val connectLock = Mutex()
@@ -67,6 +70,8 @@ class MultibotConnection internal constructor(
     private data class Pending(val accepts: (MultibotProtocol.Event) -> Boolean, val result: CompletableDeferred<MultibotProtocol.Event>)
     @Volatile private var pending: Pending? = null
     @Volatile private var transport: MultibotTransport? = null
+    @Volatile var daemonVersion: String? = null
+        private set
     private val watchers = ConcurrentHashMap<String, Channel<MultibotProtocol.Event>>()
     private val voiceTurns = ConcurrentHashMap<String, CompletableDeferred<MultibotProtocol.Event.VoiceTurnReply>>()
     private val _directory = MutableSharedFlow<MultibotProtocol.Event>(extraBufferCapacity = 32)
@@ -109,6 +114,7 @@ class MultibotConnection internal constructor(
             } catch (failure: Exception) {
                 if (transport === link) {
                     transport = null
+                    daemonVersion = null
                     pending?.result?.completeExceptionally(failure)
                     watchers.values.forEach { it.close(failure) }
                     val voiceFailure = if (failure is MultibotDisconnected) failure else MultibotDisconnected("Multibot disconnected. Reconnecting", failure)
@@ -124,9 +130,13 @@ class MultibotConnection internal constructor(
             write(link, MultibotProtocol.Request.Hello("android"))
             val ack = withTimeout(timeoutMs) { hello.await() } as MultibotProtocol.Event.HelloAck
             MultibotProtocol.validateHelloAck(ack).getOrThrow()
+            if (transport === link) daemonVersion = ack.daemonVersion
             link
         } catch (failure: Exception) {
-            if (transport === link) transport = null
+            if (transport === link) {
+                transport = null
+                daemonVersion = null
+            }
             withContext(NonCancellable) { runCatching { link.close() } }
             if (failure is MultibotProtocol.IncompatibleProtocol) throw failure
             if (failure is kotlinx.coroutines.CancellationException && failure !is TimeoutCancellationException) throw failure
@@ -152,7 +162,12 @@ class MultibotConnection internal constructor(
         }
         val waiter = pending
         if (event is MultibotProtocol.Event.Error) {
-            val failure = MultibotProtocol.DaemonError(event.code, event.message)
+            val notice = formatDaemonErrorNotice(hostLabel, daemonVersion, appVersion, event.code, event.message)
+            val failure = MultibotProtocol.DaemonError(event.code, event.message, notice)
+            if (rejectedRequestVariant(event.code, event.message) == VOICE_TURN_VARIANT) {
+                failVoiceTurns(failure)
+                return
+            }
             if (waiter != null) waiter.result.completeExceptionally(failure)
             return
         }
@@ -515,6 +530,7 @@ class MultibotConnection internal constructor(
     suspend fun disconnect() {
         val link = transport
         transport = null
+        daemonVersion = null
         val failure = MultibotDisconnected("Multibot disconnected. Reconnecting")
         pending?.result?.completeExceptionally(failure)
         watchers.values.forEach { it.close(failure) }

@@ -105,7 +105,7 @@ internal fun VoiceCallOverlay(
                         error,
                         style = Kit.Hint,
                         color = Kit.Danger,
-                        maxLines = 3,
+                        maxLines = 5,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }

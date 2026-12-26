@@ -5,6 +5,7 @@ import dev.multiprompt.companion.model.TmuxSession
 import dev.multiprompt.companion.reader.MultibotProtocol
 import dev.multiprompt.companion.reader.MultibotVoiceTranscriptEntry
 import dev.multiprompt.companion.reader.MultibotVoiceTurnImage
+import dev.multiprompt.companion.reader.hubVersionNotice
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -625,7 +626,7 @@ class VoiceCallController(
         val event = outcome.getOrNull()
         if (event == null) {
             val failure = outcome.exceptionOrNull()
-            failTurn(seq, "Voice reply failed: ${failure?.message ?: "connection lost"}")
+            failTurn(seq, failure?.hubVersionNotice() ?: "Voice reply failed: ${failure?.message ?: "connection lost"}")
             return
         }
         val error = event.error?.trim()?.takeIf { it.isNotEmpty() }
