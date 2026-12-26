@@ -48,6 +48,7 @@ import dev.multiprompt.companion.data.SessionHistorySearch
 import dev.multiprompt.companion.data.WorkspaceStore
 import dev.multiprompt.companion.data.VoiceModeStore
 import dev.multiprompt.companion.voicecall.AndroidVoiceCallAudioRouter
+import dev.multiprompt.companion.voicecall.VoiceAgentModel
 import dev.multiprompt.companion.voicecall.VoiceCallController
 import dev.multiprompt.companion.voicecall.VoiceCallUiState
 import dev.multiprompt.companion.voicecall.VoiceSpeed
@@ -561,11 +562,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val warmReaderTouchedAt = mutableMapOf<String, Long>()
     private val voiceModeStore = VoiceModeStore(app)
     val voiceCall: VoiceCallController = VoiceCallController(
-        voiceTurn = { hostId, requestId, targetSessionId, prompt ->
+        voiceTurn = { hostId, requestId, targetSessionId, prompt, cwd, model, effort ->
             val host = _state.value.hosts.firstOrNull { it.id == hostId && it.backend == HostBackend.MULTIBOT }
                 ?: error("Host is offline")
             withContext(Dispatchers.Main.immediate) { multibotConnection(host) }
-                .voiceTurn(requestId, targetSessionId, prompt)
+                .voiceTurn(requestId, targetSessionId, prompt, cwd = cwd, model = model, effort = effort)
         },
         sendPromptToSession = { hostId, sessionId, text ->
             runCatching {
@@ -585,6 +586,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         saveSpeed = { voiceModeStore.setCallSpeedId(it.id) },
         loadTurnPace = { VoiceTurnPace.fromId(voiceModeStore.callTurnPaceId()) },
         saveTurnPace = { voiceModeStore.setCallTurnPaceId(it.id) },
+        loadAgentModel = { VoiceAgentModel.fromId(voiceModeStore.callAgentModelId()) },
+        saveAgentModel = { voiceModeStore.setCallAgentModelId(it.id) },
         audioRouter = AndroidVoiceCallAudioRouter(app.getSystemService(AudioManager::class.java)),
     )
     val voiceCallState: StateFlow<VoiceCallUiState> = voiceCall.state
@@ -630,6 +633,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun cycleVoiceCallSpeed() = voiceCall.cycleSpeed()
 
     fun cycleVoiceCallTurnPace() = voiceCall.cycleTurnPace()
+
+    fun cycleVoiceCallAgentModel() = voiceCall.cycleAgentModel()
 
     fun toggleVoiceCallDrawer() = voiceCall.toggleDrawer()
 

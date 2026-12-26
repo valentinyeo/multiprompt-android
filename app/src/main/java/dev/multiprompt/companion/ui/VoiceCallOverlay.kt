@@ -69,6 +69,7 @@ internal fun VoiceCallOverlay(
     onEndCall: () -> Unit,
     onCycleSpeed: () -> Unit,
     onCycleTurnPace: () -> Unit,
+    onCycleAgentModel: () -> Unit,
     onFollowCurrentSession: () -> Unit,
     onSendSummary: () -> Unit,
     modifier: Modifier = Modifier,
@@ -116,6 +117,7 @@ internal fun VoiceCallOverlay(
                 currentSession = currentSession,
                 onCycleSpeed = onCycleSpeed,
                 onCycleTurnPace = onCycleTurnPace,
+                onCycleAgentModel = onCycleAgentModel,
                 onFollowCurrentSession = onFollowCurrentSession,
             )
         }
@@ -254,6 +256,7 @@ private fun VoiceCallSettings(
     currentSession: TmuxSession?,
     onCycleSpeed: () -> Unit,
     onCycleTurnPace: () -> Unit,
+    onCycleAgentModel: () -> Unit,
     onFollowCurrentSession: () -> Unit,
 ) {
     val canFollow = currentSession != null &&
@@ -273,6 +276,7 @@ private fun VoiceCallSettings(
     ) {
         VoiceCallSettingRow("Voice speed", state.speed.label, "voice-call-speed-btn", onCycleSpeed)
         VoiceCallSettingRow("Turn pause", state.turnPace.label, "voice-call-turn-pace", onCycleTurnPace)
+        VoiceCallSettingRow("Voice brain", state.agentModel.label, "voice-call-agent-model", onCycleAgentModel)
         KitSecondaryButton(
             "Use current session",
             onClick = onFollowCurrentSession,

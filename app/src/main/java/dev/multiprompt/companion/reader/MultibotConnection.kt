@@ -310,12 +310,15 @@ class MultibotConnection internal constructor(
         targetSessionId: String,
         prompt: String,
         timeoutMs: Long = VOICE_TURN_TIMEOUT_MS,
+        cwd: String? = null,
+        model: String? = null,
+        effort: String? = null,
     ): MultibotProtocol.Event.VoiceTurnReply {
         val deferred = CompletableDeferred<MultibotProtocol.Event.VoiceTurnReply>()
         voiceTurns[requestId] = deferred
         try {
             requestLock.withLock {
-                write(connect(), MultibotProtocol.Request.VoiceTurn(requestId, targetSessionId, prompt))
+                write(connect(), MultibotProtocol.Request.VoiceTurn(requestId, targetSessionId, prompt, cwd, model, effort))
             }
             return withTimeout(timeoutMs) { deferred.await() }
         } finally {

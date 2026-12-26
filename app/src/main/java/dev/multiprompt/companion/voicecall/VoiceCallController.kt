@@ -73,6 +73,7 @@ data class VoiceCallUiState(
     val settingsOpen: Boolean = false,
     val speed: VoiceSpeed = VoiceSpeed.S100,
     val turnPace: VoiceTurnPace = VoiceTurnPace.BALANCED,
+    val agentModel: VoiceAgentModel = VoiceAgentModel.DEFAULT,
     val levels: List<Float> = List(8) { 0f },
     val turns: List<VoiceCallTurn> = emptyList(),
     val summaryPosted: Boolean = false,
@@ -97,10 +98,19 @@ private class VoiceTurnRequest(
     val sessionTitle: String,
     val history: List<VoiceCallTurn>,
     val utterance: String,
+    val agentModel: VoiceAgentModel,
 )
 
 class VoiceCallController(
-    private val voiceTurn: suspend (hostId: String, requestId: String, targetSessionId: String, prompt: String) -> MultibotProtocol.Event.VoiceTurnReply,
+    private val voiceTurn: suspend (
+        hostId: String,
+        requestId: String,
+        targetSessionId: String,
+        prompt: String,
+        cwd: String?,
+        model: String?,
+        effort: String?,
+    ) -> MultibotProtocol.Event.VoiceTurnReply,
     private val sendPromptToSession: suspend (hostId: String, sessionId: String, text: String) -> Result<Unit>,
     private val sessionsProvider: () -> List<TmuxSession>,
     private val recentMessagesProvider: (hostId: String, sessionId: String) -> List<Pair<String, String>> = { _, _ -> emptyList() },
@@ -110,6 +120,8 @@ class VoiceCallController(
     private val saveSpeed: (VoiceSpeed) -> Unit = {},
     private val loadTurnPace: () -> VoiceTurnPace = { VoiceTurnPace.BALANCED },
     private val saveTurnPace: (VoiceTurnPace) -> Unit = {},
+    private val loadAgentModel: () -> VoiceAgentModel = { VoiceAgentModel.DEFAULT },
+    private val saveAgentModel: (VoiceAgentModel) -> Unit = {},
     private val audioRouter: VoiceCallAudioRouter = NoOpVoiceCallAudioRouter,
     private val recorderFactory: () -> VoiceCallRecorder? = { AndroidVoiceCallRecorder.create() },
     private val speakerFactory: () -> VoiceCallSpeaker = { AndroidVoiceCallSpeaker() },
@@ -120,7 +132,9 @@ class VoiceCallController(
 ) : AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val lock = Any()
-    private val _state = MutableStateFlow(VoiceCallUiState(speed = loadSpeed(), turnPace = loadTurnPace()))
+    private val _state = MutableStateFlow(
+        VoiceCallUiState(speed = loadSpeed(), turnPace = loadTurnPace(), agentModel = loadAgentModel()),
+    )
     val state: StateFlow<VoiceCallUiState> = _state.asStateFlow()
     private val stt: suspend (ByteArray) -> Result<String> = sttTranscribe ?: { pcm ->
         defaultSttTranscribe(pcm, cohereApiKey(), deepgramApiKey())
@@ -191,6 +205,7 @@ class VoiceCallController(
                 targetSessionTitle = target.title,
                 speed = loadSpeed(),
                 turnPace = turnPace,
+                agentModel = loadAgentModel(),
             )
         }
         audioJob?.cancel()
@@ -273,17 +288,30 @@ class VoiceCallController(
             sessionTitle = state.targetSessionTitle,
             history = state.turns.take(index).takeLast(PROMPT_HISTORY_TURNS),
             utterance = state.turns[index].text,
+            agentModel = state.agentModel,
         )
     }
 
     private fun sendTurn(request: VoiceTurnRequest) {
-        val context = findSession(request.hostId, request.sessionId)?.let { sessionContext(request.hostId, it) }
+        val target = findSession(request.hostId, request.sessionId)
+        val cwd = target?.workingDirectory?.trim()?.ifEmpty { null }
+        val context = target?.let { sessionContext(request.hostId, it) }
             ?: VoiceSessionContext(id = request.sessionId, title = request.sessionTitle, working = false, unread = false)
         val others = otherSessions(request.hostId, request.sessionId)
         val prompt = VoiceCallPrompt.buildPrompt(context, others, request.history, request.utterance)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val outcome: Result<MultibotProtocol.Event.VoiceTurnReply> = try {
-                Result.success(voiceTurn(request.hostId, request.requestId, request.sessionId, prompt))
+                Result.success(
+                    voiceTurn(
+                        request.hostId,
+                        request.requestId,
+                        request.sessionId,
+                        prompt,
+                        cwd,
+                        request.agentModel.wireModel,
+                        request.agentModel.wireEffort,
+                    ),
+                )
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Throwable) {
@@ -423,6 +451,15 @@ class VoiceCallController(
             pace
         }
         saveTurnPace(next)
+    }
+
+    fun cycleAgentModel() {
+        val next = synchronized(lock) {
+            val model = _state.value.agentModel.next()
+            _state.value = _state.value.copy(agentModel = model)
+            model
+        }
+        saveAgentModel(next)
     }
 
     fun toggleDrawer() {
