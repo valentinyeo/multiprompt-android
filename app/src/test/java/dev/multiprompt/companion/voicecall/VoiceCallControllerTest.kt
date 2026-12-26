@@ -104,8 +104,10 @@ class VoiceCallControllerTest {
         saveSpeed: (VoiceSpeed) -> Unit = {},
         loadTurnPace: () -> VoiceTurnPace = { VoiceTurnPace.BALANCED },
         saveTurnPace: (VoiceTurnPace) -> Unit = {},
+        loadAgentModel: () -> VoiceAgentModel = { VoiceAgentModel.DEFAULT },
+        saveAgentModel: (VoiceAgentModel) -> Unit = {},
         holdWait: suspend () -> Unit = { awaitCancellation() },
-        voiceTurn: suspend (String, String, String, String) -> MultibotProtocol.Event.VoiceTurnReply = { _, requestId, _, _ ->
+        voiceTurn: suspend (String, String, String, String, String?, String?, String?) -> MultibotProtocol.Event.VoiceTurnReply = { _, requestId, _, _, _, _, _ ->
             MultibotProtocol.Event.VoiceTurnReply(requestId, "Ready.")
         },
         sendPrompt: suspend (String, String, String) -> Result<Unit> = { _, _, _ -> Result.success(Unit) },
@@ -122,6 +124,8 @@ class VoiceCallControllerTest {
         saveSpeed = saveSpeed,
         loadTurnPace = loadTurnPace,
         saveTurnPace = saveTurnPace,
+        loadAgentModel = loadAgentModel,
+        saveAgentModel = saveAgentModel,
         holdWait = holdWait,
         audioRouter = audioRouter,
         recorderFactory = { recorder },
@@ -221,7 +225,7 @@ class VoiceCallControllerTest {
         val call = controller(
             sessions = listOf(live),
             speaker = speaker,
-            voiceTurn = { hostId, requestId, targetSessionId, prompt ->
+            voiceTurn = { hostId, requestId, targetSessionId, prompt, _, _, _ ->
                 requests += listOf(hostId, requestId, targetSessionId, prompt)
                 MultibotProtocol.Event.VoiceTurnReply(requestId, "The deploy is green.")
             },
@@ -267,7 +271,7 @@ class VoiceCallControllerTest {
             sessions = listOf(current, other),
             speaker = speaker,
             loadSpeed = { VoiceSpeed.S125 },
-            voiceTurn = { _, requestId, _, _ ->
+            voiceTurn = { _, requestId, _, _, _, _, _ ->
                 MultibotProtocol.Event.VoiceTurnReply(
                     requestId,
                     "Working on it.\nACTION: SEND_TO_SESSION sess-b | Please check the build\n" +
@@ -410,6 +414,79 @@ class VoiceCallControllerTest {
         }
     }
 
+    @Test
+    fun cycleAgentModelPersistsEachChangeAndLoadsTheSavedModel() {
+        val live = session()
+        var saved = VoiceAgentModel.DEFAULT
+        val call = controller(listOf(live), loadAgentModel = { saved }, saveAgentModel = { saved = it })
+        try {
+            assertEquals(VoiceAgentModel.OPUS_MEDIUM, call.state.value.agentModel)
+            assertTrue(call.start(live))
+            call.cycleAgentModel()
+            assertEquals(VoiceAgentModel.SONNET_LOW, saved)
+            assertEquals(VoiceAgentModel.SONNET_LOW, call.state.value.agentModel)
+            call.end()
+            assertTrue(call.start(live))
+            assertEquals(VoiceAgentModel.SONNET_LOW, call.state.value.agentModel)
+            call.cycleAgentModel()
+            assertEquals(VoiceAgentModel.OPUS_MEDIUM, saved)
+        } finally {
+            call.close()
+        }
+
+        val sonnet = controller(listOf(live), loadAgentModel = { VoiceAgentModel.SONNET_LOW })
+        try {
+            assertEquals(VoiceAgentModel.SONNET_LOW, sonnet.state.value.agentModel)
+        } finally {
+            sonnet.close()
+        }
+    }
+
+    @Test
+    fun voiceTurnForwardsTargetFolderAndSelectedModel() {
+        val target = session().copy(workingDirectory = " /repo ")
+        val other = session(sessionId = "sess-b", name = "mb-b").copy(workingDirectory = "/other")
+        val sent = mutableListOf<List<String?>>()
+        val call = controller(
+            sessions = listOf(other, target),
+            voiceTurn = { _, requestId, _, _, cwd, model, effort ->
+                sent += listOf(cwd, model, effort)
+                MultibotProtocol.Event.VoiceTurnReply(requestId, "Ready.")
+            },
+        )
+        try {
+            assertTrue(call.start(target))
+            call.submitUtterance("Check the deploy")
+            assertEquals(listOf(listOf<String?>("/repo", "opus", "medium")), sent)
+            call.cycleAgentModel()
+            call.submitUtterance("Read the changelog")
+            assertEquals(listOf<String?>("/repo", "sonnet", "low"), sent.last())
+            assertEquals(2, sent.size)
+        } finally {
+            call.close()
+        }
+    }
+
+    @Test
+    fun voiceTurnSendsNoFolderWhenTheTargetHasNone() {
+        val target = session().copy(workingDirectory = "  ")
+        val folders = mutableListOf<String?>()
+        val call = controller(
+            sessions = listOf(target),
+            voiceTurn = { _, requestId, _, _, cwd, _, _ ->
+                folders += cwd
+                MultibotProtocol.Event.VoiceTurnReply(requestId, "Ready.")
+            },
+        )
+        try {
+            assertTrue(call.start(target))
+            call.submitUtterance("Check the deploy")
+            assertEquals(listOf<String?>(null), folders)
+        } finally {
+            call.close()
+        }
+    }
+
     private class TurnGate {
         val prompts = mutableListOf<String>()
         private val replies = mutableListOf<CompletableDeferred<String>>()
@@ -444,7 +521,7 @@ class VoiceCallControllerTest {
     ): VoiceCallController = controller(
         sessions = listOf(session()),
         speaker = speaker,
-        voiceTurn = { _, requestId, _, prompt -> turns.ask(requestId, prompt) },
+        voiceTurn = { _, requestId, _, prompt, _, _, _ -> turns.ask(requestId, prompt) },
         stt = stt,
         holdWait = holds::await,
     )
@@ -660,7 +737,7 @@ class VoiceCallControllerTest {
         val sent = mutableListOf<Triple<String, String, String>>()
         val call = controller(
             sessions = listOf(live),
-            voiceTurn = { _, requestId, _, _ ->
+            voiceTurn = { _, requestId, _, _, _, _, _ ->
                 MultibotProtocol.Event.VoiceTurnReply(requestId, "It is green.")
             },
             sendPrompt = { hostId, sessionId, text ->
@@ -699,7 +776,7 @@ class VoiceCallControllerTest {
         val order = mutableListOf<String>()
         val recorder = FakeRecorder()
         val call = VoiceCallController(
-            voiceTurn = { _, requestId, _, _ -> MultibotProtocol.Event.VoiceTurnReply(requestId, "Ready.") },
+            voiceTurn = { _, requestId, _, _, _, _, _ -> MultibotProtocol.Event.VoiceTurnReply(requestId, "Ready.") },
             sendPromptToSession = { _, _, _ -> Result.success(Unit) },
             sessionsProvider = { listOf(live) },
             cohereApiKey = { "cohere-key" },
@@ -775,7 +852,7 @@ class VoiceCallControllerTest {
             sessions = listOf(live),
             recorder = recorder,
             speaker = speaker,
-            voiceTurn = { _, requestId, _, _ ->
+            voiceTurn = { _, requestId, _, _, _, _, _ ->
                 voiceTurns += 1
                 MultibotProtocol.Event.VoiceTurnReply(requestId, "Ready.")
             },

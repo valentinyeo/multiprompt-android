@@ -57,6 +57,25 @@ enum class VoiceTurnPace(
     }
 }
 
+enum class VoiceAgentModel(
+    val id: String,
+    val label: String,
+    val wireModel: String,
+    val wireEffort: String,
+) {
+    OPUS_MEDIUM("opus_medium", "Opus 5.6 Medium", "opus", "medium"),
+    SONNET_LOW("sonnet_low", "Sonnet 5.6 Low", "sonnet", "low"),
+    ;
+
+    fun next(): VoiceAgentModel = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        val DEFAULT: VoiceAgentModel = OPUS_MEDIUM
+
+        fun fromId(raw: String?): VoiceAgentModel = entries.firstOrNull { it.id == raw } ?: DEFAULT
+    }
+}
+
 enum class VoiceTurnRole {
     USER,
     AGENT,
@@ -141,6 +160,12 @@ object VoiceCallPrompt {
         appendLine("You are the fast voice layer for Multibot during a live voice call.")
         appendLine("Reply in 1-3 short plain spoken sentences.")
         appendLine("Do not use markdown, bullet lists, file paths, or code blocks.")
+        appendLine(
+            "You have strictly read-only file and search tools (Read, Grep, Glob) in the target session's project folder."
+        )
+        appendLine(
+            "Use them to inspect files, code, docs, or configs and answer questions yourself instead of handing them off."
+        )
         appendLine()
         appendLine("Target session: \"${target.title.trim()}\" (id: ${target.id.trim()}) - ${sessionStatus(target)}.")
         if (target.recentMessages.isEmpty()) {
@@ -180,6 +205,12 @@ object VoiceCallPrompt {
         appendLine("ACTION: SEND_TO_SESSION <session_id> | <message>")
         appendLine("ACTION: SWITCH_SESSION <session_id>")
         appendLine("ACTION: HANDOFF_TO_MAIN | <summary>")
+        appendLine(
+            "Hand work to the target session with SEND_TO_SESSION only when the user wants to edit code, " +
+                "run commands or builds, create commits or pull requests, or start multi-step work."
+        )
+        appendLine("You cannot do that work yourself, so never claim you did it.")
+        appendLine("Messaging or switching to another session is fine when the user asks for it.")
         appendLine("Do not emit an action line otherwise.")
         appendLine(
             "If the user's transcript clearly stopped mid-sentence and they seem to be thinking, reply with only " +

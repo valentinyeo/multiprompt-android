@@ -23,6 +23,24 @@ class MultibotProtocolTest {
         assertEquals(MultibotProtocol.Event.Error("watch_failed", "not found"), event("""{"event":"error","code":"watch_failed","message":"not found"}"""))
     }
 
+    @Test fun voiceTurnOmitsMissingOptionsAndIncludesProvidedOnes() {
+        val bare = JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.VoiceTurn("voice-1", "s1", "Status?")))
+        assertEquals("voice_turn", bare.getString("op"))
+        for (field in listOf("cwd", "model", "effort")) assertFalse(field, bare.has(field))
+
+        val blankFolder = JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.VoiceTurn("voice-2", "s1", "Status?", cwd = " ")))
+        assertFalse(blankFolder.has("cwd"))
+
+        val full = JSONObject(
+            MultibotProtocol.encodeRequest(
+                MultibotProtocol.Request.VoiceTurn("voice-3", "s1", "Status?", cwd = "/repo", model = "opus", effort = "medium")
+            )
+        )
+        assertEquals("/repo", full.getString("cwd"))
+        assertEquals("opus", full.getString("model"))
+        assertEquals("medium", full.getString("effort"))
+    }
+
     @Test fun serdeSessionsAndAllSixAgents() {
         val expected = listOf(AgentKind.CLAUDE, AgentKind.ANTIGRAVITY, AgentKind.CODEX, AgentKind.PI, AgentKind.CURSOR, AgentKind.OTHER)
         val agents = listOf("claude", "antigravity", "codex", "pi", "cursor", "shell")
