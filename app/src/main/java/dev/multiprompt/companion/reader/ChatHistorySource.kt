@@ -8,6 +8,7 @@ interface ChatHistorySource {
     val hostError: StateFlow<String?>
     fun nudge(): Boolean
     fun nearTop(value: Boolean)
+    fun requestOlder() { nearTop(true) }
     fun awaitingMessages(value: Boolean) {}
     fun deliveryIds(ids: List<String>) {}
     fun actionToken(): Long = 0

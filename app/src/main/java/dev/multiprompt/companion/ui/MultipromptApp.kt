@@ -5217,7 +5217,7 @@ internal fun ReaderScreen(
                             fontScale = transcriptZoom,
                             fontSize = { transcriptZoom = onResetFontScale() },
                             forget = onForget,
-                            loadOlder = {},
+                            loadOlder = { if (session.isMultibot) connection.chatHistorySource.value?.requestOlder() else loadOlder() },
                             reattach = onReattach,
                             endAvailable = !session.isMultibot || session.multibotAgent == "shell",
                             end = { endDialogVisible = true },

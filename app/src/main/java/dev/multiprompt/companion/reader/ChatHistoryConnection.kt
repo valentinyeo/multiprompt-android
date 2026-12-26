@@ -37,6 +37,8 @@ data class ChatHistoryState(
     val engine: Pair<Long, String>? = null,
     val connected: Boolean = false,
     val connectionError: String? = null,
+    val loadingOlder: Boolean = false,
+    val olderError: String? = null,
 ) {
     val ready: Boolean get() = loaded && connected && !retrying && messageError == null && history.sid.isNotEmpty()
 }

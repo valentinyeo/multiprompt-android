@@ -188,7 +188,7 @@ internal fun ChatHistoryView(
             focusKey = focusKey,
             loaded = state.loaded,
             loadFailed = state.connectionError != null,
-            hasOlder = if (connection.multibot) !state.loaded || state.history.more else !state.loaded || state.history.start > 0 || state.history.more,
+            hasOlder = if (connection.multibot) !state.loaded || (state.history.more && state.history.start > 0) else !state.loaded || state.history.start > 0 || state.history.more,
             agent = agent,
             skills = reader.nativeSkills,
             fontScale = fontScale,
@@ -241,6 +241,9 @@ internal fun ChatHistoryView(
             collapsePendingReactions = reader.actionError == null,
             working = reader.sending || reader.working || state.replica?.host?.running == true,
             onNearTop = history::nearTop,
+            loadingOlder = state.loadingOlder,
+            olderError = state.olderError,
+            onLoadOlder = history::requestOlder,
             listState = listState,
             followRequest = followRequest,
             onNewBelow = onNewBelow,
@@ -303,6 +306,9 @@ internal fun ChatHistoryList(
     onSelectPromptOption: PromptOptionSender? = null,
     showToolCalls: Boolean = false,
     uploadedFileLoader: (suspend (UploadedRemoteFile) -> java.io.File?)? = null,
+    loadingOlder: Boolean = false,
+    olderError: String? = null,
+    onLoadOlder: (() -> Unit)? = null,
 ) {
     if (TypingProbe.enabled) SideEffect { TypingProbe.composed("ChatHistoryList") }
     val reactionAdds = remember(sessionName) { mutableStateMapOf<String, Set<ChatReactions.Emoji>>() }
@@ -486,6 +492,7 @@ internal fun ChatHistoryList(
         )
     }
     val fontSize = (14f * fontScale).sp
+    val showLoadOlder = loaded && hasOlder && (onLoadOlder != null || loadingOlder || olderError != null)
     CompositionLocalProvider(LocalChatGalleryOpener provides openGallery) {
     LazyColumn(
         modifier = modifier.fillMaxSize()
@@ -562,7 +569,26 @@ internal fun ChatHistoryList(
                 }
             }
         }
-        if (visible.isEmpty() && !loadFailed) {
+        if (showLoadOlder) {
+            item(key = if (visible.isEmpty()) "load-older-empty" else "load-older-history") {
+                Column(
+                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (loadingOlder) {
+                        Text("Loading earlier messages…", style = Kit.Hint, color = Kit.TextMuted, modifier = Modifier.testTag("chat-loading-older"))
+                    } else {
+                        olderError?.let { Text(it, style = Kit.Hint, color = Kit.TextMuted) }
+                        KitSecondaryButton(
+                            if (olderError != null) "Retry loading earlier" else "Load earlier messages",
+                            onClick = { onLoadOlder?.invoke() },
+                            modifier = Modifier.testTag("chat-load-older"),
+                        )
+                    }
+                }
+            }
+        } else if (visible.isEmpty() && !loadFailed) {
             item(key = "empty") {
                 Text(if (loaded) "No messages yet" else "Loading conversation…", fontSize = fontSize,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
