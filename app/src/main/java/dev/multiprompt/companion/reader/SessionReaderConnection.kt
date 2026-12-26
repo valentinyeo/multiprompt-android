@@ -526,7 +526,10 @@ class SessionReaderConnection(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            failure.hubVersionNotice()?.let { notice -> _state.update { it.copy(actionError = notice) } }
+            failure.hubVersionNotice()?.let { notice ->
+                _state.update { it.copy(actionError = notice) }
+                return QueuedEdit.Outcome.Lost(notice)
+            }
             return QueuedEdit.Outcome.TooLate
         }
         when (queuedCancelOutcome(cancelled)) {

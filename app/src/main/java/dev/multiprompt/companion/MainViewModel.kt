@@ -2964,6 +2964,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!fromSession.isMultibot || targets.isEmpty() || text.isBlank()) return
         viewModelScope.launch {
             var deliverError: String? = null
+            var hubNotice: String? = null
             for (target in targets) {
                 val host = _state.value.hosts.firstOrNull { it.id == target.hostId }
                 if (host == null || host.backend != HostBackend.MULTIBOT) {
@@ -2983,9 +2984,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (problem: Exception) {
-                    deliverError = deliverError ?: "Could not deliver to ${target.label}: ${problem.userMessage() ?: "connection closed"}"
+                    if (problem.hubVersionNotice() != null) {
+                        hubNotice = hubNotice ?: "Could not deliver to ${target.label}: ${problem.userMessage()}"
+                        continue
+                    }
+                    deliverError = deliverError ?: "Could not deliver to ${target.label}: ${problem.message ?: "connection closed"}"
                 }
             }
+            hubNotice?.let { shown -> _state.update { it.copy(sessionActionError = shown) } }
             deliverError?.let { Toast.makeText(getApplication(), it, Toast.LENGTH_LONG).show() }
         }
     }
