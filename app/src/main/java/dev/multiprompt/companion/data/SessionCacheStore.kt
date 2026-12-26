@@ -90,6 +90,7 @@ internal object SessionCacheCodec {
                             )
                         },
                         multibotProactive = item.optJSONObject("multibotProactive")?.let { MultibotProactiveConfig.fromWireJson(it) },
+                        multibotNativeSessionId = if (item.isNull("multibotNativeSessionId")) null else item.getString("multibotNativeSessionId"),
                         multibotSubworkers = item.optJSONArray("multibotSubworkers")?.let { workers ->
                             (0 until workers.length()).map { workerIndex ->
                                 val worker = workers.getJSONObject(workerIndex)
@@ -170,6 +171,7 @@ internal object SessionCacheCodec {
                             .put("loopEvery", pulse.loopEvery)
                     })
                     .put("multibotProactive", session.multibotProactive?.toWireJson())
+                    .put("multibotNativeSessionId", session.multibotNativeSessionId)
                     .put("multibotSubworkers", JSONArray().apply {
                         session.multibotSubworkers.forEach { worker ->
                             put(JSONObject().put("pid", worker.pid).put("label", worker.label)

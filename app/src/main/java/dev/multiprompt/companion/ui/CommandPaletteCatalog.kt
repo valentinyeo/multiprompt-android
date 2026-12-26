@@ -2,6 +2,7 @@ package dev.multiprompt.companion.ui
 
 import dev.multiprompt.companion.BuildConfig
 import dev.multiprompt.companion.model.activeProactive
+import dev.multiprompt.companion.terminal.SessionCliResume
 
 internal data class PaletteActions(
     val newSession: () -> Unit,
@@ -641,6 +642,18 @@ internal fun chatPaletteCommands(
             ),
         )
     }
+    if (SessionCliResume.forSession(session) != null) {
+        add(
+            PaletteCommand(
+                id = "terminal-open-cli",
+                label = "Terminal: Open session in CLI",
+                category = PaletteCategory.CHAT,
+                contexts = setOf(PaletteContext.CHAT),
+                keywords = listOf("open in cli", "cli", "resume cli", "tui", "attach cli"),
+                onRun = chat.openInCli,
+            ),
+        )
+    }
     add(
         PaletteCommand(
             id = "font-size",
@@ -771,6 +784,7 @@ internal data class PaletteChatActions(
     val computer: () -> Unit = {},
     val terminalAvailable: Boolean = false,
     val terminal: () -> Unit = {},
+    val openInCli: () -> Unit = {},
     val fontScale: Float = 1f,
     val fontSize: () -> Unit = {},
     val forget: () -> Unit = {},

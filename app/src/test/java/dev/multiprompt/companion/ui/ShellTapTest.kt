@@ -6,8 +6,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -43,5 +46,34 @@ class ShellTapTest {
         }
         compose.onNodeWithText("live shell").performClick()
         assertEquals("the shell tap must reach onLiveTap, which opens the keyboard", 1, taps)
+    }
+
+    @Test fun aSwipeOpensHistoryOnlyWhereThereIsHistory() {
+        var opened = 0
+        val historyAvailable = androidx.compose.runtime.mutableStateOf(false)
+        compose.setContent {
+            MultipromptTheme {
+                ShellContent(
+                    historyVisible = false,
+                    onOpenHistory = { opened++ },
+                    onJumpToLive = {},
+                    loadHistory = { emptyList() },
+                    fontSize = 14.sp,
+                    onFontSizeChange = {},
+                    contentWidth = androidx.compose.ui.unit.Dp.Unspecified,
+                    historyAvailable = historyAvailable.value,
+                ) { liveModifier ->
+                    Box(liveModifier.fillMaxSize()) { Text("live shell") }
+                }
+            }
+        }
+        compose.onNodeWithTag("Shell content").performTouchInput { swipeUp() }
+        compose.runOnIdle {
+            assertEquals(0, opened)
+            historyAvailable.value = true
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("Shell content").performTouchInput { swipeUp() }
+        compose.runOnIdle { assertEquals(1, opened) }
     }
 }

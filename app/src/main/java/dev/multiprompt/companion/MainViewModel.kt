@@ -136,7 +136,10 @@ import dev.multiprompt.companion.ssh.PresentedHostKey
 import dev.multiprompt.companion.ssh.SshProblem
 import dev.multiprompt.companion.ssh.SshRepository
 import dev.multiprompt.companion.ssh.TmuxText
+import dev.multiprompt.companion.terminal.SessionCliResume
 import dev.multiprompt.companion.terminal.TerminalConnection
+import dev.multiprompt.companion.terminal.buildRemoteCliResumeCommand
+import dev.multiprompt.companion.terminal.cliBusyNotice
 import dev.multiprompt.companion.update.UpdateManager
 import dev.multiprompt.companion.update.UpdateRelease
 import dev.multiprompt.companion.upload.ScreencastUploader
@@ -3566,6 +3569,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (session.isMultibot && session.multibotAgent != "shell") { rejectMultibot(session.hostId); return }
         if (!session.isMultibot && _state.value.hosts.any { it.id == session.hostId && it.backend == HostBackend.MULTIBOT }) { rejectMultibot(session.hostId); return }
         val host = _state.value.hosts.firstOrNull { it.id == session.hostId } ?: return
+        showTerminal(host, session, userInitiated, execCommand = null)
+    }
+
+    fun openSessionInCli(session: TmuxSession) {
+        val current = _state.value.sessions.firstOrNull { it.hostId == session.hostId && it.name == session.name } ?: session
+        val resume = SessionCliResume.forSession(current) ?: return
+        val host = _state.value.hosts.firstOrNull { it.id == current.hostId } ?: return
+        val busy = cliBusyNotice(current, openMultibotReader(current)?.state?.value)
+        if (busy != null) {
+            Toast.makeText(getApplication(), busy, Toast.LENGTH_SHORT).show()
+            return
+        }
+        showTerminal(host, current, userInitiated = true, execCommand = buildRemoteCliResumeCommand(resume, current.workingDirectory))
+    }
+
+    private fun showTerminal(host: HostProfile, session: TmuxSession, userInitiated: Boolean, execCommand: String?) {
         val fromReader = _state.value.readerSession?.let {
             it.hostId == session.hostId && it.name == session.name
         } == true
@@ -3576,6 +3595,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             repository = ssh,
             host = host,
             tmuxSessionName = session.name,
+            execCommand = execCommand,
         ).also { it.start() }
         _state.update {
             it.copy(
@@ -3605,7 +3625,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val session = state.terminalSession.takeIf { state.terminalFromReader }
         state.terminal?.close()
         _state.update { it.copy(terminal = null, terminalSession = null, terminalFromReader = false) }
-        session?.let { openReader(it) }
+        session?.let { if (state.terminal?.attachesTmux == false) reattachReader(it) else openReader(it) }
         refresh()
     }
 

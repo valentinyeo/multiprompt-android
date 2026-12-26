@@ -81,6 +81,7 @@ internal fun ShellContent(
     onFontSizeChange: (Float) -> Unit,
     contentWidth: Dp,
     onLiveTap: () -> Unit = {},
+    historyAvailable: Boolean = true,
     modifier: Modifier = Modifier,
     liveContent: @Composable (Modifier) -> Unit,
 ) {
@@ -114,7 +115,7 @@ internal fun ShellContent(
         Box(
             Modifier.fillMaxSize()
                 .testTag("Shell content")
-                .pointerInput(historyVisible) {
+                .pointerInput(historyVisible, historyAvailable) {
                     if (historyVisible) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -141,12 +142,12 @@ internal fun ShellContent(
                                         change.consume()
                                     }
                                 }
-                                if (abs(total.y) > viewConfiguration.touchSlop && abs(total.y) > abs(total.x) * 2) {
+                                if (historyAvailable && abs(total.y) > viewConfiguration.touchSlop && abs(total.y) > abs(total.x) * 2) {
                                     change.consume()
                                 }
                             }
                         } while (event.changes.any { it.pressed })
-                        if (!zooming && !panning && abs(total.y) > 32.dp.toPx() && abs(total.y) > abs(total.x) * 2) {
+                        if (historyAvailable && !zooming && !panning && abs(total.y) > 32.dp.toPx() && abs(total.y) > abs(total.x) * 2) {
                             historyDrag = abs(total.y)
                             currentOnOpenHistory()
                         } else if (!zooming && total.getDistance() < viewConfiguration.touchSlop) {

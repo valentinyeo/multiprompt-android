@@ -74,6 +74,7 @@ data class TmuxSession(
     val multibotTodosTotal: Int = 0,
     val multibotBoardPulse: BoardPulse? = null,
     val multibotProactive: MultibotProactiveConfig? = null,
+    val multibotNativeSessionId: String? = null,
 ) {
     val isMultibot: Boolean get() = multibotSessionId.isNotBlank()
 

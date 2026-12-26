@@ -415,6 +415,7 @@ object MultibotProtocol {
             loopName = p.string("loop_name").orEmpty(), loopEvery = p.string("loop_every").orEmpty(),
         ) },
         proactive = j.optJSONObject("proactive")?.let { MultibotProactiveConfig.fromWireJson(it) },
+        nativeSessionId = j.string("native_session_id"),
     )
 
     private fun message(j: JSONObject): MultibotMessage {
@@ -477,6 +478,7 @@ object MultibotProtocol {
         .putOpt("repo_favicon_hash", repoFaviconHash)
         .putOpt("effective_permission", effectivePermission).putOpt("full_access_disabled", fullAccessDisabled.takeIf { it })
         .putOpt("proactive", proactive?.toWireJson())
+        .putOpt("native_session_id", nativeSessionId)
         .put("subworkers", JSONArray().apply { subworkers.forEach { put(it.wire()) } })
 
     private fun MultibotVoiceTranscriptEntry.wire(): JSONObject = JSONObject().put("role", role).put("text", text).apply {
@@ -542,6 +544,7 @@ data class MultibotSessionSummary(
     val effectivePermission: String? = null, val fullAccessDisabled: Boolean = false,
     val boardPulse: BoardPulse? = null,
     val proactive: MultibotProactiveConfig? = null,
+    val nativeSessionId: String? = null,
 ) {
     fun toTmuxSession(hostId: String): TmuxSession = TmuxSession(
         hostId = hostId, name = id, windows = 1, attachedClients = if (shellAttached == true) 1 else 0,
@@ -565,6 +568,7 @@ data class MultibotSessionSummary(
         multibotTodosDone = todosDone, multibotTodosTotal = todosTotal,
         multibotBoardPulse = boardPulse,
         multibotProactive = proactive,
+        multibotNativeSessionId = nativeSessionId,
     )
 }
 
@@ -733,6 +737,7 @@ fun TmuxSession.toMultibotSummary(): MultibotSessionSummary = MultibotSessionSum
     todosTotal = multibotTodosTotal,
     boardPulse = multibotBoardPulse,
     proactive = multibotProactive,
+    nativeSessionId = multibotNativeSessionId,
 )
 
 class LineAccumulator(private val maxLineBytes: Int = 8 * 1024 * 1024) {
