@@ -121,7 +121,7 @@ internal object MessageIdentity {
     }
 
     fun normalizeQueuedMatchKey(text: String): String {
-        val canonical = canonicalizeHoistedSlashQuote(text)
+        val canonical = canonicalizeHoistedSlashQuote(MultibotProtocol.stripVoiceTranscriptFyi(text.trim()))
         var body = stripReplyQuote(canonical.trim()).trim()
         if (body.startsWith("[message from ", ignoreCase = true)) {
             val end = body.indexOf("]:")
@@ -155,16 +155,18 @@ internal object MessageIdentity {
     }
 
     fun promptTextMatchesDelivered(sentText: String, deliveredText: String): Boolean {
-        if (sentText.trim() == deliveredText.trim()) return true
-        val sentCanon = canonicalizeHoistedSlashQuote(sentText)
-        val deliveredCanon = canonicalizeHoistedSlashQuote(deliveredText)
+        val sent = MultibotProtocol.stripVoiceTranscriptFyi(sentText.trim()).trim()
+        val delivered = MultibotProtocol.stripVoiceTranscriptFyi(deliveredText.trim()).trim()
+        if (sent == delivered) return true
+        val sentCanon = canonicalizeHoistedSlashQuote(sent)
+        val deliveredCanon = canonicalizeHoistedSlashQuote(delivered)
         val sentQuote = extractLeadingQuoteKey(sentCanon)
         val deliveredQuote = extractLeadingQuoteKey(deliveredCanon)
         if (sentQuote != null && deliveredQuote != null && sentQuote != deliveredQuote) return false
         val sentNorm = normalizeQueuedMatchKey(sentCanon)
         val deliveredNorm = normalizeQueuedMatchKey(deliveredCanon)
         if (sentNorm.isEmpty()) return false
-        val truncated = sentText.trimEnd().let { it.endsWith("…") || it.endsWith("...") }
+        val truncated = sent.let { it.endsWith("…") || it.endsWith("...") }
         return sentNorm == deliveredNorm || (truncated && deliveredNorm.startsWith(sentNorm))
     }
 

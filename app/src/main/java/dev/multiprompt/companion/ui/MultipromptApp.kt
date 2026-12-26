@@ -586,8 +586,13 @@ private fun AppScreens(
             voiceCallActive = voiceCallActive,
             toggleVoiceCall = onToggleVoiceCall,
         )
+        val voiceTranscriptReceipts by viewModel.voiceTranscripts.bySession.collectAsState()
         ReaderScreen(
             connection = reader,
+            voiceTranscriptReceipt = voiceTranscriptReceipts[SessionReadStore.key(readerSession.hostId, readerSession.multibotSessionId)],
+            onVoiceTranscriptDelivered = {
+                viewModel.voiceTranscripts.clear(readerSession.hostId, readerSession.multibotSessionId)
+            },
             dictation = viewModel.dictation,
             screencast = viewModel.screencast,
 
@@ -4023,10 +4028,13 @@ internal fun ReaderScreen(
     onMarkUnread: (() -> Unit)? = null,
     workspaces: List<dev.multiprompt.companion.model.Workspace> = emptyList(),
     onMoveToWorkspace: (dev.multiprompt.companion.model.Workspace) -> Unit = {},
+    voiceTranscriptReceipt: dev.multiprompt.companion.voicecall.VoiceTranscriptReceipt? = null,
+    onVoiceTranscriptDelivered: () -> Unit = {},
 ) = key(connection) {
     MultipromptTheme(sunlight = sunlightMode, material3 = material3, readerStyle = true) {
     if (TypingProbe.enabled) androidx.compose.runtime.SideEffect { TypingProbe.composed("ReaderScreen") }
     val reader by connection.state.collectAsState()
+    VoiceTranscriptDeliveryEffect(connection, voiceTranscriptReceipt, onVoiceTranscriptDelivered)
     val piModels by connection.piModels.collectAsState()
     val displayName = stringResource(R.string.app_name)
     val working = reader.isWorking()
@@ -5419,6 +5427,7 @@ internal fun ReaderScreen(
                         }, destructive = true)
                     }
                 }
+                VoiceTranscriptReceiptLine(voiceTranscriptReceipt)
                 QueuedPromptTray(
                     prompts = if (session.isMultibot) reader.queued else emptyList(),
                     onSendNow = sendAgainPrompt,

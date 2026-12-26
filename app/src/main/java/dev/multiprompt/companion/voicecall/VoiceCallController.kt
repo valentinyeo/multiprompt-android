@@ -3,6 +3,7 @@ package dev.multiprompt.companion.voicecall
 import dev.multiprompt.companion.dictation.CohereTranscribe
 import dev.multiprompt.companion.model.TmuxSession
 import dev.multiprompt.companion.reader.MultibotProtocol
+import dev.multiprompt.companion.reader.MultibotVoiceTranscriptEntry
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -101,6 +102,30 @@ private class VoiceTurnRequest(
     val agentModel: VoiceAgentModel,
 )
 
+private class VoiceTranscriptArchive(
+    val hostId: String,
+    val sessionId: String,
+    val sessionTitle: String,
+    val turns: List<MultibotVoiceTranscriptEntry>,
+)
+
+private fun VoiceCallUiState.transcriptArchive(): VoiceTranscriptArchive? {
+    if (!isActive || summaryPosted || !hasUserTurns) return null
+    return VoiceTranscriptArchive(
+        hostId = targetHostId ?: return null,
+        sessionId = targetSessionId ?: return null,
+        sessionTitle = targetSessionTitle,
+        turns = turns.map { turn ->
+            val role = when (turn.role) {
+                VoiceTurnRole.USER -> "user"
+                VoiceTurnRole.AGENT -> "assistant"
+                VoiceTurnRole.SYSTEM -> "system"
+            }
+            MultibotVoiceTranscriptEntry(role, turn.text, turn.sessionTitle)
+        },
+    )
+}
+
 class VoiceCallController(
     private val voiceTurn: suspend (
         hostId: String,
@@ -112,6 +137,12 @@ class VoiceCallController(
         effort: String?,
     ) -> MultibotProtocol.Event.VoiceTurnReply,
     private val sendPromptToSession: suspend (hostId: String, sessionId: String, text: String) -> Result<Unit>,
+    private val saveTranscript: suspend (
+        hostId: String,
+        sessionId: String,
+        sessionTitle: String,
+        turns: List<MultibotVoiceTranscriptEntry>,
+    ) -> Result<MultibotProtocol.Event.VoiceTranscriptSaved>,
     private val sessionsProvider: () -> List<TmuxSession>,
     private val recentMessagesProvider: (hostId: String, sessionId: String) -> List<Pair<String, String>> = { _, _ -> emptyList() },
     private val cohereApiKey: () -> String? = { null },
@@ -389,7 +420,10 @@ class VoiceCallController(
     fun end() {
         val currentRecorder: VoiceCallRecorder?
         val currentSpeaker: VoiceCallSpeaker?
+        val archive: VoiceTranscriptArchive?
         synchronized(lock) {
+            archive = _state.value.transcriptArchive()
+            _state.value = _state.value.copy(phase = VoiceCallPhase.OFF)
             audioJob?.cancel()
             audioJob = null
             turnJob?.cancel()
@@ -425,6 +459,9 @@ class VoiceCallController(
                 drawerOpen = false,
                 settingsOpen = false,
             )
+        }
+        if (archive != null) {
+            scope.launch { saveTranscript(archive.hostId, archive.sessionId, archive.sessionTitle, archive.turns) }
         }
     }
 

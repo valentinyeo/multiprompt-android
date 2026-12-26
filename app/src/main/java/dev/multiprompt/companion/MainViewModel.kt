@@ -52,6 +52,7 @@ import dev.multiprompt.companion.voicecall.VoiceAgentModel
 import dev.multiprompt.companion.voicecall.VoiceCallController
 import dev.multiprompt.companion.voicecall.VoiceCallUiState
 import dev.multiprompt.companion.voicecall.VoiceSpeed
+import dev.multiprompt.companion.voicecall.VoiceTranscriptReceipts
 import dev.multiprompt.companion.voicecall.VoiceTurnPace
 import dev.multiprompt.companion.data.CrashReport
 import dev.multiprompt.companion.model.Workspace
@@ -499,7 +500,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val existing = multibotConnections[host.id]
         if (existing?.first == host) return existing.second
         existing?.second?.close()
-        return app.multibotConnection(host).also { multibotConnections[host.id] = host to it }
+        return app.multibotConnection(host).also { connection ->
+            connection.onPromptAccepted = { sessionId -> voiceTranscripts.clear(host.id, sessionId) }
+            multibotConnections[host.id] = host to connection
+        }
     }
 
     private suspend fun syncRepoFavicons(sessions: List<TmuxSession>) {
@@ -561,6 +565,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val warmReaders = LinkedHashMap<String, SessionReaderConnection>()
     private val warmReaderTouchedAt = mutableMapOf<String, Long>()
     private val voiceModeStore = VoiceModeStore(app)
+    val voiceTranscripts = VoiceTranscriptReceipts()
     val voiceCall: VoiceCallController = VoiceCallController(
         voiceTurn = { hostId, requestId, targetSessionId, prompt, cwd, model, effort ->
             val host = _state.value.hosts.firstOrNull { it.id == hostId && it.backend == HostBackend.MULTIBOT }
@@ -576,6 +581,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     ?: error("Session not found")
                 withContext(Dispatchers.Main.immediate) { multibotConnection(host) }.sendPrompt(session, text)
                 Unit
+            }
+        },
+        saveTranscript = { hostId, sessionId, sessionTitle, turns ->
+            runCatching {
+                val host = _state.value.hosts.firstOrNull { it.id == hostId && it.backend == HostBackend.MULTIBOT }
+                    ?: error("Host is offline")
+                withContext(Dispatchers.Main.immediate) { multibotConnection(host) }
+                    .saveVoiceTranscript(sessionId, sessionTitle, turns)
+            }.onSuccess { saved ->
+                voiceTranscripts.record(hostId, saved)
+            }.onFailure { failure ->
+                val reason = failure.message ?: "connection closed"
+                _state.update { it.copy(sessionActionError = "Could not save the voice call transcript: $reason") }
             }
         },
         sessionsProvider = { _state.value.sessions },

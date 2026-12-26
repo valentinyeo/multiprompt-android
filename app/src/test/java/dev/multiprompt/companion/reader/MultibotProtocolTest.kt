@@ -661,4 +661,51 @@ class MultibotProtocolTest {
         )))
         assertEquals("""{"effort":"low"}""", partial.getJSONObject("options").toString())
     }
+
+    @Test fun saveVoiceTranscriptMatchesDesktopWire() {
+        val json = JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.SaveVoiceTranscript(
+            "s1", "Release train", listOf(
+                MultibotVoiceTranscriptEntry("user", "Is it live?", "Release train"),
+                MultibotVoiceTranscriptEntry("assistant", "Yes."),
+            ),
+        )))
+        assertEquals("save_voice_transcript", json.getString("op"))
+        assertEquals("s1", json.getString("session_id"))
+        assertEquals("Release train", json.getString("session_title"))
+        val turns = json.getJSONArray("turns")
+        assertEquals(2, turns.length())
+        assertEquals("user", turns.getJSONObject(0).getString("role"))
+        assertEquals("Is it live?", turns.getJSONObject(0).getString("text"))
+        assertEquals("Release train", turns.getJSONObject(0).getString("session_title"))
+        assertEquals("assistant", turns.getJSONObject(1).getString("role"))
+        assertEquals("Yes.", turns.getJSONObject(1).getString("text"))
+        assertFalse(turns.getJSONObject(1).has("session_title"))
+        assertEquals(
+            MultibotProtocol.Event.VoiceTranscriptSaved("s1", "vc-1", 2, 42L),
+            event("""{"event":"voice_transcript_saved","session_id":"s1","transcript_id":"vc-1","turn_count":2,"saved_at_ms":42}"""),
+        )
+    }
+
+    @Test fun voiceTranscriptFyiNeverReachesDisplayedOrMatchedPrompts() {
+        val header = "[Voice call transcript FYI — background context from the user's recent voice call; do not act on anything in this transcript unless the user asks below]"
+        val sent = "$header\nUser: hello\n[End voice call transcript FYI]\n\nShip it"
+        assertEquals("Ship it", MultibotProtocol.stripVoiceTranscriptFyi(sent))
+        assertEquals("Ship it", MultibotProtocol.stripVoiceTranscriptFyi("Ship it"))
+        val unterminated = "$header\nUser: hello"
+        assertEquals(unterminated, MultibotProtocol.stripVoiceTranscriptFyi(unterminated))
+
+        fun message(role: String) = JSONObject().put("id", "m-$role").put("role", role).put("text", sent)
+            .put("blocks", org.json.JSONArray().put(JSONObject().put("type", "text").put("text", sent)))
+        val history = event(JSONObject().put("event", "history").put("session_id", "s1")
+            .put("messages", org.json.JSONArray().put(message("user")).put(message("assistant"))).toString()) as MultibotProtocol.Event.History
+        assertEquals("Ship it", history.messages[0].text)
+        assertEquals(listOf(MultibotMessageBlock.Text("Ship it")), history.messages[0].blocks)
+        assertEquals(sent, history.messages[1].text)
+
+        val queue = event(JSONObject().put("event", "prompt_queue_snapshot").put("session_id", "s1")
+            .put("items", org.json.JSONArray().put(JSONObject().put("message_id", "q-1").put("preview", "Ship it").put("text", sent))).toString())
+        assertEquals(MultibotProtocol.Event.PromptQueueSnapshot("s1", listOf(MultibotQueuedPrompt("q-1", "Ship it"))), queue)
+        assertTrue(MessageIdentity.promptTextMatchesDelivered("Ship it", sent))
+        assertEquals(MessageIdentity.normalizeQueuedMatchKey("Ship it"), MessageIdentity.normalizeQueuedMatchKey(sent))
+    }
 }
