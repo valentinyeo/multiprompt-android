@@ -85,6 +85,7 @@ object MultibotProtocol {
             val cwd: String? = null,
             val model: String? = null,
             val effort: String? = null,
+            val images: List<MultibotVoiceTurnImage> = emptyList(),
         ) : Request
         data class SaveVoiceTranscript(
             val sessionId: String,
@@ -273,6 +274,9 @@ object MultibotProtocol {
                 request.cwd?.takeIf { it.isNotBlank() }?.let { json.put("cwd", it) }
                 request.model?.let { json.put("model", it) }
                 request.effort?.let { json.put("effort", it) }
+                if (request.images.isNotEmpty()) {
+                    json.put("images", JSONArray().apply { request.images.forEach { put(it.wire()) } })
+                }
             }
             is Request.SaveVoiceTranscript -> {
                 op("save_voice_transcript")
@@ -478,6 +482,9 @@ object MultibotProtocol {
     private fun MultibotVoiceTranscriptEntry.wire(): JSONObject = JSONObject().put("role", role).put("text", text).apply {
         sessionTitle?.let { put("session_title", it) }
     }
+
+    private fun MultibotVoiceTurnImage.wire(): JSONObject =
+        JSONObject().put("media_type", mediaType).put("data_base64", dataBase64).putOpt("label", label)
 
     private fun MultibotSubworker.wire(): JSONObject = JSONObject()
         .put("pid", pid).put("label", label)
@@ -690,6 +697,7 @@ sealed interface MultibotMessageBlock {
 data class MultibotPromptQuestion(val question: String, val header: String, val multiSelect: Boolean, val options: List<MultibotPromptOption>)
 data class MultibotPromptOption(val label: String, val description: String)
 data class MultibotVoiceTranscriptEntry(val role: String, val text: String, val sessionTitle: String? = null)
+data class MultibotVoiceTurnImage(val mediaType: String, val dataBase64: String, val label: String? = null)
 
 data class MultibotQueuedPrompt(val queueId: String, val text: String)
 data class MultibotDiffBlock(val path: String?, val added: Int, val removed: Int, val lines: List<String>, val truncatedLines: Int)

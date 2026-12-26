@@ -28,7 +28,7 @@ class MultibotProtocolTest {
     @Test fun voiceTurnOmitsMissingOptionsAndIncludesProvidedOnes() {
         val bare = JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.VoiceTurn("voice-1", "s1", "Status?")))
         assertEquals("voice_turn", bare.getString("op"))
-        for (field in listOf("cwd", "model", "effort")) assertFalse(field, bare.has(field))
+        for (field in listOf("cwd", "model", "effort", "images")) assertFalse(field, bare.has(field))
 
         val blankFolder = JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.VoiceTurn("voice-2", "s1", "Status?", cwd = " ")))
         assertFalse(blankFolder.has("cwd"))
@@ -41,6 +41,26 @@ class MultibotProtocolTest {
         assertEquals("/repo", full.getString("cwd"))
         assertEquals("opus", full.getString("model"))
         assertEquals("medium", full.getString("effort"))
+    }
+
+    @Test fun voiceTurnEncodesImagesWithLabelsOnlyWhenSet() {
+        val images = listOf(
+            MultibotVoiceTurnImage("image/png", "iVBORw0KGgo=", "screenshot pasted in composer"),
+            MultibotVoiceTurnImage("image/jpeg", "/9j/"),
+        )
+        val json = JSONObject(
+            MultibotProtocol.encodeRequest(MultibotProtocol.Request.VoiceTurn("voice-4", "s1", "What is on screen?", images = images))
+        )
+        val encoded = json.getJSONArray("images")
+        assertEquals(2, encoded.length())
+        val labelled = encoded.getJSONObject(0)
+        assertEquals("image/png", labelled.getString("media_type"))
+        assertEquals("iVBORw0KGgo=", labelled.getString("data_base64"))
+        assertEquals("screenshot pasted in composer", labelled.getString("label"))
+        val plain = encoded.getJSONObject(1)
+        assertEquals("image/jpeg", plain.getString("media_type"))
+        assertEquals("/9j/", plain.getString("data_base64"))
+        assertFalse(plain.has("label"))
     }
 
     @Test fun serdeSessionsAndAllSixAgents() {

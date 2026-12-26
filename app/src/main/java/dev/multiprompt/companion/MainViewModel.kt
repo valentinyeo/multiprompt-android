@@ -53,13 +53,16 @@ import dev.multiprompt.companion.data.VoiceModeStore
 import dev.multiprompt.companion.voicecall.AndroidVoiceCallAudioRouter
 import dev.multiprompt.companion.voicecall.VoiceAgentModel
 import dev.multiprompt.companion.voicecall.VoiceCallController
+import dev.multiprompt.companion.voicecall.VoiceCallImages
 import dev.multiprompt.companion.voicecall.VoiceCallUiState
+import dev.multiprompt.companion.voicecall.VoiceComposerImages
 import dev.multiprompt.companion.voicecall.VoiceSpeed
 import dev.multiprompt.companion.voicecall.VoiceTranscriptReceipts
 import dev.multiprompt.companion.voicecall.VoiceTurnPace
 import dev.multiprompt.companion.data.CrashReport
 import dev.multiprompt.companion.model.Workspace
 import dev.multiprompt.companion.dictation.DeepgramDictation
+import dev.multiprompt.companion.reader.ChatHistory
 import dev.multiprompt.companion.reader.ChatHistoryPrefetch
 import dev.multiprompt.companion.reader.ChatHistoryProtocol
 import dev.multiprompt.companion.reader.ChatUploadedFiles
@@ -76,6 +79,7 @@ import dev.multiprompt.companion.reader.MultibotMentions
 import dev.multiprompt.companion.reader.MultibotRestart
 import dev.multiprompt.companion.reader.MultibotRewind
 import dev.multiprompt.companion.reader.MultibotSearchHit
+import dev.multiprompt.companion.reader.MultibotVoiceTurnImage
 import dev.multiprompt.companion.reader.ReaderStatus
 import dev.multiprompt.companion.reader.RepoFaviconCache
 import dev.multiprompt.companion.reader.RestartNewest
@@ -570,12 +574,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val warmReaderTouchedAt = mutableMapOf<String, Long>()
     private val voiceModeStore = VoiceModeStore(app)
     val voiceTranscripts = VoiceTranscriptReceipts()
+    val voiceComposerImages = VoiceComposerImages()
     val voiceCall: VoiceCallController = VoiceCallController(
-        voiceTurn = { hostId, requestId, targetSessionId, prompt, cwd, model, effort ->
+        voiceTurn = { hostId, requestId, targetSessionId, prompt, cwd, model, effort, images ->
             val host = _state.value.hosts.firstOrNull { it.id == hostId && it.backend == HostBackend.MULTIBOT }
                 ?: error("Host is offline")
             withContext(Dispatchers.Main.immediate) { multibotConnection(host) }
-                .voiceTurn(requestId, targetSessionId, prompt, cwd = cwd, model = model, effort = effort)
+                .voiceTurn(requestId, targetSessionId, prompt, cwd = cwd, model = model, effort = effort, images = images)
         },
         sendPromptToSession = { hostId, sessionId, text ->
             runCatching {
@@ -602,6 +607,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         },
         sessionsProvider = { _state.value.sessions },
         recentMessagesProvider = { hostId, sessionId -> voiceCallRecentMessages(hostId, sessionId) },
+        loadChatImages = ::loadVoiceCallImages,
         cohereApiKey = { dictation.cohereApiKey() },
         deepgramApiKey = { dictation.deepgramApiKey() },
         loadSpeed = { VoiceSpeed.fromId(voiceModeStore.callSpeedId()) },
@@ -614,13 +620,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
     val voiceCallState: StateFlow<VoiceCallUiState> = voiceCall.state
 
-    private fun voiceCallRecentMessages(hostId: String, sessionId: String): List<Pair<String, String>> = runCatching {
+    private fun voiceCallHistory(hostId: String, sessionId: String): ChatHistory? {
         val readers = listOfNotNull(_state.value.reader) + warmReaders.values.toList()
         val reader = readers.firstOrNull { candidate ->
             val session = candidate.multibotSession
             session != null && session.hostId == hostId && session.multibotSessionId == sessionId
-        } ?: return@runCatching emptyList()
-        val messages = reader.chatHistorySource.value?.state?.value?.history?.multibotMessages.orEmpty()
+        }
+        return reader?.chatHistorySource?.value?.state?.value?.history
+    }
+
+    private suspend fun loadVoiceCallImages(session: TmuxSession): List<MultibotVoiceTurnImage> {
+        val messages = runCatching { voiceCallHistory(session.hostId, session.multibotSessionId)?.messages }
+            .getOrNull().orEmpty()
+        val candidates = VoiceCallImages.candidates(voiceComposerImages.pending(session), messages)
+        return VoiceCallImages.load(candidates) { image ->
+            image.remoteFile?.let { loadMultibotUploadedFile(session, it, VoiceCallImages.MAX_IMAGE_BYTES) }
+                ?: image.localPath?.let { loadMultibotImage(session, it) }
+                ?: image.url?.let { VoiceCallImages.download(it, java.io.File(app.cacheDir, "voice-images")) }
+        }
+    }
+
+    private fun voiceCallRecentMessages(hostId: String, sessionId: String): List<Pair<String, String>> = runCatching {
+        val messages = voiceCallHistory(hostId, sessionId)?.multibotMessages.orEmpty()
         messages.mapNotNull { message ->
             val role = message.role.trim().lowercase()
             if (role != "user" && role != "assistant") return@mapNotNull null
@@ -2570,7 +2591,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         catch (_: Exception) { null }
     }
 
-    suspend fun loadMultibotUploadedFile(session: TmuxSession, file: UploadedRemoteFile): java.io.File? = withContext(Dispatchers.IO) {
+    suspend fun loadMultibotUploadedFile(
+        session: TmuxSession,
+        file: UploadedRemoteFile,
+        maxBytes: Int = ChatUploadedFiles.MAX_DOWNLOAD_BYTES,
+    ): java.io.File? = withContext(Dispatchers.IO) {
         val host = _state.value.hosts.firstOrNull { it.id == session.hostId && it.backend == HostBackend.MULTIBOT }
             ?: return@withContext null
         if (!session.isMultibot) return@withContext null
@@ -2581,7 +2606,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val cached = java.io.File(directory, file.fileName)
         if (cached.isFile && cached.length() <= ChatUploadedFiles.MAX_DOWNLOAD_BYTES.toLong()) return@withContext cached
         try {
-            val bytes = ssh.downloadUploadedFile(host, file)
+            val bytes = ssh.downloadUploadedFile(host, file, maxBytes)
             val temporary = java.io.File.createTempFile("upload-", ".tmp", directory)
             try {
                 temporary.writeBytes(bytes)

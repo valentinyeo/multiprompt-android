@@ -161,7 +161,17 @@ class SshRepository(private val secrets: SecretStorage) {
             return object : dev.multiprompt.companion.reader.MultibotTransport {
                 override val stdout = session.stdout
                 override val stderr = session.stderr
-                override suspend fun write(bytes: ByteArray) { session.write(bytes) }
+                override suspend fun write(bytes: ByteArray) {
+                    if (bytes.size <= FileUpload.CHUNK_BYTES) {
+                        session.write(bytes)
+                        return
+                    }
+                    withContext(kotlinx.coroutines.NonCancellable) {
+                        for (start in bytes.indices step FileUpload.CHUNK_BYTES) {
+                            session.write(bytes.copyOfRange(start, minOf(start + FileUpload.CHUNK_BYTES, bytes.size)))
+                        }
+                    }
+                }
                 override suspend fun exitDescription(): String = session.exitInfo.await().toString()
                 override suspend fun close() {
                     runCatching { session.close() }

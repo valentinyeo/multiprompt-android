@@ -596,6 +596,7 @@ private fun AppScreens(
             onVoiceTranscriptDelivered = {
                 viewModel.voiceTranscripts.clear(readerSession.hostId, readerSession.multibotSessionId)
             },
+            onComposerAttachmentsChanged = { paths -> viewModel.voiceComposerImages.update(readerSession, paths) },
             dictation = viewModel.dictation,
             screencast = viewModel.screencast,
 
@@ -4039,6 +4040,7 @@ internal fun ReaderScreen(
     onMoveToWorkspace: (dev.multiprompt.companion.model.Workspace) -> Unit = {},
     voiceTranscriptReceipt: dev.multiprompt.companion.voicecall.VoiceTranscriptReceipt? = null,
     onVoiceTranscriptDelivered: () -> Unit = {},
+    onComposerAttachmentsChanged: (List<String>) -> Unit = {},
 ) = key(connection) {
     MultipromptTheme(sunlight = sunlightMode, material3 = material3, readerStyle = true) {
     if (TypingProbe.enabled) androidx.compose.runtime.SideEffect { TypingProbe.composed("ReaderScreen") }
@@ -4202,6 +4204,10 @@ internal fun ReaderScreen(
         if (microphoneError == null && dictationState.error == null && imageUploadError == null) dismissedComposerError = null
     }
     var imageAttachments by remember(connection) { mutableStateOf(emptyList<String>()) }
+    DisposableEffect(imageAttachments) {
+        onComposerAttachmentsChanged(imageAttachments)
+        onDispose { onComposerAttachmentsChanged(emptyList()) }
+    }
     var attachMenuExpanded by remember(connection) { mutableStateOf(false) }
     var attachMenuSection by remember(connection) { mutableStateOf<String?>(null) }
     val snippetStore = remember(draftContext) { SnippetStore(draftContext) }

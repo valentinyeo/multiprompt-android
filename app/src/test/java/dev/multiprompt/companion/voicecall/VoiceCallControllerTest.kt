@@ -3,6 +3,7 @@ package dev.multiprompt.companion.voicecall
 import dev.multiprompt.companion.model.TmuxSession
 import dev.multiprompt.companion.reader.MultibotProtocol
 import dev.multiprompt.companion.reader.MultibotVoiceTranscriptEntry
+import dev.multiprompt.companion.reader.MultibotVoiceTurnImage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -108,7 +109,7 @@ class VoiceCallControllerTest {
         loadAgentModel: () -> VoiceAgentModel = { VoiceAgentModel.DEFAULT },
         saveAgentModel: (VoiceAgentModel) -> Unit = {},
         holdWait: suspend () -> Unit = { awaitCancellation() },
-        voiceTurn: suspend (String, String, String, String, String?, String?, String?) -> MultibotProtocol.Event.VoiceTurnReply = { _, requestId, _, _, _, _, _ ->
+        voiceTurn: suspend (String, String, String, String, String?, String?, String?, List<MultibotVoiceTurnImage>) -> MultibotProtocol.Event.VoiceTurnReply = { _, requestId, _, _, _, _, _, _ ->
             MultibotProtocol.Event.VoiceTurnReply(requestId, "Ready.")
         },
         sendPrompt: suspend (String, String, String) -> Result<Unit> = { _, _, _ -> Result.success(Unit) },
@@ -118,11 +119,13 @@ class VoiceCallControllerTest {
         stt: (suspend (ByteArray) -> Result<String>)? = { Result.success("Hello there") },
         tts: (suspend (String, VoiceSpeed) -> Result<ByteArray>)? = { _, _ -> Result.success(byteArrayOf(1, 0, 2, 0)) },
         audioRouter: VoiceCallAudioRouter = NoOpVoiceCallAudioRouter,
+        loadChatImages: suspend (TmuxSession) -> List<MultibotVoiceTurnImage> = { emptyList() },
     ): VoiceCallController = VoiceCallController(
         voiceTurn = voiceTurn,
         sendPromptToSession = sendPrompt,
         saveTranscript = saveTranscript,
         sessionsProvider = { sessions },
+        loadChatImages = loadChatImages,
         cohereApiKey = { cohereKey },
         deepgramApiKey = { deepgramKey },
         loadSpeed = loadSpeed,
@@ -230,7 +233,7 @@ class VoiceCallControllerTest {
         val call = controller(
             sessions = listOf(live),
             speaker = speaker,
-            voiceTurn = { hostId, requestId, targetSessionId, prompt, _, _, _ ->
+            voiceTurn = { hostId, requestId, targetSessionId, prompt, _, _, _, _ ->
                 requests += listOf(hostId, requestId, targetSessionId, prompt)
                 MultibotProtocol.Event.VoiceTurnReply(requestId, "The deploy is green.")
             },
@@ -276,7 +279,7 @@ class VoiceCallControllerTest {
             sessions = listOf(current, other),
             speaker = speaker,
             loadSpeed = { VoiceSpeed.S125 },
-            voiceTurn = { _, requestId, _, _, _, _, _ ->
+            voiceTurn = { _, requestId, _, _, _, _, _, _ ->
                 MultibotProtocol.Event.VoiceTurnReply(
                     requestId,
                     "Working on it.\nACTION: SEND_TO_SESSION sess-b | Please check the build\n" +
@@ -454,7 +457,7 @@ class VoiceCallControllerTest {
         val sent = mutableListOf<List<String?>>()
         val call = controller(
             sessions = listOf(other, target),
-            voiceTurn = { _, requestId, _, _, cwd, model, effort ->
+            voiceTurn = { _, requestId, _, _, cwd, model, effort, _ ->
                 sent += listOf(cwd, model, effort)
                 MultibotProtocol.Event.VoiceTurnReply(requestId, "Ready.")
             },
@@ -478,7 +481,7 @@ class VoiceCallControllerTest {
         val folders = mutableListOf<String?>()
         val call = controller(
             sessions = listOf(target),
-            voiceTurn = { _, requestId, _, _, cwd, _, _ ->
+            voiceTurn = { _, requestId, _, _, cwd, _, _, _ ->
                 folders += cwd
                 MultibotProtocol.Event.VoiceTurnReply(requestId, "Ready.")
             },
@@ -487,6 +490,82 @@ class VoiceCallControllerTest {
             assertTrue(call.start(target))
             call.submitUtterance("Check the deploy")
             assertEquals(listOf<String?>(null), folders)
+        } finally {
+            call.close()
+        }
+    }
+
+    @Test
+    fun chatImagesFromTheCallSessionReachTheVoiceTurnAndPrompt() {
+        val target = session()
+        val other = session(sessionId = "sess-b", name = "mb-b", title = "Design review")
+        val screenshot = MultibotVoiceTurnImage("image/png", "iVBORw0KGgo=", "screenshot pasted in composer")
+        val asked = mutableListOf<TmuxSession>()
+        val sent = mutableListOf<List<MultibotVoiceTurnImage>>()
+        val prompts = mutableListOf<String>()
+        val call = controller(
+            sessions = listOf(other, target),
+            voiceTurn = { _, requestId, _, prompt, _, _, _, images ->
+                prompts += prompt
+                sent += images
+                MultibotProtocol.Event.VoiceTurnReply(requestId, "I see a login page.")
+            },
+            loadChatImages = { session ->
+                asked += session
+                listOf(screenshot)
+            },
+        )
+        try {
+            assertTrue(call.start(target))
+            call.submitUtterance("What is on screen?")
+            assertEquals(listOf(target), asked)
+            assertEquals(listOf(listOf(screenshot)), sent)
+            assertTrue(prompts.single().contains("(shown in order above): screenshot pasted in composer."))
+        } finally {
+            call.close()
+        }
+    }
+
+    @Test
+    fun failedChatImagesStillSendTheTurn() {
+        val sent = mutableListOf<List<MultibotVoiceTurnImage>>()
+        val call = controller(
+            sessions = listOf(session()),
+            voiceTurn = { _, requestId, _, _, _, _, _, images ->
+                sent += images
+                MultibotProtocol.Event.VoiceTurnReply(requestId, "Ready.")
+            },
+            loadChatImages = { error("link lost") },
+        )
+        try {
+            assertTrue(call.start(session()))
+            call.submitUtterance("What is on screen?")
+            assertEquals(listOf(emptyList<MultibotVoiceTurnImage>()), sent)
+            assertEquals("Ready.", call.state.value.turns.last().text)
+        } finally {
+            call.close()
+        }
+    }
+
+    @Test
+    fun hangingUpWhileImagesLoadSendsNoTurn() {
+        val images = CompletableDeferred<List<MultibotVoiceTurnImage>>()
+        var turns = 0
+        val call = controller(
+            sessions = listOf(session()),
+            voiceTurn = { _, requestId, _, _, _, _, _, _ ->
+                turns += 1
+                MultibotProtocol.Event.VoiceTurnReply(requestId, "Ready.")
+            },
+            loadChatImages = { images.await() },
+        )
+        try {
+            assertTrue(call.start(session()))
+            call.submitUtterance("What is on screen?")
+            assertEquals(VoiceCallPhase.THINKING, call.state.value.phase)
+            call.end()
+            images.complete(emptyList())
+            assertEquals(0, turns)
         } finally {
             call.close()
         }
@@ -526,7 +605,7 @@ class VoiceCallControllerTest {
     ): VoiceCallController = controller(
         sessions = listOf(session()),
         speaker = speaker,
-        voiceTurn = { _, requestId, _, prompt, _, _, _ -> turns.ask(requestId, prompt) },
+        voiceTurn = { _, requestId, _, prompt, _, _, _, _ -> turns.ask(requestId, prompt) },
         stt = stt,
         holdWait = holds::await,
     )
@@ -742,7 +821,7 @@ class VoiceCallControllerTest {
         val sent = mutableListOf<Triple<String, String, String>>()
         val call = controller(
             sessions = listOf(live),
-            voiceTurn = { _, requestId, _, _, _, _, _ ->
+            voiceTurn = { _, requestId, _, _, _, _, _, _ ->
                 MultibotProtocol.Event.VoiceTurnReply(requestId, "It is green.")
             },
             sendPrompt = { hostId, sessionId, text ->
@@ -781,7 +860,7 @@ class VoiceCallControllerTest {
         val order = mutableListOf<String>()
         val recorder = FakeRecorder()
         val call = VoiceCallController(
-            voiceTurn = { _, requestId, _, _, _, _, _ -> MultibotProtocol.Event.VoiceTurnReply(requestId, "Ready.") },
+            voiceTurn = { _, requestId, _, _, _, _, _, _ -> MultibotProtocol.Event.VoiceTurnReply(requestId, "Ready.") },
             sendPromptToSession = { _, _, _ -> Result.success(Unit) },
             saveTranscript = { _, _, _, _ -> Result.failure(IllegalStateException("unused")) },
             sessionsProvider = { listOf(live) },
@@ -858,7 +937,7 @@ class VoiceCallControllerTest {
             sessions = listOf(live),
             recorder = recorder,
             speaker = speaker,
-            voiceTurn = { _, requestId, _, _, _, _, _ ->
+            voiceTurn = { _, requestId, _, _, _, _, _, _ ->
                 voiceTurns += 1
                 MultibotProtocol.Event.VoiceTurnReply(requestId, "Ready.")
             },
