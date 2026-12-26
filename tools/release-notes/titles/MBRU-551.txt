@@ -1,0 +1,1 @@
+Add unified Ctrl+T scoped New session launcher for hosts, folders, and GitHub repos
