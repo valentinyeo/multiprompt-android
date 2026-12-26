@@ -568,7 +568,7 @@ internal fun ChatHistoryList(
                 }
             }
         }
-        if (loaded && hasOlder) {
+        if (loaded && hasOlder && (onLoadOlder != null || loadingOlder || olderError != null)) {
             item(key = if (visible.isEmpty()) "load-older-empty" else "load-older-history") {
                 Column(
                     Modifier.fillMaxWidth().padding(vertical = 8.dp),
