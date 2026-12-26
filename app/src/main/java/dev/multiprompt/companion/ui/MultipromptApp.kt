@@ -389,7 +389,7 @@ fun MultipromptApp(viewModel: MainViewModel) {
         }
     }
     val onUpdateScreen = state.section == AppSection.UPDATE
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().newSessionShortcut(viewModel::startNewSessionFromShortcut)) {
         UpdateBanner(
             onUpdateScreen = onUpdateScreen,
             state = updateState,
@@ -715,11 +715,12 @@ private fun AppScreens(
 
     val newSession = state.newSession
     if (newSession != null && newSession.step == NewSessionStep.HOST) {
-        MultipromptTheme(sunlight = sunlight, readerStyle = true) { NewSessionRecentScreen(
+        MultipromptTheme(sunlight = sunlight, readerStyle = true) { NewSessionLauncherScreen(
             picker = newSession,
             hosts = state.hosts,
             onChooseFolder = viewModel::chooseNewSessionRecentFolder,
             onBrowseHost = viewModel::chooseNewSessionHost,
+            onCreateProject = viewModel::createProjectFolderOnHost,
             onClose = viewModel::closeNewSession,
         ) }
         return
@@ -1116,7 +1117,7 @@ private fun Modifier.pickerSurface(shape: androidx.compose.ui.graphics.Shape = C
         .clip(shape)
 
 @Composable
-private fun PickerSearchBar(
+internal fun PickerSearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
     onSubmit: () -> Unit,
@@ -1236,15 +1237,16 @@ private fun PickerToggle(checked: Boolean, sunlight: Boolean, onCheckedChange: (
 }
 
 @Composable
-private fun PickerRow(
+internal fun PickerRow(
     title: String,
     subtitle: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .clickable(role = Role.Button, onClick = onClick)
             .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
