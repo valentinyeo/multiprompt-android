@@ -4445,7 +4445,7 @@ internal fun ReaderScreen(
                     }
                 }
                 if (uploadedUrls.isNotEmpty()) {
-                    imageAttachments = imageAttachments + uploadedUrls
+                    imageAttachments = (imageAttachments + uploadedUrls).distinct()
                 }
                 imageUploading = false
             }
@@ -4489,7 +4489,7 @@ internal fun ReaderScreen(
                     }
                 }
                 if (serverPaths.isNotEmpty()) {
-                    imageAttachments = imageAttachments + serverPaths
+                    imageAttachments = (imageAttachments + serverPaths).distinct()
                 }
                 imageUploading = false
             }

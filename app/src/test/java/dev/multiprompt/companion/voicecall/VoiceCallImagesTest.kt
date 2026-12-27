@@ -115,6 +115,8 @@ class VoiceCallImagesTest {
     fun candidatesSkipDuplicatesUnsupportedFilesUnsafeLinksAndOldMessages() {
         val repeated = message("repeat", text = upload("same.png"))
         assertEquals(listOf(upload("same.png")), keys(listOf(upload("same.png")), listOf(repeated)))
+        val tilde = "~/.multibot/uploads/sess-a/same.png"
+        assertEquals(listOf(tilde), keys(listOf(tilde), listOf(repeated)))
 
         val unsupported = listOf(
             message("heic", text = upload("photo.heic")),

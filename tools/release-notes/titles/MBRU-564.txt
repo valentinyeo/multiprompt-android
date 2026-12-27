@@ -1,0 +1,1 @@
+Fix attached chat images showing up twice in sent messages

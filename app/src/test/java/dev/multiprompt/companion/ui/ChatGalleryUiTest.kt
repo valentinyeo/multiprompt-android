@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -22,9 +23,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import dev.multiprompt.companion.reader.ChatGalleryItem
 import dev.multiprompt.companion.reader.ChatHistoryMessage
+import dev.multiprompt.companion.reader.MultibotMessage
+import dev.multiprompt.companion.reader.MultibotMessageBlock
 import dev.multiprompt.companion.reader.UploadedRemoteFile
 import java.io.File
 import java.util.Base64
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
@@ -281,6 +285,95 @@ class ChatGalleryUiTest {
         waitForTag("gallery-error")
         compose.onAllNodesWithTag("gallery-download", useUnmergedTree = true).assertCountEquals(0)
         assertNull(calls.get())
+    }
+
+    private val attachedNames = listOf("51012.jpg", "51014.jpg")
+    private val homePaths = attachedNames.map { "/home/valentin/.multibot/uploads/sess1/$it" }
+    private val tildePaths = attachedNames.map { "~/.multibot/uploads/sess1/$it" }
+
+    private fun renderSentImages(textPaths: List<String>, images: List<MultibotMessageBlock.Image>): List<String> {
+        val photo = temp.newFile("photo.png").apply { writeBytes(pngBytes()) }
+        val text = (textPaths + "It's several questions BTW").joinToString("\n")
+        val multibot = MultibotMessage(
+            id = "mb1",
+            role = "user",
+            text = text,
+            blocks = listOf(MultibotMessageBlock.Text(text)) + images,
+        )
+        val blockLoads = CopyOnWriteArrayList<String>()
+        compose.setContent {
+            MultipromptTheme(readerStyle = true) {
+                ChatHistoryList(
+                    messages = listOf(ChatHistoryMessage("u1", "user", text, "", 0, 1, multibot = multibot)),
+                    remoteImageLoader = { path ->
+                        blockLoads += path
+                        photo
+                    },
+                    uploadedFileLoader = { photo },
+                )
+            }
+        }
+        attachedNames.forEach { waitForTag("uploaded-image-$it") }
+        compose.waitForIdle()
+        return blockLoads
+    }
+
+    private fun imageBlock(path: String) = MultibotMessageBlock.Image(url = null, localPath = path, alt = "Block image")
+
+    private fun imageBlockNodes(alt: String) =
+        compose.onAllNodes(hasText(alt) or hasContentDescription(alt), useUnmergedTree = true)
+
+    private fun assertEachUploadShownOnce(blockLoads: List<String>) {
+        attachedNames.forEach { compose.onAllNodesWithTag("uploaded-image-$it", useUnmergedTree = true).assertCountEquals(1) }
+        imageBlockNodes("Block image").assertCountEquals(0)
+        assertEquals(emptyList<String>(), blockLoads)
+        compose.onAllNodesWithText("It's several questions BTW", substring = true, useUnmergedTree = true).onFirst().assertExists()
+        compose.onAllNodesWithText(".multibot/uploads", substring = true, useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun sentImagesInTextAndBlocksRenderOnce() {
+        assertEachUploadShownOnce(renderSentImages(homePaths, homePaths.map(::imageBlock)))
+    }
+
+    @Test
+    fun sentImagesWithTildeTextAndHomeBlocksRenderOnce() {
+        assertEachUploadShownOnce(renderSentImages(tildePaths, homePaths.map(::imageBlock)))
+    }
+
+    @Test
+    fun otherImageBlocksStillRenderBesideUploads() {
+        val cachePath = "/tmp/cache.png"
+        val blockLoads = renderSentImages(
+            homePaths,
+            homePaths.map(::imageBlock) + listOf(
+                MultibotMessageBlock.Image(url = null, localPath = cachePath, alt = "Cached diagram"),
+                MultibotMessageBlock.Image(url = "https://example.invalid/chart.png", localPath = null, alt = "Web chart"),
+            ),
+        )
+        compose.waitUntil(5_000) { blockLoads.isNotEmpty() }
+        assertEquals(listOf(cachePath), blockLoads.distinct())
+        imageBlockNodes("Block image").assertCountEquals(0)
+        imageBlockNodes("Cached diagram").onFirst().assertExists()
+        imageBlockNodes("Web chart").onFirst().assertExists()
+    }
+
+    @Test
+    fun repeatedUploadWithAnotherSpellingOpensTheWholeGallery() {
+        render(
+            listOf(
+                ChatHistoryMessage("a1", "assistant", "~/.multibot/uploads/sess1/report.pdf $notesPath", "", 0, 1),
+                ChatHistoryMessage("a2", "assistant", reportPath, "", 1, 2),
+            ),
+        )
+        compose.onAllNodesWithTag("uploaded-file-card-report.pdf").onFirst().performClick()
+        waitForTag("gallery-counter")
+        compose.onNodeWithTag("gallery-counter", useUnmergedTree = true).assertTextEquals("1 / 2")
+        compose.onNodeWithTag("gallery-close").performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("uploaded-file-card-report.pdf")[1].performClick()
+        waitForTag("gallery-counter")
+        compose.onNodeWithTag("gallery-counter", useUnmergedTree = true).assertTextEquals("1 / 2")
     }
 
     @Test
