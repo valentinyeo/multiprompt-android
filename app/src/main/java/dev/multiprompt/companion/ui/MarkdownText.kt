@@ -762,10 +762,19 @@ internal fun MarkdownLinkedText(
     )
 }
 
-private fun MdBlock.Code.scrollsHorizontally(): Boolean {
-    if (!text.contains('\n')) return false
-    val words = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-    return words.size >= 20 && words.all { it.length <= 16 }
+private val ProseFenceLanguages = setOf("text", "txt", "plain", "plaintext", "markdown", "md")
+private val CodeWhitespace = Regex("\\s+")
+private val CodeSentenceEnd = Regex("[\\p{L}\\p{N})][.!?][\"'”’)]*(\\s|$)")
+private val CodeColumnLayout = Regex("\\S\\s{2,}\\S|[|│├┌]")
+
+internal fun MdBlock.Code.scrollsHorizontally(): Boolean {
+    if (language.trim().lowercase() in ProseFenceLanguages) return false
+    val lines = text.trim().lines().map { it.trim() }
+    if (lines.size < 3 || lines.any { it.isEmpty() || CodeSentenceEnd.containsMatchIn(it) }) return false
+    val rows = lines.map { it.split(CodeWhitespace) }
+    val columns = rows.first().size
+    val uniformGrid = columns >= 4 && rows.all { row -> row.size == columns && row.all { it.length <= 16 } }
+    return uniformGrid || lines.count { CodeColumnLayout.containsMatchIn(it) } >= 3
 }
 
 internal fun openMarkdownUrl(context: android.content.Context, url: String) {
