@@ -468,7 +468,7 @@ internal fun ChatHistoryList(
     var fallbackGalleryItem by remember { mutableStateOf<ChatGalleryItem?>(null) }
     val openGallery: (ChatGalleryItem) -> Unit = remember {
         { item ->
-            openGalleryKey = item.key
+            openGalleryKey = ChatUploadedFiles.galleryIdentity(item)
             fallbackGalleryItem = item
         }
     }
@@ -478,7 +478,7 @@ internal fun ChatHistoryList(
                 MarkdownParser.parseInline(message.text).filterNot { it.code }.mapNotNull { it.url }
             }
         }
-        val found = galleryItems.indexOfFirst { it.key == galleryKey }
+        val found = galleryItems.indexOfFirst { ChatUploadedFiles.galleryIdentity(it) == galleryKey }
         ChatGalleryDialog(
             items = if (found >= 0) galleryItems else listOfNotNull(fallbackGalleryItem),
             initialIndex = found.coerceAtLeast(0),
@@ -488,7 +488,7 @@ internal fun ChatHistoryList(
                 openGalleryKey = null
                 fallbackGalleryItem = null
             },
-            onCurrentChange = { openGalleryKey = it.key },
+            onCurrentChange = { openGalleryKey = ChatUploadedFiles.galleryIdentity(it) },
         )
     }
     val fontSize = (14f * fontScale).sp
@@ -640,6 +640,9 @@ private fun HistoryBubble(
     val note = remember(text, isUser, pending, key) { if (isUser && !pending && !MessageIdentity.unsaved(key)) SessionNote.parse(text) else null }
     val reply = remember(text, isUser, note) { if (isUser && note == null) ReplyQuote.parse(text) else null }
     val incoming = remember(text, isUser, pending, note) { if (isUser && !pending && note == null) classifyIncoming(text) else null }
+    val blocksMessage = remember(multibotMessage, uploadedFiles) {
+        multibotMessage?.let { ChatUploadedFiles.withoutUploadedImages(it, uploadedFiles) }
+    }
     val uploadTokens = remember(uploadedFiles) { uploadedFiles.map { it.rawPath } }
     val prose = remember(text, reply, isUser, uploadTokens) {
         val source = if (isUser) reply?.body ?: MessageIdentity.restoreCollapsedSlashQuote(text) else text
@@ -744,7 +747,7 @@ private fun HistoryBubble(
                     modifier = if (prose.isNotBlank()) Modifier.padding(top = 8.dp) else Modifier,
                 )
             }
-            multibotMessage?.let { MultibotMessageBlocks(it, remoteImageLoader, sunlight, onSelectPromptOption, showToolCalls = showToolCalls, clusterTools = true, belowProse = text.isNotBlank(), onOpenGallery = onOpenGallery) }
+            blocksMessage?.takeIf { MultibotRowContent.showsContent(it, showToolCalls) }?.let { MultibotMessageBlocks(it, remoteImageLoader, sunlight, onSelectPromptOption, showToolCalls = showToolCalls, clusterTools = true, belowProse = text.isNotBlank(), onOpenGallery = onOpenGallery) }
             MultibotTodos(
                 sessionTodos,
                 key,

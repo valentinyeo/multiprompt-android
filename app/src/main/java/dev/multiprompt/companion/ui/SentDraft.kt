@@ -11,5 +11,5 @@ internal data class SentDraft(
         else -> prompt.trimEnd() + "\n" + current
     }
 
-    fun restoredImages(current: List<String>): List<String> = images + current.filter { it !in images }
+    fun restoredImages(current: List<String>): List<String> = (images + current).distinct()
 }

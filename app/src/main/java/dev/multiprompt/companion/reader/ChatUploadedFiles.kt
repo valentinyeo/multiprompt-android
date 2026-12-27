@@ -94,6 +94,30 @@ object ChatUploadedFiles {
         return UploadedRemoteFile(rawPath, sessionDir, fileName, isSupportedImageExtension(fileName))
     }
 
+    fun canonicalUploadKey(rawPath: String): String? =
+        parseUploadedRemoteFile(rawPath)?.let { canonicalUploadKey(it) }
+
+    fun canonicalUploadKey(file: UploadedRemoteFile): String = "${file.sessionDir}/${file.fileName}"
+
+    fun galleryIdentity(item: ChatGalleryItem): String = when (item) {
+        is ChatGalleryItem.UploadedFile -> canonicalUploadKey(item.file)
+        is ChatGalleryItem.Image -> item.remoteFile?.let { canonicalUploadKey(it) }
+            ?: item.localPath?.takeIf { item.url == null }?.let { canonicalUploadKey(it) }
+            ?: item.key
+    }
+
+    fun isCoveredByUploadedFiles(block: MultibotMessageBlock.Image, uploadedFiles: List<UploadedRemoteFile>): Boolean {
+        if (webImageUrl(block) != null) return false
+        val path = block.localPath?.takeIf { it.isNotBlank() } ?: return false
+        val uploadKey = canonicalUploadKey(path)
+        return uploadedFiles.any { it.rawPath == path || canonicalUploadKey(it) == uploadKey }
+    }
+
+    fun withoutUploadedImages(message: MultibotMessage, uploadedFiles: List<UploadedRemoteFile>): MultibotMessage {
+        val blocks = message.blocks.filterNot { it is MultibotMessageBlock.Image && isCoveredByUploadedFiles(it, uploadedFiles) }
+        return if (blocks.size == message.blocks.size) message else message.copy(blocks = blocks)
+    }
+
     fun extractUploadedFilePaths(text: String): List<UploadedRemoteFile> =
         text.split(Regex("\\s+"))
             .map { token ->
@@ -217,7 +241,7 @@ object ChatUploadedFiles {
         val keys = LinkedHashSet<String>()
         val items = mutableListOf<ChatGalleryItem>()
         fun add(item: ChatGalleryItem) {
-            if (keys.add(item.key)) items += item
+            if (keys.add(galleryIdentity(item))) items += item
         }
         for (message in messages) {
             for (file in messageUploadedFiles(message)) {
@@ -233,7 +257,7 @@ object ChatUploadedFiles {
                 add(
                     ChatGalleryItem.Image(
                         key = key,
-                        url = block.url?.takeIf { it.startsWith("https://") || it.startsWith("http://") },
+                        url = webImageUrl(block),
                         localPath = block.localPath?.takeIf { it.isNotBlank() },
                         alt = block.alt,
                     ),
@@ -303,6 +327,9 @@ object ChatUploadedFiles {
         require(maxBytes in 1..MAX_DOWNLOAD_BYTES) { "Invalid download size limit" }
         return "sh -c 'set -ef; f=\$HOME/.multibot/uploads/$sessionDir/$fileName; [ -f \$f ] || exit 2; s=\$(wc -c < \$f); [ \$s -le $maxBytes ] || exit 3; cat \$f'"
     }
+
+    private fun webImageUrl(block: MultibotMessageBlock.Image): String? =
+        block.url?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
 
     private fun isSafeUserSegment(user: String): Boolean =
         user.isNotEmpty() && !user.startsWith('.') && !user.contains("..") &&
