@@ -139,6 +139,7 @@ fun collectFolders(
     recentFolders: List<RecentFolder>,
     projectDirsByHost: Map<String, List<String>>,
     filter: ResolvedLauncherFilter,
+    signals: LauncherFolderSignals = LauncherFolderSignals(),
 ): List<LauncherFolderEntry> {
     val included = when (val scope = filter.scope) {
         LauncherScope.All -> hosts
@@ -146,9 +147,9 @@ fun collectFolders(
         is LauncherScope.Host -> hosts.filter { it.id == scope.hostId }
     }
     val hostIds = included.map { it.id }.toSet()
-    val ranked = RecentFolders.filter(recentFolders.filter { it.hostId in hostIds }, filter.tokens.joinToString(" "))
-    val recent = ranked.mapIndexed { index, folder ->
-        LauncherFolderEntry(folder.hostId, folder.hostLabel, folder.path, folder.name, true, ranked.size - index)
+    val recents = recentFolders.filter { it.hostId in hostIds }
+    val recent = recents.mapIndexed { index, folder ->
+        LauncherFolderEntry(folder.hostId, folder.hostLabel, folder.path, folder.name, true, recents.size - index)
     }
     val cached = included.flatMap { host ->
         projectDirsByHost[host.id].orEmpty()
@@ -156,9 +157,11 @@ fun collectFolders(
             .filter { it.isNotEmpty() }
             .map { path -> LauncherFolderEntry(host.id, host.label, path, ProjectDirs.folderName(path), false, 0) }
     }
+    val ranked = rankLauncherFolders(recent + cached, included, signals)
+    if (filter.tokens.isEmpty()) return ranked
+    return ranked
         .filter { matchesAll("${it.name} ${it.path} ${it.hostLabel}", filter.tokens) }
-        .sortedWith(compareBy({ it.name.lowercase() }, { it.hostLabel.lowercase() }, { it.path }))
-    return (recent + cached).distinctBy { it.hostId to it.path.trimEnd('/') }
+        .sortedBy { launcherTextMatch(it.path, filter.tokens) }
 }
 
 fun filterGitHubRepos(entries: List<MergedGitHubRepo>, filter: ResolvedLauncherFilter): List<MergedGitHubRepo> {

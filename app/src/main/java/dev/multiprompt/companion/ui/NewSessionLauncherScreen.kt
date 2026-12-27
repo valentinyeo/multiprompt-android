@@ -113,8 +113,8 @@ internal fun NewSessionLauncherScreen(
     val filter = remember(selectedScope, scopes, query, hosts) {
         resolveFilter(selectedScope.takeIf { it in scopes } ?: LauncherScope.All, query, hosts)
     }
-    val folders = remember(hosts, picker.recentFolders, picker.allHostProjectDirs, filter) {
-        collectFolders(hosts, picker.recentFolders, picker.allHostProjectDirs, filter)
+    val folders = remember(hosts, picker.recentFolders, picker.allHostProjectDirs, picker.folderSignals, filter) {
+        collectFolders(hosts, picker.recentFolders, picker.allHostProjectDirs, filter, picker.folderSignals)
     }
     val merged = remember(hosts, picker.githubRepos, picker.allHostGitRemotes, picker.allHostProjectDirs) {
         mergeGitHubReposWithCheckouts(hosts, picker.githubRepos, picker.allHostGitRemotes, picker.allHostProjectDirs)
