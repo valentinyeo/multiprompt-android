@@ -14,8 +14,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -46,6 +49,12 @@ internal fun looksLikeMissingDaemon(evidence: String): Boolean {
     return DAEMON_MISSING_HINTS.any { text.contains(it) }
 }
 
+private suspend fun openDaemon(repository: SshRepository, host: HostProfile, relayHost: HostProfile?): MultibotTransport {
+    if (!host.isBridged) return repository.openMultibot(host)
+    val command = requireNotNull(MultibotProtocol.bridgeCommand(host.bridgeMachine.orEmpty())) { "Laptop name is not valid" }
+    return repository.openMultibot(relayHost ?: host.copy(bridgeRelayHostId = null, bridgeMachine = null), command)
+}
+
 interface MultibotTransport {
     val stdout: ReceiveChannel<ByteArray>
     val stderr: ReceiveChannel<ByteArray>
@@ -60,8 +69,14 @@ class MultibotConnection internal constructor(
     private val timeoutMs: Long = 20_000,
     private val hostLabel: String = hostId,
     private val appVersion: String = BuildConfig.VERSION_NAME,
+    private val bridgeMachines: Boolean = false,
 ) : AutoCloseable {
-    constructor(repository: SshRepository, host: HostProfile) : this(host.id, { repository.openMultibot(host) }, hostLabel = host.label)
+    constructor(repository: SshRepository, host: HostProfile, relayHost: HostProfile? = null) : this(
+        host.id,
+        { openDaemon(repository, host, relayHost) },
+        hostLabel = host.label,
+        bridgeMachines = !host.isBridged,
+    )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val connectLock = Mutex()
@@ -76,6 +91,8 @@ class MultibotConnection internal constructor(
     private val voiceTurns = ConcurrentHashMap<String, CompletableDeferred<MultibotProtocol.Event.VoiceTurnReply>>()
     private val _directory = MutableSharedFlow<MultibotProtocol.Event>(extraBufferCapacity = 32)
     val directory: SharedFlow<MultibotProtocol.Event> = _directory.asSharedFlow()
+    private val _bridges = MutableStateFlow<List<MultibotProtocol.BridgeMachineInfo>?>(null)
+    val bridges: StateFlow<List<MultibotProtocol.BridgeMachineInfo>?> = _bridges.asStateFlow()
     private val _rooms = MutableSharedFlow<MultibotProtocol.Event>(extraBufferCapacity = 32)
     val rooms: SharedFlow<MultibotProtocol.Event> = _rooms.asSharedFlow()
     private val _failure = MutableSharedFlow<Throwable>(extraBufferCapacity = 1)
@@ -101,7 +118,10 @@ class MultibotConnection internal constructor(
             try {
                 val framer = LineAccumulator()
                 for (chunk in link.stdout) {
-                    for (line in framer.append(chunk)) dispatch(MultibotProtocol.decodeEvent(line))
+                    for (line in framer.append(chunk)) {
+                        val event = MultibotProtocol.decodeEvent(line)
+                        if (event !is MultibotProtocol.Event.BridgeMachines || transport === link) dispatch(event)
+                    }
                 }
                 framer.finish()
                 val exit = withTimeoutOrNull(1_000) { link.exitDescription() }.orEmpty()
@@ -115,6 +135,7 @@ class MultibotConnection internal constructor(
                 if (transport === link) {
                     transport = null
                     daemonVersion = null
+                    _bridges.value = null
                     pending?.result?.completeExceptionally(failure)
                     watchers.values.forEach { it.close(failure) }
                     val voiceFailure = if (failure is MultibotDisconnected) failure else MultibotDisconnected("Multibot disconnected. Reconnecting", failure)
@@ -127,7 +148,7 @@ class MultibotConnection internal constructor(
             }
         }
         try {
-            write(link, MultibotProtocol.Request.Hello("android"))
+            write(link, MultibotProtocol.Request.Hello("android", bridgeMachines = bridgeMachines))
             val ack = withTimeout(timeoutMs) { hello.await() } as MultibotProtocol.Event.HelloAck
             MultibotProtocol.validateHelloAck(ack).getOrThrow()
             if (transport === link) daemonVersion = ack.daemonVersion
@@ -136,6 +157,7 @@ class MultibotConnection internal constructor(
             if (transport === link) {
                 transport = null
                 daemonVersion = null
+                _bridges.value = null
             }
             withContext(NonCancellable) { runCatching { link.close() } }
             if (failure is MultibotProtocol.IncompatibleProtocol) throw failure
@@ -189,6 +211,10 @@ class MultibotConnection internal constructor(
             is MultibotProtocol.Event.SessionUpdated, is MultibotProtocol.Event.SessionArchived, is MultibotProtocol.Event.Sessions,
             is MultibotProtocol.Event.SessionSpawned, is MultibotProtocol.Event.HarnessSwitched -> _directory.emit(event)
             is MultibotProtocol.Event.ProjectDirs, is MultibotProtocol.Event.Harnesses -> _directory.emit(event)
+            is MultibotProtocol.Event.BridgeMachines -> {
+                _bridges.value = event.machines
+                _directory.emit(event)
+            }
             is MultibotProtocol.Event.Rooms, is MultibotProtocol.Event.RoomCreated, is MultibotProtocol.Event.RoomUpdated,
             is MultibotProtocol.Event.RoomDeleted, is MultibotProtocol.Event.RoomHistory,
             is MultibotProtocol.Event.RoomMessageAppend -> _rooms.emit(event)
@@ -531,6 +557,7 @@ class MultibotConnection internal constructor(
         val link = transport
         transport = null
         daemonVersion = null
+        _bridges.value = null
         val failure = MultibotDisconnected("Multibot disconnected. Reconnecting")
         pending?.result?.completeExceptionally(failure)
         watchers.values.forEach { it.close(failure) }

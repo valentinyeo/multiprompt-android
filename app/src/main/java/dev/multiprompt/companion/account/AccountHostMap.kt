@@ -8,7 +8,8 @@ import dev.multiprompt.companion.model.TmuxSession
 object AccountHostMap {
     val labels = listOf("Hetzner", "Contabo UK", "Inne CRO")
 
-    fun resolve(hosts: List<HostProfile>, overrides: Map<Int, String>): Map<Int, HostProfile> = buildMap {
+    fun resolve(profiles: List<HostProfile>, overrides: Map<Int, String>): Map<Int, HostProfile> = buildMap {
+        val hosts = profiles.filterNot { it.isBridged }
         for (slot in 0..2) {
             val explicit = overrides[slot]
             val host = if (explicit != null) hosts.firstOrNull { it.id == explicit && (slot != 0 || it.username == "valentin") } else {

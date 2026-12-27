@@ -19,8 +19,26 @@ object MultibotProtocol {
     fun stripVoiceTranscriptFyi(text: String): String =
         if (text.startsWith(VOICE_TRANSCRIPT_FYI_HEADER)) text.substringAfter(VOICE_TRANSCRIPT_FYI_FOOTER_SEPARATOR, text) else text
 
+    private const val MAX_BRIDGE_MACHINE_CHARS = 128
+
+    data class BridgeMachineInfo(
+        val machine: String,
+        val os: String,
+        val arch: String,
+        val daemonVersion: String,
+        val connectedAtMs: Long,
+    )
+
+    fun normalizeBridgeMachine(raw: String): String? = raw.trim().lowercase(java.util.Locale.ROOT).takeIf { name ->
+        name.isNotEmpty() && name.length <= MAX_BRIDGE_MACHINE_CHARS && !name.startsWith("-") &&
+            name.all { it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_' }
+    }
+
+    fun bridgeCommand(machine: String): String? =
+        normalizeBridgeMachine(machine)?.let { "\"\$HOME/.multibot/multibotd\" --bridge-stdio $it" }
+
     sealed interface Request {
-        data class Hello(val clientVersion: String) : Request
+        data class Hello(val clientVersion: String, val bridgeMachines: Boolean = false) : Request
         data class Ping(val nonce: Long) : Request
         data class ListSessions(val limit: Int = 50, val includeArchived: Boolean = false) : Request
         data class ListLifecycleSessions(val limit: Int = 50) : Request
@@ -146,6 +164,7 @@ object MultibotProtocol {
         data class VoiceTurnReply(val requestId: String, val reply: String, val error: String? = null) : Event
         data class VoiceTranscriptSaved(val sessionId: String, val transcriptId: String, val turnCount: Int, val savedAtMs: Long) : Event
         data class Error(val code: String, val message: String) : Event
+        data class BridgeMachines(val machines: List<BridgeMachineInfo>) : Event
         data class Unknown(val event: String) : Event
     }
 
@@ -165,7 +184,11 @@ object MultibotProtocol {
             json.put("session_id", id).put("source_path", path).put("agent", agent)
         }
         when (request) {
-            is Request.Hello -> { op("hello"); json.put("client_version", request.clientVersion).put("queue_snapshots", true) }
+            is Request.Hello -> {
+                op("hello")
+                json.put("client_version", request.clientVersion).put("queue_snapshots", true)
+                if (request.bridgeMachines) json.put("bridge_machines", true)
+            }
             is Request.Ping -> { op("ping"); json.put("nonce", request.nonce) }
             is Request.ListSessions -> { op("list_sessions"); json.put("limit", request.limit).put("include_archived", request.includeArchived) }
             is Request.ListLifecycleSessions -> { op("list_lifecycle_sessions"); json.put("limit", request.limit) }
@@ -349,10 +372,16 @@ object MultibotProtocol {
                 turnCount = json.getInt("turn_count"),
                 savedAtMs = json.getLong("saved_at_ms"),
             )
+            "bridge_machines" -> Event.BridgeMachines(json.objects("machines", ::bridgeMachine))
             "error" -> Event.Error(json.getString("code"), json.getString("message"))
             else -> Event.Unknown(event)
         }
     }
+
+    private fun bridgeMachine(j: JSONObject) = BridgeMachineInfo(
+        machine = j.optString("machine"), os = j.optString("os"), arch = j.optString("arch"),
+        daemonVersion = j.optString("daemon_version"), connectedAtMs = j.optLong("connected_at_ms"),
+    )
 
     private fun githubRepo(j: JSONObject) = MultibotGitHubRepoSummary(
         nameWithOwner = j.optString("name_with_owner"),

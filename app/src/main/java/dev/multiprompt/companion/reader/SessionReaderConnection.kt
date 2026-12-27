@@ -190,6 +190,7 @@ class SessionReaderConnection(
     private val _harnessCliVersions = MutableStateFlow<Map<String, MultibotCliVersionInfo>>(emptyMap())
     val harnessCliVersions: StateFlow<Map<String, MultibotCliVersionInfo>> = _harnessCliVersions.asStateFlow()
 
+    val bridged: Boolean get() = host.isBridged
     val multibot: Boolean get() = host.backend == dev.multiprompt.companion.model.HostBackend.MULTIBOT
     var multibotSession: dev.multiprompt.companion.model.TmuxSession? = multibotSession
         private set
@@ -1201,6 +1202,7 @@ class SessionReaderConnection(
         repository.withServerLink(host, block = block)
 
     suspend fun sendFile(file: DeviceFile): String {
+        check(!bridged) { "Files cannot be sent to bridged laptops yet" }
         val uploadsRoot = if (multibot) FileUpload.MULTIBOT_ROOT else FileUpload.LEGACY_ROOT
         val client = withTimeout(CONNECT_TIMEOUT_MS) { repository.connect(host) }
         return try {

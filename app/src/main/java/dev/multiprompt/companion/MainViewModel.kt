@@ -71,6 +71,7 @@ import dev.multiprompt.companion.reader.ChatHistoryProtocol
 import dev.multiprompt.companion.reader.ChatUploadedFiles
 import dev.multiprompt.companion.reader.UploadedRemoteFile
 import dev.multiprompt.companion.reader.ChatMention
+import dev.multiprompt.companion.reader.BridgeHostReconciler
 import dev.multiprompt.companion.reader.HostBackendDetector
 import dev.multiprompt.companion.reader.HostCliVersions
 import dev.multiprompt.companion.reader.MentionChat
@@ -268,6 +269,8 @@ data class AppUiState(
     val newSession: NewSessionPicker? = null,
     val daemonHistory: List<SessionHistoryHit> = emptyList(),
 ) {
+    val configuredHosts: List<HostProfile> get() = hosts.filterNot { it.isBridged }
+    val bridgedHosts: List<HostProfile> get() = hosts.filter { it.isBridged }
     val inboxSessions: List<TmuxSession> get() = AccountHostMap.withAccountSessions(sessions, accountLayout, accountHosts)
 
     fun mentionChats(current: TmuxSession): List<MentionChat> =
@@ -482,6 +485,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val state: StateFlow<AppUiState> = _state.asStateFlow()
 
     private val multibotConnections = mutableMapOf<String, Pair<HostProfile, MultibotConnection>>()
+    private val announcedBridges = mutableMapOf<String, List<MultibotProtocol.BridgeMachineInfo>>()
     private val multibotProjectDirs = mutableMapOf<String, List<String>>()
     private val multibotGitRemotes = mutableMapOf<String, Map<String, String>>()
     private val multibotGitHubRepos = mutableMapOf<String, List<MultibotGitHubRepoSummary>>()
@@ -519,11 +523,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun otherHostGitRemotes(hostId: String): Map<String, String> =
         multibotGitRemotes.filterKeys { it != hostId }.values.fold(emptyMap()) { merged, remotes -> merged + remotes }
 
-    private fun multibotConnection(host: HostProfile): MultibotConnection {
+    private fun multibotConnection(host: HostProfile): MultibotConnection =
+        if (host.isBridged) bridgedConnection(host) else pooledConnection(host, relay = null)
+
+    private fun bridgedConnection(host: HostProfile): MultibotConnection {
+        val profiles = _state.value.hosts
+        val current = profiles.firstOrNull { it.id == host.id }
+        val relay = profiles.firstOrNull { it.id == current?.bridgeRelayHostId }
+        if (current == null || relay == null) return app.multibotConnection(host).also { it.close() }
+        return pooledConnection(current, relay)
+    }
+
+    private fun pooledConnection(host: HostProfile, relay: HostProfile?): MultibotConnection {
         val existing = multibotConnections[host.id]
         if (existing?.first == host) return existing.second
         existing?.second?.close()
-        return app.multibotConnection(host).also { connection ->
+        return app.multibotConnection(host, relay).also { connection ->
             connection.onPromptAccepted = { sessionId -> voiceTranscripts.clear(host.id, sessionId) }
             multibotConnections[host.id] = host to connection
         }
@@ -582,6 +597,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun rejectMultibot(hostId: String): Boolean {
         if (_state.value.hosts.none { it.id == hostId && it.backend == HostBackend.MULTIBOT }) return false
         _state.update { it.copy(sessionActionError = MultibotProtocol.READ_ONLY) }
+        return true
+    }
+
+    private fun rejectBridgedTerminal(hostId: String): Boolean {
+        if (_state.value.bridgedHosts.none { it.id == hostId }) return false
+        _state.update { it.copy(sessionActionError = "Terminal is not available for bridged laptops") }
         return true
     }
 
@@ -716,63 +737,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _state.map { it.sessions }.distinctUntilChanged().collect { sessions -> syncRepoFavicons(sessions) }
         }
-        viewModelScope.launch {
-            combine(_state.map { it.hosts }.distinctUntilChanged(), foreground) { profiles, active ->
-                profiles.filter { active && it.backend == HostBackend.MULTIBOT }
-            }.distinctUntilChanged().collectLatest { profiles ->
-                kotlinx.coroutines.coroutineScope {
-                    profiles.forEach { host -> launch {
-                        val connection = multibotConnection(host)
-                        while (true) {
-                            try {
-                                kotlinx.coroutines.coroutineScope {
-                                    val directory = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-                                        connection.directory.collect { event ->
-                                            if (event is MultibotProtocol.Event.ProjectDirs) { recordProjectDirs(host.id, event); return@collect }
-                                            if (event is MultibotProtocol.Event.Harnesses) { recordCliVersions(host.id, event); return@collect }
-                                            val previous = _state.value.sessions.filter { it.hostId == host.id }
-                                            val sessions = MultibotDirectory.sessions(previous, event, host.id)
-                                            val result = HostRefresh(host.id, sessions)
-                                            if (_state.value.hosts.none { it.id == host.id }) return@collect
-                                            val latest = lastSessionResults + (host.id to result)
-                                            lastSessionResults = latest
-                                            _state.update { current -> applyRefresh(current, current.hosts, emptyMap(), latest, final = true) }
-                                            val updatedSessions = sessions.filter { it.isMultibot }.associateBy { it.multibotSessionId }
-                                            for (reader in (listOfNotNull(_state.value.reader) + warmReaders.values).distinct()) {
-                                                val current = reader.multibotSession?.takeIf { it.hostId == host.id } ?: continue
-                                                updatedSessions[current.multibotSessionId]?.let { reader.syncMultibotSession(it) }
-                                            }
-                                            sessionCache.save(host.id, sessions)
-                                        }
-                                    }
-                                    val failures = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-                                        connection.failures.collect { throw it }
-                                    }
-                                    val rooms = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-                                        connection.rooms.collect { applyRoomEvent(host.id, it) }
-                                    }
-                                    try {
-                                        connection.watchDirectory()
-                                        _state.update { current ->
-                                            if (host.id in current.hostErrors) current.copy(hostErrors = current.hostErrors - host.id) else current
-                                        }
-                                        refreshRoomsOn(host)
-                                        launch { runCatching { connection.listHarnessesCatalog() } }
-                                        kotlinx.coroutines.awaitCancellation()
-                                    } finally { directory.cancel(); failures.cancel(); rooms.cancel() }
-                                }
-                            } catch (cancelled: CancellationException) { throw cancelled }
-                            catch (failure: Exception) {
-                                val quiet = failure is MultibotDisconnected && _state.value.sessions.any { it.hostId == host.id }
-                                if (!quiet) _state.update { it.copy(hostErrors = it.hostErrors + (host.id to (failure.userMessage() ?: "Multibot daemon disconnected"))) }
-                                delay(3_000)
-                            } finally {
-                                withContext(kotlinx.coroutines.NonCancellable) { kotlinx.coroutines.withTimeoutOrNull(2_000) { runCatching { connection.unwatchDirectory() } } }
-                            }
-                        }
-                    } }
+        listOf(false, true).forEach { bridged ->
+            viewModelScope.launch {
+                combine(_state.map { state -> state.hosts.filter { it.isBridged == bridged } }.distinctUntilChanged(), foreground) { profiles, active ->
+                    profiles.filter { active && it.backend == HostBackend.MULTIBOT }
+                }.distinctUntilChanged().collectLatest { profiles ->
+                    kotlinx.coroutines.coroutineScope {
+                        profiles.forEach { host -> launch { watchDaemonHost(host) } }
+                    }
                 }
             }
+        }
+        viewModelScope.launch {
+            _state.map { it.configuredHosts }.distinctUntilChanged().collect { reconcileBridges() }
         }
         viewModelScope.launch {
             _state.map { state ->
@@ -829,6 +806,141 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (foreground.value) syncAccount()
             }
         }
+    }
+
+    private suspend fun watchDaemonHost(host: HostProfile) {
+        val connection = multibotConnection(host)
+        while (true) {
+            try {
+                kotlinx.coroutines.coroutineScope {
+                    val directory = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                        connection.directory.collect { event ->
+                            if (event is MultibotProtocol.Event.ProjectDirs) { recordProjectDirs(host.id, event); return@collect }
+                            if (event is MultibotProtocol.Event.Harnesses) { recordCliVersions(host.id, event); return@collect }
+                            if (event is MultibotProtocol.Event.BridgeMachines) return@collect
+                            val previous = _state.value.sessions.filter { it.hostId == host.id }
+                            val sessions = MultibotDirectory.sessions(previous, event, host.id)
+                            val result = HostRefresh(host.id, sessions)
+                            if (_state.value.hosts.none { it.id == host.id }) return@collect
+                            val latest = lastSessionResults + (host.id to result)
+                            lastSessionResults = latest
+                            _state.update { current -> applyRefresh(current, current.hosts, emptyMap(), latest, final = true) }
+                            val updatedSessions = sessions.filter { it.isMultibot }.associateBy { it.multibotSessionId }
+                            for (reader in (listOfNotNull(_state.value.reader) + warmReaders.values).distinct()) {
+                                val current = reader.multibotSession?.takeIf { it.hostId == host.id } ?: continue
+                                updatedSessions[current.multibotSessionId]?.let { reader.syncMultibotSession(it) }
+                            }
+                            sessionCache.save(host.id, sessions)
+                        }
+                    }
+                    val failures = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                        connection.failures.collect { throw it }
+                    }
+                    val bridges = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                        if (!host.isBridged) connection.bridges.collectLatest { machines ->
+                            if (machines == null) {
+                                delay(BRIDGE_RECONNECT_MS)
+                                connection.watchDirectory()
+                                delay(BRIDGE_ANNOUNCE_MS)
+                            }
+                            announceBridges(host.id, machines.orEmpty())
+                        }
+                    }
+                    val rooms = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                        connection.rooms.collect { applyRoomEvent(host.id, it) }
+                    }
+                    try {
+                        connection.watchDirectory()
+                        _state.update { current ->
+                            if (host.id in current.hostErrors) current.copy(hostErrors = current.hostErrors - host.id) else current
+                        }
+                        refreshRoomsOn(host)
+                        launch { runCatching { connection.listHarnessesCatalog() } }
+                        kotlinx.coroutines.awaitCancellation()
+                    } finally { directory.cancel(); failures.cancel(); rooms.cancel(); bridges.cancel() }
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                announceBridges(host.id, emptyList())
+                val quiet = failure is MultibotDisconnected && _state.value.sessions.any { it.hostId == host.id }
+                if (!quiet && _state.value.hosts.any { it.id == host.id }) _state.update { it.copy(hostErrors = it.hostErrors + (host.id to (failure.userMessage() ?: "Multibot daemon disconnected"))) }
+                delay(3_000)
+            } finally {
+                withContext(kotlinx.coroutines.NonCancellable) { kotlinx.coroutines.withTimeoutOrNull(2_000) { runCatching { connection.unwatchDirectory() } } }
+            }
+        }
+    }
+
+    private fun announceBridges(relayId: String, machines: List<MultibotProtocol.BridgeMachineInfo>) {
+        if (machines.isEmpty()) announcedBridges.remove(relayId) else announcedBridges[relayId] = machines
+        reconcileBridges()
+    }
+
+    private fun reconcileBridges() {
+        val before = _state.value
+        val diff = BridgeHostReconciler.reconcile(
+            before.configuredHosts,
+            announcedBridges,
+            before.bridgedHosts.associateBy { it.bridgeMachine.orEmpty() },
+        )
+        if (!diff.changed) return
+        val removedIds = diff.removed.mapTo(mutableSetOf()) { it.id }
+        val movedIds = diff.relayChanged.mapTo(mutableSetOf()) { it.id }
+        val openChat = before.readerSession?.takeIf { it.hostId in movedIds }
+        (removedIds + movedIds).forEach { hostId ->
+            multibotConnections.remove(hostId)?.second?.close()
+            closeWarmReaders(hostId)
+        }
+        if (before.readerSession?.hostId.orEmpty() in removedIds + movedIds) before.reader?.close()
+        removedIds.forEach { hostId ->
+            multibotProjectDirs.remove(hostId)
+            multibotGitRemotes.remove(hostId)
+            multibotGitHubRepos.remove(hostId)
+            sessionCache.removeHost(hostId)
+        }
+        lastSessionResults = lastSessionResults - removedIds
+        _state.update { withBridgedHosts(it, diff.activeHosts, removedIds) }
+        openChat?.let { session ->
+            val key = SessionReadStore.key(session.hostId, session.name)
+            openReader(session, userInitiated = before.userSelectedSessionKey == key)
+        }
+        if (diff.added.isEmpty() && diff.relayChanged.isEmpty()) return
+        if (sessionRefreshJob?.isActive == true || _state.value.refreshing) trustRefreshQueued = true
+        else refreshSessions(silent = false)
+    }
+
+    private fun withBridgedHosts(state: AppUiState, bridged: List<HostProfile>, removedIds: Set<String>): AppUiState {
+        val next = state.copy(hosts = state.configuredHosts + bridged)
+        if (removedIds.isEmpty()) return next
+        fun gone(key: String): Boolean = removedIds.any { key.startsWith(SessionReadStore.key(it, "")) }
+        val readerGone = state.readerSession?.hostId.orEmpty() in removedIds
+        val terminalGone = state.terminalSession?.hostId.orEmpty() in removedIds
+        val roomGone = state.roomId != null && state.roomHostId.orEmpty() in removedIds
+        val closedLabel = state.hosts.firstOrNull { readerGone && it.id == state.readerSession?.hostId }?.label
+        return next.copy(
+            newSession = state.newSession?.takeUnless { it.hostId.orEmpty() in removedIds }?.copy(
+                allHostProjectDirs = multibotProjectDirs.toMap(),
+                allHostGitRemotes = multibotGitRemotes.toMap(),
+            ),
+            reader = if (readerGone) null else state.reader,
+            readerSession = if (readerGone) null else state.readerSession,
+            readerNotice = if (readerGone) null else state.readerNotice,
+            terminal = if (terminalGone) null else state.terminal,
+            terminalSession = if (terminalGone) null else state.terminalSession,
+            roomId = if (roomGone) null else state.roomId,
+            roomHostId = if (roomGone) null else state.roomHostId,
+            readerSwipeOrder = state.readerSwipeOrder.filterNot(::gone),
+            sessions = state.sessions.filterNot { it.hostId in removedIds },
+            unreadSessionKeys = state.unreadSessionKeys.filterNot(::gone).toSet(),
+            unreadCounts = state.unreadCounts.filterKeys { !gone(it) },
+            hostErrors = state.hostErrors - removedIds,
+            multibotCliVersions = state.multibotCliVersions - removedIds,
+            cachedHostIds = state.cachedHostIds - removedIds,
+            updatingHostIds = state.updatingHostIds - removedIds,
+            pendingHostKeys = state.pendingHostKeys - removedIds,
+            rooms = state.rooms.filterNot { it.hostId in removedIds },
+            sessionActionError = closedLabel?.let { "$it disconnected, so its chat was closed" } ?: state.sessionActionError,
+        )
     }
 
     fun setInboxVisible(visible: Boolean) {
@@ -933,7 +1045,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun usageHosts(state: AppUiState): List<HostProfile> {
-        val trusted = (state.hosts + state.accountHosts.values)
+        val trusted = (state.configuredHosts + state.accountHosts.values)
             .distinctBy { it.id }
             .filter { it.hostKeyFingerprint != null || it.hostKeys.isNotEmpty() }
         return trusted.sortedWith(compareBy { host ->
@@ -1055,6 +1167,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun showHostEditor(host: HostProfile? = null) {
+        if (host?.isBridged == true) return
         _state.update { it.copy(editorHost = host, editorVisible = true, editorError = null) }
     }
 
@@ -1065,6 +1178,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun saveHost(draft: HostDraft, importedKey: ByteArray?) {
         val port = draft.port.toIntOrNull()
         val existing = draft.id?.let { id -> _state.value.hosts.firstOrNull { it.id == id } }
+        if (existing?.isBridged == true) return
         val error = when {
             draft.label.isBlank() -> "Enter a label"
             draft.hostname.isBlank() -> "Enter a hostname"
@@ -1124,7 +1238,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         hosts.upsert(profile)
         _state.update {
             it.copy(
-                hosts = hosts.load(),
+                hosts = hosts.load() + it.bridgedHosts,
                 editorVisible = false,
                 editorHost = null,
                 editorError = null,
@@ -1137,6 +1251,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun addUserOnHost(source: HostProfile, username: String) {
+        if (source.isBridged) return
         val user = username.trim()
         val key = secrets.get(source.keySecretId)
         if (user.isEmpty() || key == null) {
@@ -1161,11 +1276,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 passphraseSecretId = passphraseSecretId,
             ),
         )
-        _state.update { it.copy(hosts = hosts.load(), section = AppSection.SESSIONS) }
+        _state.update { it.copy(hosts = hosts.load() + it.bridgedHosts, section = AppSection.SESSIONS) }
         refresh()
     }
 
     fun deleteHost(host: HostProfile) {
+        if (host.isBridged) return
         sessionRefreshJob?.cancel()
         sessionRefreshJob = null
         multibotConnections.remove(host.id)?.second?.close()
@@ -1185,10 +1301,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         workspaceStore.removeHost(host.id)
         sessionCache.removeHost(host.id)
         val sessionPrefix = SessionReadStore.key(host.id, "")
-        warmReaders.keys.filter { it.startsWith(sessionPrefix) }.forEach { key ->
-            warmReaders.remove(key)?.close()
-            warmReaderTouchedAt.remove(key)
-        }
+        closeWarmReaders(host.id)
         val current = _state.value
         if (current.readerSession?.hostId == host.id) current.reader?.close()
         if (current.terminalSession?.hostId == host.id) current.terminal?.close()
@@ -1196,7 +1309,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val workspaces = it.workspaces.filterNot { workspace -> workspace.hostId == host.id }
             val workspaceIds = workspaces.mapTo(mutableSetOf()) { workspace -> workspace.id }
             it.copy(
-                hosts = remainingHosts,
+                hosts = remainingHosts + it.bridgedHosts,
                 accountHosts = AccountHostMap.resolve(remainingHosts, accountStore.hostOverrides()),
                 editorHost = it.editorHost?.takeUnless { profile -> profile.id == host.id },
                 editorVisible = it.editorVisible && it.editorHost?.id != host.id,
@@ -1238,7 +1351,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun trustHostKey(hostId: String) {
         val presented = _state.value.pendingHostKeys[hostId] ?: return
-        val host = _state.value.hosts.firstOrNull { it.id == hostId } ?: return
+        val host = _state.value.configuredHosts.firstOrNull { it.id == hostId } ?: return
         probedHostIds -= hostId
         hosts.upsert(
             host.copy(
@@ -1250,7 +1363,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         _state.update {
             it.copy(
-                hosts = hosts.load(),
+                hosts = hosts.load() + it.bridgedHosts,
                 pendingHostKeys = it.pendingHostKeys - hostId,
                 hostErrors = it.hostErrors - hostId,
             )
@@ -1260,11 +1373,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissHostKey(hostId: String) {
         val presented = _state.value.pendingHostKeys[hostId] ?: return
-        val host = _state.value.hosts.firstOrNull { it.id == hostId } ?: return
+        val host = _state.value.configuredHosts.firstOrNull { it.id == hostId } ?: return
         hosts.upsert(host.copy(dismissedHostKeyFingerprint = "${presented.type} ${presented.fingerprint}"))
         _state.update {
             it.copy(
-                hosts = hosts.load(),
+                hosts = hosts.load() + it.bridgedHosts,
                 pendingHostKeys = it.pendingHostKeys - hostId,
             )
         }
@@ -1785,7 +1898,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val results = snapshot.mapNotNull { answered[it.id] }
             .filter { result -> current.hosts.any { it.id == result.hostId } }
         val merged = RefreshMerge.merge(
-            hostIds = snapshot.map { it.id },
+            hostIds = current.hosts.map { it.id },
             currentSessions = current.sessions,
             cachedByHost = cachedByHost,
             results = answered.mapValues { (_, result) -> RefreshMerge.HostResult(result.sessions, result.error) },
@@ -1900,7 +2013,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             pendingHostKeys = current.pendingHostKeys.filterKeys { hostId ->
                 hostId !in answered && current.hosts.any { it.id == hostId }
             } + results.mapNotNull { result ->
-                val host = current.hosts.firstOrNull { it.id == result.hostId } ?: return@mapNotNull null
+                val host = current.configuredHosts.firstOrNull { it.id == result.hostId } ?: return@mapNotNull null
                 result.hostKey?.takeUnless { key ->
                     (host.hostKeyType == key.type && host.hostKeyFingerprint == key.fingerprint) ||
                         host.dismissedHostKeyFingerprint == "${key.type} ${key.fingerprint}"
@@ -1984,6 +2097,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 warmReaders.remove(key)?.close()
                 warmReaderTouchedAt.remove(key)
             }
+        }
+    }
+
+    private fun closeWarmReaders(hostId: String) {
+        val prefix = SessionReadStore.key(hostId, "")
+        warmReaders.keys.filter { it.startsWith(prefix) }.forEach { key ->
+            warmReaders.remove(key)?.close()
+            warmReaderTouchedAt.remove(key)
         }
     }
 
@@ -2591,7 +2712,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     suspend fun loadMultibotImage(session: TmuxSession, remotePath: String): java.io.File? = withContext(Dispatchers.IO) {
-        val host = _state.value.hosts.firstOrNull { it.id == session.hostId && it.backend == HostBackend.MULTIBOT }
+        val host = _state.value.configuredHosts.firstOrNull { it.id == session.hostId && it.backend == HostBackend.MULTIBOT }
             ?: return@withContext null
         if (!session.isMultibot || remotePath.isBlank()) return@withContext null
         val digest = java.security.MessageDigest.getInstance("SHA-256")
@@ -2616,7 +2737,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         file: UploadedRemoteFile,
         maxBytes: Int = ChatUploadedFiles.MAX_DOWNLOAD_BYTES,
     ): java.io.File? = withContext(Dispatchers.IO) {
-        val host = _state.value.hosts.firstOrNull { it.id == session.hostId && it.backend == HostBackend.MULTIBOT }
+        val host = _state.value.configuredHosts.firstOrNull { it.id == session.hostId && it.backend == HostBackend.MULTIBOT }
             ?: return@withContext null
         if (!session.isMultibot) return@withContext null
         if (!ChatUploadedFiles.isSafeUploadSegment(file.fileName)) return@withContext null
@@ -3590,6 +3711,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openTerminal(session: TmuxSession, userInitiated: Boolean = false) {
+        if (rejectBridgedTerminal(session.hostId)) return
         if (session.isMultibot && session.multibotAgent != "shell") { rejectMultibot(session.hostId); return }
         if (!session.isMultibot && _state.value.hosts.any { it.id == session.hostId && it.backend == HostBackend.MULTIBOT }) { rejectMultibot(session.hostId); return }
         val host = _state.value.hosts.firstOrNull { it.id == session.hostId } ?: return
@@ -3597,6 +3719,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openSessionInCli(session: TmuxSession) {
+        if (rejectBridgedTerminal(session.hostId)) return
         val current = _state.value.sessions.firstOrNull { it.hostId == session.hostId && it.name == session.name } ?: session
         val resume = SessionCliResume.forSession(current) ?: return
         val host = _state.value.hosts.firstOrNull { it.id == current.hostId } ?: return
@@ -3869,7 +3992,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val merged = AccountHosts.merge(layout.hosts.orEmpty(), local, overrides)
         merged.profiles.filter { profile -> local.none { it.id == profile.id && it.label == profile.label } }.forEach(hosts::upsert)
         merged.overrides.filter { (slot, id) -> overrides[slot] != id }.forEach { (slot, id) -> accountStore.setHost(slot, id) }
-        _state.update { it.copy(hosts = hosts.load()) }
+        _state.update { it.copy(hosts = hosts.load() + it.bridgedHosts) }
     }
 
     private fun syncDeviceKeys() {
@@ -4133,7 +4256,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val mapping = AccountHostMap.resolve(state.hosts, accountStore.hostOverrides())
         val current = pendingLayout?.edited ?: state.accountLayout
         val applied = MultibotSyncApply.apply(run.merged, state.hosts, current, mapping, state.sessions)
-        applied.hosts.filter { updated -> state.hosts.firstOrNull { it.id == updated.id } != updated }
+        applied.hosts.filter { updated -> !updated.isBridged && state.hosts.firstOrNull { it.id == updated.id } != updated }
             .forEach(hosts::upsert)
         val layout = applied.layout
         val pending = pendingLayout
@@ -4184,7 +4307,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 applied.syncedWorkspaces,
                 mapping,
             ).copy(
-                hosts = hosts.load(),
+                hosts = hosts.load() + current.bridgedHosts,
                 pinnedSessionKeys = pins,
                 sessionFavicons = (current.sessionFavicons - clearedFavicons) + iconPaths,
                 collapsedSectionKeys = collapsed ?: current.collapsedSectionKeys,
@@ -4356,6 +4479,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         const val MAX_DISPLAY_NAME_LENGTH = 63
         const val IDLE_OBSERVATIONS_TO_RELEASE = 2
         const val SESSION_REFRESH_INTERVAL_MS = 2_000L
+        const val BRIDGE_RECONNECT_MS = 5_000L
+        const val BRIDGE_ANNOUNCE_MS = 20_000L
         const val MAX_SESSION_REFRESH_INTERVAL_MS = 8_000L
         const val PREFETCH_SESSIONS = 4
         const val PREFETCH_HOST_GAP_MS = 45_000L

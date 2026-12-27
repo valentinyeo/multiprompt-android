@@ -33,7 +33,7 @@ internal fun HostMappingDialog(state: AppUiState, onMap: (Int, String?) -> Unit,
                         KitListRow("$index · $name: $host", onClick = { selectedSlot = index })
                     }
                 }
-                state.hosts.forEach { host ->
+                state.configuredHosts.forEach { host ->
                     host.hostKeyFingerprint?.let { Text("Pinned $it", style = Kit.Body, color = Kit.TextMuted) }
                 }
                 state.hostErrors.forEach { (id, message) ->
@@ -43,7 +43,7 @@ internal fun HostMappingDialog(state: AppUiState, onMap: (Int, String?) -> Unit,
             } else {
                 KitListGroup {
                     KitListRow("Automatic", onClick = { onMap(slot, null); selectedSlot = null })
-                    state.hosts.filter { slot != 0 || it.username == "valentin" }.forEach { host ->
+                    state.configuredHosts.filter { slot != 0 || it.username == "valentin" }.forEach { host ->
                         KitListRow("${host.label} · ${host.username}@${host.hostname}", onClick = { onMap(slot, host.id); selectedSlot = null })
                     }
                 }

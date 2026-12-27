@@ -50,7 +50,7 @@ object MultibotSyncApply {
         nowMs: Long = System.currentTimeMillis(),
     ): SyncApplied {
         val remoteHosts = merged.hosts.values.mapNotNull(SyncHostValue::read)
-        val mergedHosts = mergeHosts(profiles, remoteHosts)
+        val mergedHosts = mergeHosts(profiles.filterNot { it.isBridged }, remoteHosts)
         val workspaces = merged.workspaces.values.mapNotNull(SyncWorkspaceValue::read)
             .sortedWith(compareBy({ it.position }, { it.name.lowercase() }))
         val groups = merged.groups.values.mapNotNull(SyncGroupValue::read)
@@ -304,7 +304,7 @@ object MultibotSyncApply {
 
     private fun hostLabels(host: HostProfile, remoteHosts: List<SyncHostValue>): List<String> =
         (listOfNotNull(host.label) + remoteHosts.filter {
-            it.hostname.equals(host.hostname, ignoreCase = true) && it.user == host.username
+            !host.isBridged && it.hostname.equals(host.hostname, ignoreCase = true) && it.user == host.username
         }.map { it.label })
             .map { it.trim() }
             .filter { it.isNotEmpty() }

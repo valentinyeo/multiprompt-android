@@ -2,7 +2,10 @@ package dev.multiprompt.companion.model
 
 object ProjectDirs {
     fun folderName(path: String): String =
-        path.trimEnd('/').substringAfterLast('/').ifBlank { path.trimEnd('/') }
+        if (isWindows(path)) path.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
+        else path.trimEnd('/').substringAfterLast('/').ifBlank { path.trimEnd('/') }
+
+    private fun isWindows(path: String): Boolean = path.length > 2 && path[0].isLetter() && path[1] == ':'
 
     fun parentOf(path: String): String {
         val trimmed = path.trimEnd('/')

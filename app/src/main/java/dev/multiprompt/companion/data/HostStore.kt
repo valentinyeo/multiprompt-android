@@ -39,6 +39,7 @@ class HostStore(context: Context) {
     }
 
     fun upsert(profile: HostProfile) {
+        if (profile.isBridged) return
         val next = load().filterNot { it.id == profile.id } + profile
         save(next.sortedBy { it.label.lowercase() })
     }

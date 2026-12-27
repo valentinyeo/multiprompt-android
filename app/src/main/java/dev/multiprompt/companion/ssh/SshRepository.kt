@@ -150,11 +150,14 @@ class SshRepository(private val secrets: SecretStorage) {
 
     internal fun deviceLoginKey(): ByteArray? = runCatching { DeviceKeyStore(secrets).privateKey() }.getOrNull()
 
-    suspend fun openMultibot(host: HostProfile): dev.multiprompt.companion.reader.MultibotTransport {
+    suspend fun openMultibot(
+        host: HostProfile,
+        command: String = dev.multiprompt.companion.reader.MultibotProtocol.COMMAND,
+    ): dev.multiprompt.companion.reader.MultibotTransport {
         val client = openClient(host, pooled = true)
         try {
             val session = client.openSession() ?: throw SshProblem.Connection("The SSH server refused the Multibot daemon channel")
-            if (!session.requestExec(dev.multiprompt.companion.reader.MultibotProtocol.COMMAND)) {
+            if (!session.requestExec(command)) {
                 session.close()
                 throw SshProblem.Connection("The host refused Multibot daemon startup; check ~/.multibot/multibotd")
             }
@@ -187,6 +190,7 @@ class SshRepository(private val secrets: SecretStorage) {
     suspend fun connect(host: HostProfile, keepAlive: Boolean = false): SshClient = openClient(host, pooled = keepAlive)
 
     private suspend fun openClient(host: HostProfile, pooled: Boolean): SshClient = withContext(Dispatchers.IO) {
+        if (host.isBridged) throw SshProblem.Connection("Not available for bridged laptops")
         val probe = PinningHostKeyVerifier(host.hostKeyType, host.hostKeyFingerprint, host.hostKeys)
         val client = SshClient(
             SshClientConfig {
