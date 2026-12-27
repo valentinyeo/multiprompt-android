@@ -902,7 +902,7 @@ private fun AppScreens(
         KitSheet(onDismiss = { hostsOpen = false }) {
             Text("Hosts", style = Kit.Heading, color = Kit.Text)
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Kit.ControlGap)) {
-                state.hosts.forEach { host ->
+                state.configuredHosts.forEach { host ->
                     KitListRow(host.label, onClick = { viewModel.showHostEditor(host) }, trailing = {
                         Text(
                             when {
@@ -4426,7 +4426,7 @@ internal fun ReaderScreen(
                 val uploadedUrls = buildList {
                     uris.forEach { uri ->
                         runCatching {
-                            if (session.isMultibot) {
+                            if (session.isMultibot && !connection.bridged) {
                                 withContext(Dispatchers.IO) {
                                     connection.sendFile(DeviceFile.from(draftContext.contentResolver, uri))
                                 }
@@ -4452,7 +4452,7 @@ internal fun ReaderScreen(
         }
     }
     val pickImages: () -> Unit = {
-        if (session.isMultibot) {
+        if (session.isMultibot && !connection.bridged) {
             imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         } else {
             readerScope.launch {

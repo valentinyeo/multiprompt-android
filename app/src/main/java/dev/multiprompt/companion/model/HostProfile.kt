@@ -24,9 +24,14 @@ data class HostProfile(
     val dismissedHostKeyFingerprint: String? = null,
     val backend: HostBackend = HostBackend.LEGACY,
     val backendPinned: Boolean = false,
+    val bridgeRelayHostId: String? = null,
+    val bridgeMachine: String? = null,
 ) {
+    val isBridged: Boolean get() = bridgeMachine != null && bridgeRelayHostId != null
     val allowsBackendProbe: Boolean get() = !backendPinned
 }
+
+fun bridgedHostId(machine: String): String = "bridge:$machine"
 
 data class HostDraft(
     val id: String? = null,
