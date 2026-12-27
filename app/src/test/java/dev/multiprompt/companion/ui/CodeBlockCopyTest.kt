@@ -9,6 +9,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -21,6 +23,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -71,6 +74,61 @@ class CodeBlockCopyTest {
         val results = ArrayList<TextLayoutResult>()
         compose.onNodeWithTag("md-code").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
         return results.single()
+    }
+
+    private val draftReply = """
+        Yes, we can swap that card to show the exact car the shopper picked from CarImages API. It uses zero extra API calls because the page already loads that photo.
+
+        Two things to know first. CarImages returns a studio shot on a white background, and the free API key puts a diagonal watermark across the car. That watermark looks tiny in the top badge, though it will be obvious on a big feature card until we add your paid key.
+
+        Do you want me to wire it up now, or wait until your paid CarImages key is ready?
+    """.trimIndent()
+
+    private fun assertWrapsInsideTheBubble(body: String, minimumLines: Int) {
+        val layout = codeLayout()
+        assertEquals(body, layout.layoutInput.text.text)
+        assertTrue("expected more than $minimumLines lines, got ${layout.lineCount}", layout.lineCount > minimumLines)
+        repeat(layout.lineCount) { line ->
+            assertTrue(
+                "line $line ends at ${layout.getLineRight(line)} past the ${layout.size.width}px block width",
+                layout.getLineRight(line) <= layout.size.width,
+            )
+        }
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)).assertDoesNotExist()
+    }
+
+    @Test
+    fun fencedTextReplyWrapsInsideTheBubble() {
+        show("```text\n$draftReply\n```", nativeChat = true)
+        assertWrapsInsideTheBubble(draftReply, 5)
+    }
+
+    @Test
+    fun untaggedMultiParagraphProseWrapsInsideTheBubble() {
+        show("```\n$draftReply\n```", nativeChat = true)
+        assertWrapsInsideTheBubble(draftReply, 5)
+    }
+
+    @Test
+    fun untaggedProseLinesWithEqualWordCountsWrapInsideTheBubble() {
+        val body = """
+            We can show the exact car that the shopper picked today.
+            The free key puts a large watermark across the whole photo.
+            Tell me when your paid key is ready to be used.
+        """.trimIndent()
+        assertEquals(1, body.lines().map { it.split(" ").size }.distinct().size)
+        show("```\n$body\n```", nativeChat = true)
+        assertWrapsInsideTheBubble(body, 3)
+    }
+
+    @Test
+    fun onlyTabularFencesScrollSideways() {
+        val padded = "NAME        STATUS\nweb server  Up two hours\ndb          Restarting now"
+        val piped = "| Name | State |\n|---|---|\n| web | up |"
+        assertTrue(MdBlock.Code("", padded).scrollsHorizontally())
+        assertTrue(MdBlock.Code("", piped).scrollsHorizontally())
+        assertFalse(MdBlock.Code("Text", padded).scrollsHorizontally())
+        assertFalse(MdBlock.Code("", draftReply.lines().filter { it.isNotBlank() }.joinToString("\n")).scrollsHorizontally())
     }
 
     @Test
