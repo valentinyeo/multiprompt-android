@@ -1,0 +1,1 @@
+Copy chat images directly to the clipboard from the image viewer
