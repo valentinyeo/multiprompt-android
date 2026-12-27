@@ -3,6 +3,7 @@ package dev.multiprompt.companion.account
 import dev.multiprompt.companion.data.SessionReadStore
 import dev.multiprompt.companion.model.HostBackend
 import dev.multiprompt.companion.model.HostProfile
+import dev.multiprompt.companion.model.LauncherFolderRule
 import dev.multiprompt.companion.model.TmuxSession
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -260,6 +261,31 @@ class MultibotSyncApplyTest {
         assertNull(applied.layout)
         assertEquals("icon.png", applied.favicons[SessionReadStore.key("host-1", "work")])
         assertEquals("host.example", applied.hosts.single().hostname)
+    }
+
+    @Test
+    fun launcherFolderRulesResolveHostLabelsToHostIds() {
+        val other = profile.copy(id = "host-2", label = "Hetzner", hostname = "other.example")
+        val folders = org.json.JSONArray()
+            .put(JSONObject().put("path", "/srv/app").put("host", "Desktop Box"))
+            .put(JSONObject().put("path", "/srv/shared"))
+            .put(JSONObject().put("path", "/srv/lost").put("host", "gone"))
+        val snapshot = SyncSnapshot(
+            hosts = mapOf("box" to entity("box", 10, JSONObject().put("label", "Desktop Box").put("hostname", "host.example").put("user", "dev").put("port", 22).put("auto_deploy", true))),
+            workspaces = mapOf(
+                workspace("general", "Home") { put("folders", folders) },
+                workspace("ws-app", "App") { put("folders", folders) },
+            ),
+        )
+        assertEquals(
+            listOf(
+                LauncherFolderRule("App", "host-1", "/srv/app", true),
+                LauncherFolderRule("App", "host-1", "/srv/shared", false),
+                LauncherFolderRule("App", "host-2", "/srv/shared", false),
+            ),
+            MultibotSyncApply.launcherFolderRules(snapshot, listOf(profile, other)),
+        )
+        assertEquals("Home", MultibotSyncApply.generalWorkspaceName(snapshot))
     }
 
     @Test

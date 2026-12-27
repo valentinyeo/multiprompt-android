@@ -18,7 +18,9 @@ import dev.multiprompt.companion.model.HostDraft
 import dev.multiprompt.companion.model.PlanUsage
 import dev.multiprompt.companion.network.NetworkReturnWatcher
 import dev.multiprompt.companion.model.HostProfile
+import dev.multiprompt.companion.model.LauncherFolderSignals
 import dev.multiprompt.companion.model.LauncherScope
+import dev.multiprompt.companion.model.launcherFolderSignals
 import dev.multiprompt.companion.model.MultibotHarness
 import dev.multiprompt.companion.model.MultibotProactiveConfig
 import dev.multiprompt.companion.model.proactiveNotice
@@ -320,6 +322,7 @@ data class NewSessionPicker(
     val allHostProjectDirs: Map<String, List<String>> = emptyMap(),
     val allHostGitRemotes: Map<String, Map<String, String>> = emptyMap(),
     val initialScope: LauncherScope = LauncherScope.All,
+    val folderSignals: LauncherFolderSignals = LauncherFolderSignals(),
 ) {
     val step: NewSessionStep
         get() = when {
@@ -3155,10 +3158,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 usageByHost = current.hosts.associate { host -> host.id to workspaceStore.pathUsage(host.id) },
             )
         }
+        val signals = currentFolderSignals(_state.value)
         if (_state.value.reader != null) closeReader()
         _state.update {
             val workspace = it.selectedWorkspaceId?.takeUnless { id -> id == FAVORITES_SPLIT_ID || id == FREQUENT_SPLIT_ID }
-            it.copy(newSession = launcherPicker(workspace, recent), sessionActionError = null)
+            it.copy(newSession = launcherPicker(workspace, recent, signals), sessionActionError = null)
         }
         val hosts = _state.value.hosts
         hosts.singleOrNull()?.takeIf { it.backend != HostBackend.MULTIBOT }?.let { host -> chooseNewSessionHost(host.id) }
@@ -3177,12 +3181,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return true
     }
 
-    private fun launcherPicker(accountWorkspace: String?, recentFolders: List<RecentFolder>) = NewSessionPicker(
+    private fun currentFolderSignals(state: AppUiState): LauncherFolderSignals {
+        val snapshot = lastSyncedSnapshot
+        return launcherFolderSignals(
+            selectedWorkspace = state.selectedWorkspaceId,
+            generalWorkspace = snapshot?.let(MultibotSyncApply::generalWorkspaceName),
+            sessions = state.sessions,
+            sessionWorkspaces = state.sessionWorkspaceIds,
+            dissolvedKeys = state.sessionLifecycles.filterValues { it.dissolved }.keys,
+            currentChat = state.readerSession ?: state.terminalSession,
+            folderRules = snapshot?.let { MultibotSyncApply.launcherFolderRules(it, state.hosts) }.orEmpty(),
+        )
+    }
+
+    private fun launcherPicker(
+        accountWorkspace: String?,
+        recentFolders: List<RecentFolder>,
+        folderSignals: LauncherFolderSignals,
+    ) = NewSessionPicker(
         accountWorkspace = accountWorkspace,
         recentFolders = recentFolders,
         githubRepos = ProjectCreate.mergeGitHubRepos(multibotGitHubRepos),
         allHostProjectDirs = multibotProjectDirs.toMap(),
         allHostGitRemotes = multibotGitRemotes.toMap(),
+        folderSignals = folderSignals,
     )
 
     fun closeNewSession() {
@@ -3197,6 +3219,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     hostId = hostId,
                     accountWorkspace = it.newSession?.accountWorkspace,
                     recentFolders = it.newSession?.recentFolders.orEmpty(),
+                    folderSignals = it.newSession?.folderSignals ?: LauncherFolderSignals(),
                     projectPaths = multibotProjectDirs[hostId].orEmpty(),
                     otherHostGitRemotes = otherHostGitRemotes(hostId),
                     githubRepos = ProjectCreate.mergeGitHubRepos(multibotGitHubRepos),
@@ -3216,6 +3239,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     accountWorkspace = it.newSession?.accountWorkspace,
                     chosenPath = folder.path,
                     recentFolders = it.newSession?.recentFolders.orEmpty(),
+                    folderSignals = it.newSession?.folderSignals ?: LauncherFolderSignals(),
                     projectPaths = multibotProjectDirs[folder.hostId].orEmpty(),
                     otherHostGitRemotes = otherHostGitRemotes(folder.hostId),
                     githubRepos = ProjectCreate.mergeGitHubRepos(multibotGitHubRepos),
@@ -3239,7 +3263,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val picker = _state.value.newSession ?: return
         if (picker.path.isBlank()) {
             _state.update {
-                it.copy(newSession = launcherPicker(picker.accountWorkspace, picker.recentFolders), sessionActionError = null)
+                it.copy(newSession = launcherPicker(picker.accountWorkspace, picker.recentFolders, picker.folderSignals), sessionActionError = null)
             }
             return
         }

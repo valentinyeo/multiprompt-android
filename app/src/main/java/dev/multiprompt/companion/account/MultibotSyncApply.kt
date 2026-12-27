@@ -4,6 +4,7 @@ import dev.multiprompt.companion.data.RetiredHosts
 import dev.multiprompt.companion.data.SessionReadStore
 import dev.multiprompt.companion.model.HostBackend
 import dev.multiprompt.companion.model.HostProfile
+import dev.multiprompt.companion.model.LauncherFolderRule
 import dev.multiprompt.companion.model.TmuxSession
 import java.util.UUID
 
@@ -143,6 +144,24 @@ object MultibotSyncApply {
             }.toMap(),
             inboxSplits = SyncInboxValue.read(merged.inboxSplits),
         )
+    }
+
+    fun generalWorkspaceName(snapshot: SyncSnapshot): String? =
+        snapshot.workspaces.values.mapNotNull(SyncWorkspaceValue::read).firstOrNull { it.id == GENERAL_WORKSPACE_ID }?.name
+
+    fun launcherFolderRules(snapshot: SyncSnapshot, profiles: List<HostProfile>): List<LauncherFolderRule> {
+        val remoteHosts = snapshot.hosts.values.mapNotNull(SyncHostValue::read)
+        val aliases = profiles.map { profile -> profile.id to hostLabels(profile, remoteHosts).map { it.lowercase() } }
+        return snapshot.workspaces.values.mapNotNull(SyncWorkspaceValue::read)
+            .filter { it.id != GENERAL_WORKSPACE_ID && validSyncWorkspaceName(it.name) }
+            .sortedWith(compareBy({ it.position }, { it.name.lowercase() }))
+            .flatMap { workspace ->
+                workspace.folders.flatMap { folder ->
+                    val host = folder.host?.trim()?.lowercase()
+                    aliases.filter { (_, labels) -> host == null || host in labels }
+                        .map { (hostId, _) -> LauncherFolderRule(workspace.name, hostId, folder.path, host != null) }
+                }
+            }
     }
 
     private fun explicitWorkspaceAssignments(
