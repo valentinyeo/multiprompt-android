@@ -85,7 +85,7 @@ object VoiceCallImages {
             .flatten()
         return (staged + shown)
             .filter { isSendable(it.image) }
-            .distinctBy { it.image.key }
+            .distinctBy { ChatUploadedFiles.galleryIdentity(it.image) }
             .take(MAX_IMAGES)
     }
 

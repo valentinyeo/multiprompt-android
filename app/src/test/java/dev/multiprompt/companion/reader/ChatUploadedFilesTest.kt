@@ -338,6 +338,52 @@ class ChatUploadedFilesTest {
     }
 
     @Test
+    fun imageBlocksAreCoveredOnlyByTheSameUpload() {
+        val uploads = ChatUploadedFiles.extractUploadedFilePaths(tildePath)
+        val homePath = "/home/valentin/.multibot/uploads/sess-1/screenshot.png"
+        fun covered(url: String?, localPath: String?) =
+            ChatUploadedFiles.isCoveredByUploadedFiles(MultibotMessageBlock.Image(url, localPath, "alt"), uploads)
+
+        assertTrue(covered(null, tildePath))
+        assertTrue(covered(null, homePath))
+        assertTrue(covered("", homePath))
+        assertTrue(covered("file:///tmp/screenshot.png", homePath))
+        assertFalse(covered("https://example.com/screenshot.png", homePath))
+        assertFalse(covered(null, "/home/valentin/.multibot/uploads/sess-2/screenshot.png"))
+        assertFalse(covered(null, shotPath))
+        assertFalse(covered(null, "/tmp/screenshot.png"))
+        assertFalse(covered(null, ""))
+        assertFalse(covered(null, null))
+    }
+
+    @Test
+    fun galleryItemsMergeHomeAndTildeSpellingsOfOneUpload() {
+        val names = listOf("51012.jpg", "51014.jpg")
+        val tildePaths = names.map { "~/.multibot/uploads/sess-1/$it" }
+        val homePaths = names.map { "/home/valentin/.multibot/uploads/sess-1/$it" }
+        val web = "https://example.com/51012.jpg"
+        val multibot = MultibotMessage(
+            id = "mb",
+            role = "user",
+            text = tildePaths.joinToString("\n"),
+            blocks = listOf(MultibotMessageBlock.Text(tildePaths.joinToString("\n"))) +
+                homePaths.map { MultibotMessageBlock.Image(url = null, localPath = it, alt = "Attached") },
+        )
+        val sent = message("m1", multibot.text, multibot)
+        assertEquals(tildePaths, ChatUploadedFiles.collectChatGalleryItems(listOf(sent)).map { it.key })
+
+        val withWeb = multibot.copy(
+            blocks = multibot.blocks + MultibotMessageBlock.Image(url = web, localPath = homePaths.first(), alt = "Web"),
+        )
+        assertEquals(
+            tildePaths + web,
+            ChatUploadedFiles.collectChatGalleryItems(
+                listOf(message("m1", withWeb.text, withWeb), message("m2", homePaths.joinToString(" "))),
+            ).map { it.key },
+        )
+    }
+
+    @Test
     fun downloadCommandQuotesOnlySafeSegmentsAndLimits() {
         assertEquals(
             "sh -c 'set -ef; f=\$HOME/.multibot/uploads/sess-1/a.pdf; [ -f \$f ] || exit 2; s=\$(wc -c < \$f); [ \$s -le 1024 ] || exit 3; cat \$f'",

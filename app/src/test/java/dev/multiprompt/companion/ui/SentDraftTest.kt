@@ -29,5 +29,6 @@ class SentDraftTest {
             draft.restoredImages(listOf("https://example.com/a.png", "https://example.com/b.png")),
         )
         assertEquals(listOf("https://example.com/a.png"), draft.restoredImages(emptyList()))
+        assertEquals(listOf("a", "b"), SentDraft("", listOf("a", "a"), null).restoredImages(listOf("b", "a", "b")))
     }
 }
