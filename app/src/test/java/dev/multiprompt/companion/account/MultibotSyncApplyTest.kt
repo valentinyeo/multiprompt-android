@@ -521,4 +521,54 @@ class MultibotSyncApplyTest {
         assertEquals(applied.syncedWorkspaces.toSet(), applied.syncedWorkspaceNames)
         assertEquals(9, applied.layout!!.workspaces.size)
     }
+
+    @Test
+    fun corruptGeneralAssignmentShowsInTheGroupsWorkspace() {
+        val merged = SyncSnapshot(
+            workspaces = mapOf(workspace("general", "General") {}, workspace("ws-hypertask-1", "Hypertask") {}),
+            groups = mapOf(
+                "grp-2" to entity(
+                    "grp-2", 10,
+                    JSONObject().put("id", "grp-2").put("name", "Leads").put("workspace_id", "ws-hypertask-1"),
+                ),
+            ),
+            sessionMeta = mapOf(
+                "vps:claude:work" to entity(
+                    "vps:claude:work", 10,
+                    JSONObject().put("workspace_id", "general").put("group_id", "grp-2"),
+                ),
+            ),
+        )
+        val applied = MultibotSyncApply.apply(merged, listOf(profile), layout, mapping, listOf(session))
+        val expected = mapOf(SessionReadStore.key("host-1", "work") to "Hypertask")
+        assertEquals(expected, applied.explicitSessionWorkspaces)
+        assertEquals(expected, applied.sessionWorkspaces)
+    }
+
+    @Test
+    fun aFallbackGeneralChatIsNeverExportedAsAGeneralAssignment() {
+        val merged = SyncSnapshot(
+            workspaces = mapOf(workspace("general", "General") {}),
+            sessionMeta = mapOf("vps:claude:work" to entity("vps:claude:work", 10, JSONObject().put("last_input_ms", 5L))),
+        )
+        val applied = MultibotSyncApply.apply(merged, listOf(profile), layout, mapping, listOf(session))
+        val key = SessionReadStore.key("host-1", "work")
+        assertEquals("General", applied.sessionWorkspaces[key])
+        assertFalse(key in applied.explicitSessionWorkspaces)
+        val local = MultibotLocalState.build(
+            layout = layout,
+            profiles = listOf(profile),
+            mapping = mapping,
+            sessions = listOf(session),
+            pinnedKeys = emptyList(),
+            syncedWorkspaces = applied.syncedWorkspaces,
+            syncedSessionWorkspaces = applied.explicitSessionWorkspaces,
+            syncedFrequentActivity = mapOf(key to SyncFrequentActivity(9L, listOf(9L))),
+            multibotSynced = true,
+        )
+        val value = MultibotSyncExport.snapshot(merged, local, 20L).sessionMeta.getValue("vps:claude:work").liveObject()!!
+        assertEquals(9L, value.getLong("last_input_ms"))
+        assertFalse(value.has("workspace_id"))
+        assertEquals(10L, value.getLong("workspace_updated_at_ms"))
+    }
 }

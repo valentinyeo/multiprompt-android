@@ -55,7 +55,9 @@ object MultibotSyncApply {
             .sortedWith(compareBy({ it.position }, { it.name.lowercase() }))
         val groups = merged.groups.values.mapNotNull(SyncGroupValue::read)
             .sortedWith(compareBy({ it.position }, { it.name.lowercase() }))
+        val placements = SyncPlacements(merged.workspaces, merged.groups)
         val metas = merged.sessionMeta.values.mapNotNull(SyncSessionValue::read)
+            .map { it.copy(workspaceId = placements.healedWorkspaceId(it.workspaceId, it.groupId)) }
         val androidByCanonical = canonicalIndex(mergedHosts, profiles, remoteHosts, mapping, sessions)
         val canonicalByAndroid = androidByCanonical.entries.associate { (canonical, android) -> android to canonical }
         val metaByAndroid = resolveMeta(metas, androidByCanonical, sessions)

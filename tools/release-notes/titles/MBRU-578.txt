@@ -1,0 +1,1 @@
+Stop Android sync activity from reverting chats moved to another workspace

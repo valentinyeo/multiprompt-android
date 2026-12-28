@@ -247,4 +247,114 @@ class MultibotSyncExportTest {
         ).forEach { field -> assertTrue("Missing $field", text.contains("\"$field\"")) }
         assertEquals(1, snapshot.json().getInt("schema_version"))
     }
+
+    private fun live(id: String, vararg fields: Pair<String, Any>) =
+        id to SyncEntity(id, 10, null, JSONObject().apply { fields.forEach { (key, value) -> put(key, value) } })
+
+    private fun placed(vararg fields: Pair<String, Any>) = SyncSnapshot(
+        workspaces = mapOf(
+            live("general", "id" to "general", "name" to "General"),
+            live("ws-hypertask-1", "id" to "ws-hypertask-1", "name" to "Hypertask"),
+        ),
+        groups = mapOf(
+            live("grp-1", "id" to "grp-1", "name" to "Leads", "workspace_id" to "general"),
+            live("grp-2", "id" to "grp-2", "name" to "Leads", "workspace_id" to "ws-hypertask-1"),
+        ),
+        sessionMeta = mapOf(live("vps:claude:work", *fields)),
+    )
+
+    private fun chatIn(workspace: String?, group: String? = null) = SyncLocalState(
+        workspaces = listOf(SyncLocalWorkspace("General", 0), SyncLocalWorkspace("Hypertask", 1)),
+        sessions = listOf(
+            SyncLocalSession(
+                key = "vps:claude:work",
+                workspaceName = workspace,
+                groupName = group,
+                pinned = false,
+                muted = false,
+                face = null,
+                lastUsedMs = 0L,
+                lastInputMs = null,
+                visits = emptyList(),
+                layoutOwned = false,
+            ),
+        ),
+    )
+
+    private fun exportedChat(previous: SyncSnapshot, local: SyncLocalState): JSONObject =
+        MultibotSyncExport.snapshot(previous, local, 2_000L).sessionMeta.getValue("vps:claude:work").liveObject()!!
+
+    @Test
+    fun movingToAnotherWorkspaceClearsTheOldGroupAndStampsTheMove() {
+        val previous = placed("workspace_id" to "ws-hypertask-1", "group_id" to "grp-2", "workspace_updated_at_ms" to 500L)
+        val moved = exportedChat(previous, chatIn("General"))
+        assertEquals("general", moved.getString("workspace_id"))
+        assertFalse(moved.has("group_id"))
+        assertEquals(2_000L, moved.getLong("workspace_updated_at_ms"))
+    }
+
+    @Test
+    fun aMoveMadeBehindTheLastStampStillGetsANewerStamp() {
+        val previous = placed("workspace_id" to "ws-hypertask-1", "workspace_updated_at_ms" to 9_000L)
+        assertEquals(9_001L, exportedChat(previous, chatIn("General")).getLong("workspace_updated_at_ms"))
+    }
+
+    @Test
+    fun activityAndStateUpdatesNeverTouchTheMoveStamp() {
+        val local = chatIn("Hypertask").let { state ->
+            state.copy(sessions = state.sessions.map {
+                it.copy(
+                    lastInputMs = 1_900L, visits = listOf(1_900L), muted = true, mutedExplicit = true,
+                    hibernatedIndefinitely = true, lifecycleOwned = true,
+                )
+            })
+        }
+        val stamped = placed("workspace_id" to "ws-hypertask-1", "group_id" to "grp-2", "workspace_updated_at_ms" to 500L)
+        val kept = exportedChat(stamped, local)
+        assertEquals(500L, kept.getLong("workspace_updated_at_ms"))
+        assertEquals("grp-2", kept.getString("group_id"))
+        assertEquals(1_900L, kept.getLong("last_input_ms"))
+        assertTrue(kept.getBoolean("muted"))
+        val unstamped = exportedChat(placed("workspace_id" to "ws-hypertask-1"), local)
+        assertEquals(10L, unstamped.getLong("workspace_updated_at_ms"))
+        assertEquals(1_900L, unstamped.getLong("last_input_ms"))
+    }
+
+    @Test
+    fun aGroupNameOnlyResolvesInsideTheTargetWorkspace() {
+        val previous = placed("workspace_id" to "general")
+        assertEquals("grp-2", exportedChat(previous, chatIn("Hypertask", "Leads")).getString("group_id"))
+        assertEquals("grp-1", exportedChat(previous, chatIn("General", "Leads")).getString("group_id"))
+        val withoutOwned = previous.copy(groups = previous.groups - "grp-2")
+        assertFalse(exportedChat(withoutOwned, chatIn("Hypertask", "Leads")).has("group_id"))
+    }
+
+    @Test
+    fun repairingACorruptGeneralAssignmentIsNotAMove() {
+        val repaired = exportedChat(placed("workspace_id" to "general", "group_id" to "grp-2"), chatIn("Hypertask"))
+        assertEquals("ws-hypertask-1", repaired.getString("workspace_id"))
+        assertEquals("grp-2", repaired.getString("group_id"))
+        assertEquals(10L, repaired.getLong("workspace_updated_at_ms"))
+    }
+
+    @Test
+    fun seedingAnEmptyAccountLosesToAnyRealMove() {
+        val seeded = exportedChat(SyncSnapshot.EMPTY, chatIn("Hypertask"))
+        assertEquals("Hypertask", seeded.getString("workspace_id"))
+        assertEquals(1L, seeded.getLong("workspace_updated_at_ms"))
+    }
+
+    @Test
+    fun anUnchangedChatWithoutAStampIsLeftAlone() {
+        val previous = placed("workspace_id" to "ws-hypertask-1")
+        val exported = MultibotSyncExport.snapshot(previous, chatIn("Hypertask"), 2_000L)
+        assertTrue(previous.sessionMeta.getValue("vps:claude:work").sameContent(exported.sessionMeta["vps:claude:work"]))
+    }
+
+    @Test
+    fun aMoveReplacesAFolderAssignmentWithAManualOne() {
+        val previous = placed("workspace_id" to "ws-hypertask-1", "workspace_source" to "folder")
+        assertEquals("manual", exportedChat(previous, chatIn("General")).getString("workspace_source"))
+        assertEquals("folder", exportedChat(previous, chatIn("Hypertask")).getString("workspace_source"))
+    }
 }

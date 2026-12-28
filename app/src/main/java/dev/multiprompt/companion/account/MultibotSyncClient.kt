@@ -46,6 +46,12 @@ class MultibotSyncClient(
     }
 
     fun push(snapshot: SyncSnapshot): SyncCall<SyncSnapshot> {
+        val pushed = put(snapshot)
+        if (pushed != SyncCall.Rejected) return pushed
+        return snapshot.withoutMoveClocks()?.let(::put) ?: pushed
+    }
+
+    private fun put(snapshot: SyncSnapshot): SyncCall<SyncSnapshot> {
         val body = snapshot.encoded()
         if (body.size > MULTIBOT_SYNC_MAX_SNAPSHOT_BYTES) return SyncCall.Rejected
         return call("PUT", SYNC_PATH, body, null) { reply ->
