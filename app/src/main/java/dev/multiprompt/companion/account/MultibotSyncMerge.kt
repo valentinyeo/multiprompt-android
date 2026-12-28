@@ -5,20 +5,30 @@ import org.json.JSONObject
 
 object MultibotSyncMerge {
 
-    fun merge(local: SyncSnapshot, remote: SyncSnapshot): SyncSnapshot = SyncSnapshot(
-        hosts = mergeEntities(local.hosts, remote.hosts),
-        workspaces = mergeEntities(local.workspaces, remote.workspaces),
-        groups = mergeEntities(local.groups, remote.groups),
-        sessionMeta = mergeSessionMetaEntities(local.sessionMeta, remote.sessionMeta),
-        favorites = mergeEntities(local.favorites, remote.favorites),
-        inboxSplits = mergeEntity(local.inboxSplits, remote.inboxSplits),
-        sectionCollapse = mergeEntity(local.sectionCollapse, remote.sectionCollapse),
-        unreadBoundaries = mergeEntities(local.unreadBoundaries, remote.unreadBoundaries),
-        waitingSessions = mergeEntities(local.waitingSessions, remote.waitingSessions),
-        inboxExcluded = mergeEntities(local.inboxExcluded, remote.inboxExcluded),
-        faviconHashes = mergeHashes(local.faviconHashes, remote.faviconHashes),
-        extra = mergeExtras(local.extra, remote.extra),
-    )
+    private val PLACEMENT_FIELDS = listOf(WORKSPACE_ID, WORKSPACE_SOURCE, GROUP_ID)
+    private val SEPARATELY_MERGED_FIELDS =
+        PLACEMENT_FIELDS + listOf(WORKSPACE_UPDATED_AT_MS, "last_used_ms", "last_input_ms", "frequent_visits_ms")
+
+    fun merge(local: SyncSnapshot, remote: SyncSnapshot): SyncSnapshot {
+        val workspaces = mergeEntities(local.workspaces, remote.workspaces)
+        val groups = mergeEntities(local.groups, remote.groups)
+        val placements = SyncPlacements(workspaces, groups)
+        return SyncSnapshot(
+            hosts = mergeEntities(local.hosts, remote.hosts),
+            workspaces = workspaces,
+            groups = groups,
+            sessionMeta = mergeSessionMetaEntities(local.sessionMeta, remote.sessionMeta)
+                .mapValues { (_, entity) -> healed(entity, placements) },
+            favorites = mergeEntities(local.favorites, remote.favorites),
+            inboxSplits = mergeEntity(local.inboxSplits, remote.inboxSplits),
+            sectionCollapse = mergeEntity(local.sectionCollapse, remote.sectionCollapse),
+            unreadBoundaries = mergeEntities(local.unreadBoundaries, remote.unreadBoundaries),
+            waitingSessions = mergeEntities(local.waitingSessions, remote.waitingSessions),
+            inboxExcluded = mergeEntities(local.inboxExcluded, remote.inboxExcluded),
+            faviconHashes = mergeHashes(local.faviconHashes, remote.faviconHashes),
+            extra = mergeExtras(local.extra, remote.extra),
+        )
+    }
 
     fun mergeEntities(local: Map<String, SyncEntity>, remote: Map<String, SyncEntity>): Map<String, SyncEntity> {
         val out = LinkedHashMap<String, SyncEntity>()
@@ -37,12 +47,12 @@ object MultibotSyncMerge {
     }
 
     private fun mergeSessionMetaEntity(local: SyncEntity?, remote: SyncEntity?): SyncEntity? {
-        val winner = mergeEntity(local, remote) ?: return null
-        if (winner.deleted) return winner
-        val localObj = local?.liveObject() ?: return winner
-        val remoteObj = remote?.liveObject() ?: return winner
-        val winnerObj = winner.liveObject() ?: return winner
-        val merged = copyJson(winnerObj)
+        if (local == null || remote == null) return mergeEntity(local, remote)
+        val localObj = local.liveObject() ?: return mergeEntity(local, remote)
+        val remoteObj = remote.liveObject() ?: return mergeEntity(local, remote)
+        val winner = if (configOrder(local, localObj, remote, remoteObj) >= 0) local else remote
+        val merged = copyJson(if (winner === local) localObj else remoteObj)
+        mergePlacement(merged, local, localObj, remote, remoteObj)
         listOfNotNull(safeClock(localObj.opt("last_input_ms")), safeClock(remoteObj.opt("last_input_ms")))
             .maxOrNull()?.let { merged.put("last_input_ms", it) }
         val lastUsed = maxOf(safeClock(localObj.opt("last_used_ms")) ?: 0L, safeClock(remoteObj.opt("last_used_ms")) ?: 0L)
@@ -50,6 +60,42 @@ object MultibotSyncMerge {
         val visits = mergeFrequentVisits(frequentVisitsMs(localObj), frequentVisitsMs(remoteObj))
         if (visits.isNotEmpty()) merged.put("frequent_visits_ms", JSONArray(visits))
         return winner.copy(value = merged)
+    }
+
+    private fun configOrder(local: SyncEntity, localObj: JSONObject, remote: SyncEntity, remoteObj: JSONObject): Int {
+        val clocks = local.updatedAtMs.compareTo(remote.updatedAtMs)
+        return if (clocks != 0) clocks else winnerBytes(configOnly(local, localObj), configOnly(remote, remoteObj))
+    }
+
+    private fun configOnly(entity: SyncEntity, value: JSONObject): SyncEntity =
+        entity.copy(value = copyJson(value).apply { SEPARATELY_MERGED_FIELDS.forEach { remove(it) } })
+
+    private fun mergePlacement(
+        merged: JSONObject,
+        local: SyncEntity,
+        localObj: JSONObject,
+        remote: SyncEntity,
+        remoteObj: JSONObject,
+    ) {
+        val localClock = moveClock(local, localObj)
+        val remoteClock = moveClock(remote, remoteObj)
+        val order = localClock.compareTo(remoteClock)
+            .let { if (it != 0) it else placementText(localObj).compareTo(placementText(remoteObj)) }
+        val placed = if (order >= 0) localObj else remoteObj
+        PLACEMENT_FIELDS.forEach { key ->
+            if (placed.has(key)) merged.put(key, placed.get(key)) else merged.remove(key)
+        }
+        if (localObj.has(WORKSPACE_UPDATED_AT_MS) || remoteObj.has(WORKSPACE_UPDATED_AT_MS)) {
+            merged.put(WORKSPACE_UPDATED_AT_MS, maxOf(localClock, remoteClock))
+        }
+    }
+
+    private fun healed(entity: SyncEntity, placements: SyncPlacements): SyncEntity {
+        val value = entity.liveObject() ?: return entity
+        val workspaceId = value.opt(WORKSPACE_ID) as? String
+        val healedId = placements.healedWorkspaceId(workspaceId, value.opt(GROUP_ID) as? String)
+        if (healedId == workspaceId) return entity
+        return entity.copy(value = copyJson(value).put(WORKSPACE_ID, healedId))
     }
 
     fun mergeEntity(local: SyncEntity?, remote: SyncEntity?): SyncEntity? = when {

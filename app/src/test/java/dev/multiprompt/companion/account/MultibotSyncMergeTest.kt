@@ -261,4 +261,114 @@ class MultibotSyncMergeTest {
         assertTrue(MultibotSyncMerge.merge(local, legacy).sameContent(local))
         assertTrue(MultibotSyncMerge.differs(local, legacy))
     }
+
+    private fun chat(clock: Long, build: JSONObject.() -> Unit) = SyncSnapshot(sessionMeta = mapOf("s" to meta("s", clock, build = build)))
+
+    private fun mergedBothWays(a: SyncSnapshot, b: SyncSnapshot): List<SyncEntity> =
+        listOf(MultibotSyncMerge.merge(a, b), MultibotSyncMerge.merge(b, a)).map { it.sessionMeta.getValue("s") }
+
+    @Test
+    fun newerActivityDoesNotOverwriteAWorkspaceMove() {
+        val move = chat(20) {
+            put("workspace_id", "ws-hypertask-1").put("group_id", "grp-2").put("workspace_updated_at_ms", 20L)
+            put("frequent_visits_ms", JSONArray(listOf(5L)))
+        }
+        val olderStamp = chat(30) {
+            put("workspace_id", "general").put("workspace_updated_at_ms", 10L)
+            put("last_input_ms", 30L).put("frequent_visits_ms", JSONArray(listOf(5L, 30L)))
+        }
+        mergedBothWays(olderStamp, move).forEach { entity ->
+            val value = entity.liveObject()!!
+            assertEquals(30L, entity.updatedAtMs)
+            assertEquals("ws-hypertask-1", value.getString("workspace_id"))
+            assertEquals("grp-2", value.getString("group_id"))
+            assertEquals(20L, value.getLong("workspace_updated_at_ms"))
+            assertEquals(30L, value.getLong("last_input_ms"))
+            assertEquals(listOf(5L, 30L), visitsOf(entity))
+        }
+    }
+
+    @Test
+    fun theNewestMoveWinsWhateverTheEntityClockAndCarriesItsMissingGroup() {
+        val newestMove = chat(10) { put("workspace_id", "ws-a").put("workspace_updated_at_ms", 9L) }
+        val newestEntity = chat(40) {
+            put("workspace_id", "ws-b").put("group_id", "g-b").put("workspace_updated_at_ms", 8L).put("muted", true)
+        }
+        mergedBothWays(newestMove, newestEntity).forEach { entity ->
+            val value = entity.liveObject()!!
+            assertEquals("ws-a", value.getString("workspace_id"))
+            assertFalse(value.has("group_id"))
+            assertEquals(9L, value.getLong("workspace_updated_at_ms"))
+            assertTrue(value.getBoolean("muted"))
+        }
+    }
+
+    @Test
+    fun equalMoveStampsPickOneWorkspaceWhateverTheEntityClock() {
+        val older = chat(10) { put("workspace_id", "ws-b").put("workspace_updated_at_ms", 9L) }
+        val newer = chat(11) { put("workspace_id", "ws-a").put("workspace_updated_at_ms", 9L) }
+        mergedBothWays(older, newer).forEach { assertEquals("ws-b", it.liveObject()!!.getString("workspace_id")) }
+    }
+
+    @Test
+    fun aMissingMoveStampCountsAsTheEntityClockLikeDesktop() {
+        val unstamped = chat(30) { put("workspace_id", "ws-a").put("workspace_source", "folder") }
+        val earlier = chat(40) { put("workspace_id", "ws-b").put("workspace_updated_at_ms", 20L) }
+        val later = chat(20) { put("workspace_id", "ws-b").put("workspace_updated_at_ms", 35L) }
+        mergedBothWays(unstamped, earlier).forEach {
+            assertEquals("ws-a", it.liveObject()!!.getString("workspace_id"))
+            assertEquals("folder", it.liveObject()!!.getString("workspace_source"))
+            assertEquals(30L, it.liveObject()!!.getLong("workspace_updated_at_ms"))
+        }
+        mergedBothWays(unstamped, later).forEach {
+            assertEquals("ws-b", it.liveObject()!!.getString("workspace_id"))
+            assertFalse(it.liveObject()!!.has("workspace_source"))
+            assertEquals(35L, it.liveObject()!!.getLong("workspace_updated_at_ms"))
+        }
+    }
+
+    @Test
+    fun stampedPlacementsMergeTheSameInEveryOrder() {
+        val snapshots = listOf(10L, 20L).flatMap { clock ->
+            listOf(null, 10L, 20L).flatMap { stamp ->
+                listOf("ws-a", "ws-b").map { workspace ->
+                    chat(clock) {
+                        put("workspace_id", workspace).put("muted", workspace == "ws-a")
+                        stamp?.let { put("workspace_updated_at_ms", it) }
+                    }
+                }
+            }
+        }
+        snapshots.forEach { a ->
+            assertTrue(MultibotSyncMerge.merge(a, a).sameContent(a))
+            snapshots.forEach { b ->
+                assertTrue(MultibotSyncMerge.merge(a, b).sameContent(MultibotSyncMerge.merge(b, a)))
+                snapshots.forEach { c ->
+                    val left = MultibotSyncMerge.merge(MultibotSyncMerge.merge(a, b), c)
+                    assertTrue(left.sameContent(MultibotSyncMerge.merge(a, MultibotSyncMerge.merge(b, c))))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun corruptGeneralAssignmentHealsToTheGroupsWorkspace() {
+        val groups = mapOf("grp-2" to entity("grp-2", 1, JSONObject().put("name", "Leads").put("workspace_id", "ws-hypertask-1")))
+        val corrupt = chat(10) { put("workspace_id", "general").put("group_id", "grp-2") }
+        (mergedBothWays(corrupt, corrupt.copy(groups = groups)) + mergedBothWays(corrupt, SyncSnapshot(groups = groups))).forEach {
+            assertEquals("ws-hypertask-1", it.liveObject()!!.getString("workspace_id"))
+            assertEquals("grp-2", it.liveObject()!!.getString("group_id"))
+        }
+        val archived = SyncSnapshot(
+            workspaces = mapOf("ws-hypertask-1" to entity("ws-hypertask-1", 1, JSONObject().put("name", "Hypertask").put("archived", true))),
+            groups = groups,
+        )
+        mergedBothWays(corrupt, archived).forEach {
+            assertEquals("general", it.liveObject()!!.getString("workspace_id"))
+        }
+        val deletedGroup = SyncSnapshot(groups = mapOf("grp-2" to entity("grp-2", 2, null, deleted = 2)))
+        mergedBothWays(corrupt, deletedGroup).forEach {
+            assertEquals("general", it.liveObject()!!.getString("workspace_id"))
+        }
+    }
 }

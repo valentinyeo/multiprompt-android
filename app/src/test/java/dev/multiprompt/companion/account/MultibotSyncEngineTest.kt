@@ -229,4 +229,128 @@ class MultibotSyncEngineTest {
         assertEquals(SyncRun.NotDeployed, run)
         assertFalse(dir.listFiles().orEmpty().any { it.extension == "json" })
     }
+
+    private val chatKey = "vps:claude:work"
+
+    private fun chatSnapshot(clock: Long, value: JSONObject) = SyncSnapshot(
+        workspaces = listOf("general" to "General", "ws-hypertask-1" to "Hypertask", "ws-ops" to "Ops").associate { (id, name) ->
+            id to SyncEntity(id, 10, null, JSONObject().put("id", id).put("name", name).put("position", 0))
+        },
+        groups = mapOf(
+            "grp-2" to SyncEntity(
+                "grp-2", 10, null,
+                JSONObject().put("id", "grp-2").put("name", "Leads").put("workspace_id", "ws-hypertask-1"),
+            ),
+        ),
+        sessionMeta = mapOf(chatKey to SyncEntity(chatKey, clock, null, value)),
+    )
+
+    private fun visited(workspace: String?, vararg visits: Long) = SyncLocalState(
+        sessions = listOf(
+            SyncLocalSession(
+                key = chatKey,
+                workspaceName = workspace,
+                groupName = null,
+                pinned = false,
+                muted = false,
+                face = null,
+                lastUsedMs = 0L,
+                lastInputMs = visits.lastOrNull(),
+                visits = visits.toList(),
+                layoutOwned = false,
+            ),
+        ),
+        workspaces = listOf("General", "Hypertask", "Ops").map { SyncLocalWorkspace(it, 0) },
+    )
+
+    private class RecordingServer(
+        var remote: SyncSnapshot,
+        var online: Boolean = true,
+        val knowsMoveStamps: Boolean = true,
+    ) : MultibotSyncTransport {
+        val pushes = mutableListOf<SyncSnapshot>()
+
+        override fun send(method: String, url: String, token: String, json: ByteArray?, png: ByteArray?): MultibotSyncReply {
+            if (method == "GET") return MultibotSyncReply(200, remote.encoded(), "application/json")
+            pushes += SyncSnapshot.parse(json!!)
+            val stamped = "workspace_updated_at_ms" in String(json, Charsets.UTF_8)
+            return when {
+                !online -> MultibotSyncReply(503, null, null)
+                stamped && !knowsMoveStamps -> MultibotSyncReply(400, null, null)
+                else -> MultibotSyncReply(200, json, "application/json")
+            }
+        }
+    }
+
+    private fun chatOf(snapshot: SyncSnapshot): SyncSessionValue =
+        SyncSessionValue.read(snapshot.sessionMeta.getValue(chatKey))!!
+
+    @Test
+    fun visitingAChatNeverPushesItBackToTheWorkspaceDesktopMovedItFrom() {
+        val journal = MultibotSyncStore(tempDir())
+        journal.save(account, chatSnapshot(100, JSONObject().put("workspace_id", "general")))
+        val server = RecordingServer(
+            chatSnapshot(
+                2_000,
+                JSONObject().put("workspace_id", "ws-hypertask-1").put("group_id", "grp-2").put("workspace_updated_at_ms", 2_000L),
+            ),
+        )
+        val run = engine(server, journal, MultibotFaviconStore(tempDir()), 3_000L)
+            .run(account, visited("General", 2_900L)) as SyncRun.Done
+        listOf(server.pushes.single(), run.merged, journal.load(account)!!).map(::chatOf).forEach { chat ->
+            assertEquals("ws-hypertask-1", chat.workspaceId)
+            assertEquals("grp-2", chat.groupId)
+            assertEquals(2_000L, chat.workspaceUpdatedAtMs)
+            assertEquals(listOf(2_900L), chat.visits)
+        }
+    }
+
+    @Test
+    fun aServerThatDoesNotKnowMoveStampsStillReceivesTheMove() {
+        val journal = MultibotSyncStore(tempDir())
+        journal.save(account, chatSnapshot(100, JSONObject().put("workspace_id", "general")))
+        val server = RecordingServer(
+            chatSnapshot(100, JSONObject().put("workspace_id", "general")),
+            knowsMoveStamps = false,
+        )
+        val run = engine(server, journal, MultibotFaviconStore(tempDir()), 3_000L).run(account, visited("Hypertask", 2_900L))
+        assertEquals(2, server.pushes.size)
+        assertEquals(3_000L, chatOf(server.pushes.first()).workspaceUpdatedAtMs)
+        val accepted = chatOf((run as SyncRun.Done).merged)
+        assertEquals("ws-hypertask-1", accepted.workspaceId)
+        assertNull(accepted.workspaceUpdatedAtMs)
+        assertEquals(listOf(2_900L), accepted.visits)
+    }
+
+    @Test
+    fun repairingACorruptBaselineDoesNotBeatANewerDesktopMove() {
+        val journal = MultibotSyncStore(tempDir())
+        journal.save(account, chatSnapshot(100, JSONObject().put("workspace_id", "general").put("group_id", "grp-2")))
+        val server = RecordingServer(
+            chatSnapshot(2_000, JSONObject().put("workspace_id", "ws-ops").put("workspace_updated_at_ms", 2_000L)),
+        )
+        engine(server, journal, MultibotFaviconStore(tempDir()), 3_000L).run(account, visited("Hypertask", 2_900L))
+        val chat = chatOf(server.pushes.single())
+        assertEquals("ws-ops", chat.workspaceId)
+        assertNull(chat.groupId)
+    }
+
+    @Test
+    fun aFailedPushDoesNotTurnAReceivedMoveIntoAnAndroidMove() {
+        val journal = MultibotSyncStore(tempDir())
+        journal.save(account, chatSnapshot(100, JSONObject().put("workspace_id", "general")))
+        val server = RecordingServer(
+            chatSnapshot(2_000, JSONObject().put("workspace_id", "ws-hypertask-1").put("workspace_updated_at_ms", 2_000L)),
+            online = false,
+        )
+        val favicons = MultibotFaviconStore(tempDir())
+        engine(server, journal, favicons, 3_000L).run(account, visited("General", 2_900L))
+        server.online = true
+        server.remote = chatSnapshot(4_000, JSONObject().put("workspace_id", "ws-ops").put("workspace_updated_at_ms", 4_000L))
+        engine(server, journal, favicons, 5_000L).run(account, visited("Hypertask", 2_900L, 4_900L))
+        val chat = chatOf(server.pushes.last())
+        assertEquals("ws-ops", chat.workspaceId)
+        assertEquals(4_000L, chat.workspaceUpdatedAtMs)
+        assertEquals(listOf(2_900L, 4_900L), chat.visits)
+    }
 }

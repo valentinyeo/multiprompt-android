@@ -56,17 +56,17 @@ object MultibotSyncExport {
             groups[entity.id] = entity
         }
 
+        val baselined = previous != SyncSnapshot.EMPTY
+        val placements = SyncPlacements(workspaces, groups)
+        val priorPlacements = SyncPlacements(previous.workspaces, previous.groups)
         val sessionMeta = LinkedHashMap(previous.sessionMeta)
         local.sessions.forEach { session ->
             val defaults = JSONObject()
             val activityOwned = session.lastInputMs != null || session.visits.isNotEmpty()
             val timingsOwned = session.layoutOwned || activityOwned
-            val entity = entity(session.key, previous.sessionMeta[session.key], defaults, now) { value ->
-                session.workspaceName?.let { name -> workspaceIds[name]?.let { value.put("workspace_id", it) } }
-                session.groupName?.let { name ->
-                    groups.values.firstOrNull { !it.deleted && (it.liveObject()?.opt("name") as? String) == name }
-                        ?.id?.let { value.put("group_id", it) }
-                }
+            val prior = previous.sessionMeta[session.key]
+            val entity = entity(session.key, prior, defaults, now) { value ->
+                place(value, session, workspaceIds, groups, placements)
                 if (session.layoutOwned && session.pinned) value.put("pinned", true)
                 if (session.layoutOwned || session.mutedExplicit) value.put("muted", session.muted)
                 if (session.layoutOwned) {
@@ -87,6 +87,7 @@ object MultibotSyncExport {
                     session.dissolvedAtMs?.let { value.put("dissolved_at_ms", it) } ?: value.remove("dissolved_at_ms")
                     session.wokeAtMs?.let { value.put("woke_at_ms", it) } ?: value.remove("woke_at_ms")
                 }
+                stampMove(value, prior, now, baselined, placements.of(value) != priorPlacements.of(prior?.liveObject()))
             }
             sessionMeta[entity.id] = entity
         }
@@ -148,6 +149,50 @@ object MultibotSyncExport {
             faviconHashes = previous.faviconHashes,
             extra = previous.extra,
         )
+    }
+
+    private fun place(
+        value: JSONObject,
+        session: SyncLocalSession,
+        workspaceIds: Map<String, String>,
+        groups: Map<String, SyncEntity>,
+        placements: SyncPlacements,
+    ) {
+        session.workspaceName?.let { workspaceIds[it] }?.let { target ->
+            val priorWorkspaceId = value.opt(WORKSPACE_ID) as? String
+            val groupId = value.opt(GROUP_ID) as? String
+            val stale = when {
+                groupId == null -> false
+                placements.knowsGroup(groupId) -> placements.groupWorkspaceId(groupId) != target
+                else -> priorWorkspaceId != null && priorWorkspaceId != target
+            }
+            value.put(WORKSPACE_ID, target)
+            if (stale) value.remove(GROUP_ID)
+        }
+        session.groupName?.let { name ->
+            val workspaceId = value.opt(WORKSPACE_ID) as? String
+            groups.values.firstOrNull { group ->
+                val live = group.liveObject()
+                live != null && live.opt("name") == name &&
+                    (workspaceId == null || live.opt(WORKSPACE_ID) == workspaceId)
+            }?.let { value.put(GROUP_ID, it.id) }
+        }
+    }
+
+    private fun stampMove(value: JSONObject, prior: SyncEntity?, now: Long, baselined: Boolean, moved: Boolean) {
+        val before = prior?.liveObject()
+        if (before == null) {
+            val placed = value.has(WORKSPACE_ID) || value.has(GROUP_ID)
+            value.put(WORKSPACE_UPDATED_AT_MS, if (!placed) 0L else if (baselined) now else 1L)
+            return
+        }
+        val clock = moveClock(prior, before)
+        if (moved) {
+            value.put(WORKSPACE_UPDATED_AT_MS, maxOf(now, clock + 1))
+            if (value.has(WORKSPACE_SOURCE)) value.put(WORKSPACE_SOURCE, MANUAL_SOURCE)
+        } else if (!value.has(WORKSPACE_UPDATED_AT_MS) && value.toString() != before.toString()) {
+            value.put(WORKSPACE_UPDATED_AT_MS, clock)
+        }
     }
 
     private fun priorAutoDeploy(previous: SyncEntity?): Boolean =

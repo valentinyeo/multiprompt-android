@@ -120,6 +120,7 @@ data class SyncSessionValue(
     val reminderNote: String? = null,
     val wokeAtMs: Long? = null,
     val dissolvedAtMs: Long? = null,
+    val workspaceUpdatedAtMs: Long? = null,
 ) {
     fun isHibernatedAt(nowMs: Long): Boolean = hibernatedIndefinitely || (remindAtMs != null && remindAtMs > nowMs)
 
@@ -157,6 +158,7 @@ data class SyncSessionValue(
                 reminderNote = (value.opt("reminder_note") as? String)?.takeIf { it.isNotBlank() },
                 wokeAtMs = safeClock(value.opt("woke_at_ms")),
                 dissolvedAtMs = safeClock(value.opt("dissolved_at_ms")),
+                workspaceUpdatedAtMs = safeClock(value.opt(WORKSPACE_UPDATED_AT_MS)),
             )
         }
     }

@@ -38,13 +38,15 @@ class MultibotSyncEngine(
         val desired = MultibotSyncExport.snapshot(last, local, now())
         val merged = MultibotSyncMerge.merge(desired, remote)
         val needsPush = MultibotSyncMerge.differs(desired, remote)
-        val pushed = if (needsPush) client.push(desired) else SyncCall.Ok(remote)
+        val pushed = if (needsPush) client.push(merged) else SyncCall.Ok(remote)
         val accepted = SyncCall.valueOrNull(pushed)
         if (accepted != null) {
             runCatching { journal.save(account, accepted) }
             return SyncRun.Done(accepted, syncIcons(accepted))
         }
-        return if (pushed is SyncCall.Unauthorized) SyncRun.SignedOut else SyncRun.Done(merged, syncIcons(merged))
+        if (pushed is SyncCall.Unauthorized) return SyncRun.SignedOut
+        if (loaded != null) runCatching { journal.save(account, merged) }
+        return SyncRun.Done(merged, syncIcons(merged))
     }
 
     fun syncIcons(snapshot: SyncSnapshot): Map<String, String> {

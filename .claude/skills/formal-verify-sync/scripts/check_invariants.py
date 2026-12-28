@@ -198,6 +198,58 @@ def check_delete_wins(merge):
     return failures
 
 
+def move_clock(entity):
+    return entity.value.get("at", entity.clock)
+
+
+def newest_placement(entity):
+    return move_clock(entity), entity.value["ws"]
+
+
+def entity_clock_placement(entity):
+    return entity.clock, entity.value["ws"]
+
+
+def merge_meta(local, remote, order):
+    placed = max((local, remote), key=order)
+    value = {"ws": placed.value["ws"]}
+    if "at" in local.value or "at" in remote.value:
+        value["at"] = max(move_clock(local), move_clock(remote))
+    return Entity(max(local.clock, remote.clock), False, value)
+
+
+def placements():
+    return [
+        Entity(clock, False, {"ws": ws} if at is None else {"ws": ws, "at": at})
+        for clock, at, ws in itertools.product(CLOCKS, (None,) + CLOCKS, ("a", "b", "c"))
+    ]
+
+
+def check_placement(order):
+    failures = []
+    sample = placements()
+
+    def merge(a, b):
+        return merge_meta(a, b, order)
+
+    for a in sample:
+        if merge(a, a) != a:
+            failures.append(("placement-idempotence", (a, a), merge(a, a), a))
+    for a, b in itertools.product(sample, repeat=2):
+        merged = merge(a, b)
+        if merged != merge(b, a):
+            failures.append(("placement-commutativity", (a, b), merged, merge(b, a)))
+        newest = max((a, b), key=move_clock)
+        if move_clock(a) != move_clock(b) and merged.value["ws"] != newest.value["ws"]:
+            failures.append(("newest-move-wins", (a, b), merged, newest))
+    for a, b, c in itertools.product(sample, repeat=3):
+        left = merge(merge(a, b), c)
+        right = merge(a, merge(b, c))
+        if left != right:
+            failures.append(("placement-associativity", (a, b, c), left, right))
+    return failures
+
+
 def check_hashes(merge):
     failures = []
     sample = hash_maps()
@@ -322,11 +374,12 @@ class Result:
         self.failures = failures
 
 
-def run(merge=merge_entity, hash_merge=merge_hashes, bucket_model=in_bucket, sha_validator=verify_sha256):
+def run(merge=merge_entity, hash_merge=merge_hashes, bucket_model=in_bucket, sha_validator=verify_sha256, place=newest_placement):
     sample = entities()
     states = {
         "MultibotSyncMerge algebra": len(sample) + len(sample) ** 2 + len(sample) ** 3,
         "MultibotSyncMerge delete-wins": len(sample) ** 2,
+        "MultibotSyncMerge placement": len(placements()) + len(placements()) ** 2 + len(placements()) ** 3,
         "Favicon hash semilattice": len(hash_maps()) + len(hash_maps()) ** 2 + len(hash_maps()) ** 3,
         "SessionBucketFilter partition": 2 ** 5,
         "UpdateApkVerification acceptance": 2 ** 5,
@@ -334,6 +387,7 @@ def run(merge=merge_entity, hash_merge=merge_hashes, bucket_model=in_bucket, sha
     return [
         Result("MultibotSyncMerge algebra", states["MultibotSyncMerge algebra"], check_algebra(merge)),
         Result("MultibotSyncMerge delete-wins", states["MultibotSyncMerge delete-wins"], check_delete_wins(merge)),
+        Result("MultibotSyncMerge placement", states["MultibotSyncMerge placement"], check_placement(place)),
         Result("Favicon hash semilattice", states["Favicon hash semilattice"], check_hashes(hash_merge)),
         Result("SessionBucketFilter partition", states["SessionBucketFilter partition"], check_buckets(bucket_model)),
         Result("UpdateApkVerification acceptance", states["UpdateApkVerification acceptance"], check_update(sha_validator)),
@@ -362,6 +416,7 @@ def report(results, stream, label):
 FAULTS = (
     ("MultibotSyncMerge delete-wins", "delete-wins flipped to live-wins on an equal clock", lambda: run(merge=merge_entity_live_wins)),
     ("MultibotSyncMerge algebra", "commutativity tie-break made local-biased", lambda: run(merge=merge_entity_local_wins)),
+    ("MultibotSyncMerge placement", "newer activity allowed to revert a workspace move", lambda: run(place=entity_clock_placement)),
     ("Favicon hash semilattice", "remote-only favicon hashes dropped on merge", lambda: run(hash_merge=merge_hashes_drops_remote_only)),
     ("SessionBucketFilter partition", "archived sessions also kept in OPEN", lambda: run(bucket_model=in_bucket_leaky)),
     ("UpdateApkVerification acceptance", "SHA-256 check bypassed", lambda: run(sha_validator=verify_sha256_bypassed)),
