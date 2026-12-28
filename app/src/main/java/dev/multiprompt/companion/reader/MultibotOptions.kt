@@ -120,13 +120,9 @@ object MultibotOptions {
         "antigravity" -> listOf(
             ModelChoice("Gemini 4 Neon", "gemini-4-neon"),
             ModelChoice("Gemini 4 Carbon", "gemini-4-carbon"),
-            ModelChoice("Gemini 4 Argon", "gemini-4-argon"),
+            ModelChoice("Gemini Helium", "gemini-helium"),
             ModelChoice("Gemini 4 Hydrogen", "gemini-4-hydrogen"),
-            ModelChoice("Gemini 3.8 Flash", "gemini-3.8-flash"),
-            ModelChoice("Opus 5.5", "claude-opus-5-5"),
-            ModelChoice("Sonnet 5.5", "claude-sonnet-5-5"),
             ModelChoice("Orchestrator", "gemini-pro-orchestrator-neon"),
-            ModelChoice("GPT-OSS 120B", "gpt-oss-120b-medium"),
         )
         "pi" -> harnesses
             .filter { it.agent == "pi" && it.model != null }

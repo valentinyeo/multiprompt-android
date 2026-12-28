@@ -1,0 +1,1 @@
+Show only current Antigravity models including Gemini Helium in the model picker
