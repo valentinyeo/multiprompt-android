@@ -68,6 +68,12 @@ internal fun isNewSessionShortcut(event: KeyEvent): Boolean =
 internal fun Modifier.newSessionShortcut(onShortcut: () -> Boolean): Modifier =
     onPreviewKeyEvent { event -> isNewSessionShortcut(event) && onShortcut() }
 
+internal fun isOpenInCliShortcut(event: KeyEvent): Boolean =
+    event.type == KeyEventType.KeyDown && event.isAltPressed && !event.isCtrlPressed && !event.isMetaPressed && event.key == Key.C
+
+internal fun Modifier.openInCliShortcut(onShortcut: () -> Boolean): Modifier =
+    onPreviewKeyEvent { event -> isOpenInCliShortcut(event) && onShortcut() }
+
 private data class DestinationChoice(
     val action: ProjectCreateAction,
     val destinations: List<LauncherDestination>,

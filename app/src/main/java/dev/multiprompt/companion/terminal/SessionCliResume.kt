@@ -43,7 +43,7 @@ private fun cdPrefix(cwd: String?): String =
     cwd?.trim()?.let(::posixShellQuote)?.let { "cd -- $it 2>/dev/null; " }.orEmpty()
 
 internal fun buildRemoteCliResumeCommand(resume: SessionCliResume, cwd: String?): String =
-    "export PATH=\"\$HOME/.local/bin:\$PATH\"; ${cdPrefix(cwd)}${resume.argv().joinToString(" ")}; $EXEC_LOGIN_SHELL"
+    "export PATH=\"\$HOME/.local/bin:\$HOME/.npm-global/bin:\$PATH\"; ${cdPrefix(cwd)}${resume.argv().joinToString(" ")}; $EXEC_LOGIN_SHELL"
 
 internal fun cliBusyNotice(session: TmuxSession, reader: ReaderState?): String? {
     val busy = session.multibotWorking || session.multibotWaitingForPermission ||

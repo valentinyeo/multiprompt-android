@@ -2,17 +2,20 @@ package dev.multiprompt.companion
 
 import android.app.Application
 import android.content.Context
+import android.view.KeyEvent
 import androidx.lifecycle.ViewModelStore
 import dev.multiprompt.companion.model.HostBackend
 import dev.multiprompt.companion.model.HostProfile
 import dev.multiprompt.companion.model.TmuxSession
 import dev.multiprompt.companion.terminal.CLI_BUSY_NOTICE
+import dev.multiprompt.companion.ui.isOpenInCliShortcut
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -89,6 +92,44 @@ class OpenSessionInCliTest {
     @Test fun aChatStillCannotAttachToRawTmux() {
         show(chat)
         model.openTerminal(chat)
+        assertNull(state.value.terminal)
+    }
+
+    private fun opensCli(keyCode: Int, metaState: Int, action: Int = KeyEvent.ACTION_DOWN): Boolean =
+        isOpenInCliShortcut(androidx.compose.ui.input.key.KeyEvent(KeyEvent(0L, 0L, action, keyCode, 0, metaState)))
+
+    @Test fun onlyAltCPressedDownIsTheShortcut() {
+        assertTrue(opensCli(KeyEvent.KEYCODE_C, KeyEvent.META_ALT_ON))
+        assertFalse(opensCli(KeyEvent.KEYCODE_C, 0))
+        assertFalse(opensCli(KeyEvent.KEYCODE_C, KeyEvent.META_CTRL_ON))
+        assertFalse(opensCli(KeyEvent.KEYCODE_C, KeyEvent.META_ALT_ON or KeyEvent.META_CTRL_ON))
+        assertFalse(opensCli(KeyEvent.KEYCODE_C, KeyEvent.META_ALT_ON or KeyEvent.META_META_ON))
+        assertFalse(opensCli(KeyEvent.KEYCODE_C, KeyEvent.META_ALT_ON, KeyEvent.ACTION_UP))
+        assertFalse(opensCli(KeyEvent.KEYCODE_T, KeyEvent.META_ALT_ON))
+    }
+
+    @Test fun theShortcutOpensTheChatBeingReadOnlyOnce() {
+        show(chat)
+        assertTrue(model.openReaderInCliFromShortcut())
+        val terminal = state.value.terminal
+        assertNotNull(terminal)
+        assertFalse(model.openReaderInCliFromShortcut())
+        assertEquals(terminal, state.value.terminal)
+        model.closeTerminal()
+        model.closeReader()
+    }
+
+    @Test fun theShortcutOnABusyChatSaysWhy() {
+        show(chat.copy(multibotWorking = true))
+        assertTrue(model.openReaderInCliFromShortcut())
+        assertNull(state.value.terminal)
+        assertEquals(CLI_BUSY_NOTICE, ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test fun theShortcutPassesThroughWithoutAResumableChat() {
+        assertFalse(model.openReaderInCliFromShortcut())
+        show(chat.copy(multibotNativeSessionId = null))
+        assertFalse(model.openReaderInCliFromShortcut())
         assertNull(state.value.terminal)
     }
 }
