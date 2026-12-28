@@ -22,6 +22,7 @@ import dev.multiprompt.companion.ui.MultipromptApp
 import dev.multiprompt.companion.ui.AppTheme
 import dev.multiprompt.companion.ui.MultipromptTheme
 import dev.multiprompt.companion.ui.isNewSessionShortcut
+import dev.multiprompt.companion.ui.isOpenInCliShortcut
 
 class MainActivity : ComponentActivity() {
 
@@ -61,7 +62,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (isNewSessionShortcut(androidx.compose.ui.input.key.KeyEvent(event)) && viewModel.startNewSessionFromShortcut()) return true
+        val composeEvent = androidx.compose.ui.input.key.KeyEvent(event)
+        if (isNewSessionShortcut(composeEvent) && viewModel.startNewSessionFromShortcut()) return true
+        if (isOpenInCliShortcut(composeEvent) && viewModel.openReaderInCliFromShortcut()) return true
         return super.onKeyDown(keyCode, event)
     }
 

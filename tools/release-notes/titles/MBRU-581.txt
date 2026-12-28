@@ -1,0 +1,1 @@
+Find npm-installed CLIs when resuming chats in terminal and support Alt+C

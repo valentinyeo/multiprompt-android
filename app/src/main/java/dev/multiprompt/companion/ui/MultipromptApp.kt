@@ -389,7 +389,11 @@ fun MultipromptApp(viewModel: MainViewModel) {
         }
     }
     val onUpdateScreen = state.section == AppSection.UPDATE
-    Column(Modifier.fillMaxSize().newSessionShortcut(viewModel::startNewSessionFromShortcut)) {
+    Column(
+        Modifier.fillMaxSize()
+            .newSessionShortcut(viewModel::startNewSessionFromShortcut)
+            .openInCliShortcut(viewModel::openReaderInCliFromShortcut),
+    ) {
         UpdateBanner(
             onUpdateScreen = onUpdateScreen,
             state = updateState,

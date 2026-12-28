@@ -3718,9 +3718,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         showTerminal(host, session, userInitiated, execCommand = null)
     }
 
+    fun openReaderInCliFromShortcut(): Boolean {
+        val state = _state.value
+        if (state.terminal != null) return false
+        val session = state.readerSession?.let(::latestSession) ?: return false
+        val host = state.hosts.firstOrNull { it.id == session.hostId } ?: return false
+        if (host.isBridged || SessionCliResume.forSession(session) == null) return false
+        openSessionInCli(session)
+        return true
+    }
+
+    private fun latestSession(session: TmuxSession): TmuxSession =
+        _state.value.sessions.firstOrNull { it.hostId == session.hostId && it.name == session.name } ?: session
+
     fun openSessionInCli(session: TmuxSession) {
         if (rejectBridgedTerminal(session.hostId)) return
-        val current = _state.value.sessions.firstOrNull { it.hostId == session.hostId && it.name == session.name } ?: session
+        val current = latestSession(session)
         val resume = SessionCliResume.forSession(current) ?: return
         val host = _state.value.hosts.firstOrNull { it.id == current.hostId } ?: return
         val busy = cliBusyNotice(current, openMultibotReader(current)?.state?.value)

@@ -23,7 +23,7 @@ class SessionCliResumeTest {
             val resume = SessionCliResume.of(agent, nativeId)!!
             assertEquals(cli.split(" ") + nativeId, resume.argv())
             assertEquals(
-                "export PATH=\"\$HOME/.local/bin:\$PATH\"; cd -- '/srv/it'\\''s; rm -rf ~' 2>/dev/null; " +
+                "export PATH=\"\$HOME/.local/bin:\$HOME/.npm-global/bin:\$PATH\"; cd -- '/srv/it'\\''s; rm -rf ~' 2>/dev/null; " +
                     "$cli $nativeId; exec \"\${SHELL:-/bin/sh}\" -l",
                 buildRemoteCliResumeCommand(resume, "/srv/it's; rm -rf ~"),
             )
@@ -34,7 +34,7 @@ class SessionCliResumeTest {
         val resume = SessionCliResume.of("claude", nativeId)!!
         for (cwd in listOf(null, "", "   ", "/srv\nwhoami", "/srv\u0000")) {
             assertEquals(
-                "export PATH=\"\$HOME/.local/bin:\$PATH\"; claude --resume $nativeId; exec \"\${SHELL:-/bin/sh}\" -l",
+                "export PATH=\"\$HOME/.local/bin:\$HOME/.npm-global/bin:\$PATH\"; claude --resume $nativeId; exec \"\${SHELL:-/bin/sh}\" -l",
                 buildRemoteCliResumeCommand(resume, cwd),
             )
         }

@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -102,5 +103,13 @@ class BridgedLaptopHostsTest {
         assertEquals("Terminal is not available for bridged laptops", state.value.sessionActionError)
         assertNull(state.value.terminal)
         assertNull(model.loadMultibotImage(chat, "C:\\app\\shot.png"))
+    }
+
+    @Test fun theCliShortcutPassesThroughOnALaptop() {
+        announce("c", "valp1gen7")
+        state.value = state.value.copy(sessions = listOf(chat), readerSession = chat)
+        assertFalse(model.openReaderInCliFromShortcut())
+        assertNull(state.value.sessionActionError)
+        assertNull(state.value.terminal)
     }
 }
