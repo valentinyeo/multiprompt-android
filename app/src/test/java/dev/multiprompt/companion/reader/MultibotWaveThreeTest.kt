@@ -99,8 +99,8 @@ class MultibotWaveThreeTest {
         )
         assertEquals(
             listOf(
-                "gemini-4-neon", "gemini-4-carbon", "gemini-4-argon", "gemini-4-hydrogen", "gemini-3.8-flash",
-                "claude-opus-5-5", "claude-sonnet-5-5", "gemini-pro-orchestrator-neon", "gpt-oss-120b-medium",
+                "gemini-4-neon", "gemini-4-carbon", "gemini-helium", "gemini-4-hydrogen",
+                "gemini-pro-orchestrator-neon",
             ),
             MultibotOptions.modelChoices("antigravity").map { it.id },
         )

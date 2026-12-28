@@ -6086,9 +6086,9 @@
       "missing": "No automated journey exercises this control and checks its result."
     },
     {
-      "id": "multibot-options.antigravity-gemini-4-argon",
+      "id": "multibot-options.antigravity-gemini-helium",
       "screen": "Daemon chat options (antigravity)",
-      "label": "Gemini 4 Argon",
+      "label": "Gemini Helium",
       "site": "app/src/main/java/dev/multiprompt/companion/ui/DesignKit.kt:KitOptionPill:clickable:05f1cc3e776882d0:1",
       "source": "app/src/main/java/dev/multiprompt/companion/ui/DesignKit.kt:195",
       "journey": null,
@@ -6104,45 +6104,9 @@
       "missing": "No automated journey exercises this control and checks its result."
     },
     {
-      "id": "multibot-options.antigravity-gemini-3.8-flash",
-      "screen": "Daemon chat options (antigravity)",
-      "label": "Gemini 3.8 Flash",
-      "site": "app/src/main/java/dev/multiprompt/companion/ui/DesignKit.kt:KitOptionPill:clickable:05f1cc3e776882d0:1",
-      "source": "app/src/main/java/dev/multiprompt/companion/ui/DesignKit.kt:195",
-      "journey": null,
-      "missing": "No automated journey exercises this control and checks its result."
-    },
-    {
-      "id": "multibot-options.antigravity-claude-opus-5-5",
-      "screen": "Daemon chat options (antigravity)",
-      "label": "Opus 5.5",
-      "site": "app/src/main/java/dev/multiprompt/companion/ui/DesignKit.kt:KitOptionPill:clickable:05f1cc3e776882d0:1",
-      "source": "app/src/main/java/dev/multiprompt/companion/ui/DesignKit.kt:195",
-      "journey": null,
-      "missing": "No automated journey exercises this control and checks its result."
-    },
-    {
-      "id": "multibot-options.antigravity-claude-sonnet-5-5",
-      "screen": "Daemon chat options (antigravity)",
-      "label": "Sonnet 5.5",
-      "site": "app/src/main/java/dev/multiprompt/companion/ui/DesignKit.kt:KitOptionPill:clickable:05f1cc3e776882d0:1",
-      "source": "app/src/main/java/dev/multiprompt/companion/ui/DesignKit.kt:195",
-      "journey": null,
-      "missing": "No automated journey exercises this control and checks its result."
-    },
-    {
       "id": "multibot-options.antigravity-gemini-pro-orchestrator-neon",
       "screen": "Daemon chat options (antigravity)",
       "label": "Orchestrator",
-      "site": "app/src/main/java/dev/multiprompt/companion/ui/DesignKit.kt:KitOptionPill:clickable:05f1cc3e776882d0:1",
-      "source": "app/src/main/java/dev/multiprompt/companion/ui/DesignKit.kt:195",
-      "journey": null,
-      "missing": "No automated journey exercises this control and checks its result."
-    },
-    {
-      "id": "multibot-options.antigravity-gpt-oss-120b-medium",
-      "screen": "Daemon chat options (antigravity)",
-      "label": "GPT-OSS 120B",
       "site": "app/src/main/java/dev/multiprompt/companion/ui/DesignKit.kt:KitOptionPill:clickable:05f1cc3e776882d0:1",
       "source": "app/src/main/java/dev/multiprompt/companion/ui/DesignKit.kt:195",
       "journey": null,
