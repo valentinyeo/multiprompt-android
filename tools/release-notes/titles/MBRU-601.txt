@@ -1,0 +1,1 @@
+Old short background updates in a chat now fold to one line, with a switch in Settings

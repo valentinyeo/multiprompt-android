@@ -10,6 +10,7 @@ Dispatch `verify.yml` with `feature=multibot-reader.md` for the daemon-backed re
 - Session actions: rename, favourite, archive and restore, search in chat, fork, terminal fallback.
 - Fork: `/fork [title]` in the composer or `Fork chat` in Session actions opens a new chat from the last finished reply. The source chat stays as it was. Offered on Multibot agent chats, never on shells.
 - Usage limits: `/usage-limits` in the composer, `Usage limits` in Session actions, or Settings opens the pooled 5-hour and weekly sheet. The command is never sent to the agent.
+- Folded background updates: an old short reply to a worker, loop or cross-session message shrinks to `Background update · <first line>` once a newer reply arrives. Tapping the line opens it and `Collapse update` folds it again. The newest reply, replies to a person, problems, questions, rich content and search hits stay open. On by default, with a switch in Settings and in the command palette.
 
 ## How to get to it (user POV)
 

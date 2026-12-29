@@ -29,7 +29,7 @@ data class IncomingMessage(val kind: IncomingKind, val label: String, val previe
 
 private const val MESSAGE_FROM = "[Message from "
 private const val SENDER_END = "]: "
-private const val ROUTING_FOOTER = "[Multibot cross-session depth "
+internal const val ROUTING_FOOTER = "[Multibot cross-session depth "
 private const val CLI_SENDER = "CLI"
 private const val PREVIEW_LIMIT = 90
 
@@ -97,7 +97,7 @@ private fun tagged(body: String): IncomingMessage? {
     return IncomingMessage(tag.kind, tag.label, oneLinePreview(rest.ifEmpty { body }), body)
 }
 
-private fun Modifier.incomingInset(sunlight: Boolean): Modifier = this
+internal fun Modifier.incomingInset(sunlight: Boolean): Modifier = this
     .clip(ReaderInsetRowShape)
     .background(if (sunlight) AlabasterInsetRowFill else ReaderInsetRowFill, ReaderInsetRowShape)
     .border(1.dp, if (sunlight) AlabasterInsetRowOutline else ReaderInsetRowOutline, ReaderInsetRowShape)
