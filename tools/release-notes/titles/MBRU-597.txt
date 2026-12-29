@@ -1,0 +1,1 @@
+Highlight the newest Claude and Antigravity model release for older chats in the picker

@@ -5484,6 +5484,7 @@ internal fun ReaderScreen(
                         harnesses = multibotHarnesses,
                         models = multibotModels,
                         sessionModel = session.multibotModel,
+                        sessionEffort = session.multibotEffort,
                         hostId = session.hostId,
                         hostCliVersions = knownCliVersions,
                         workers = session.multibotSubworkers.size,
@@ -7290,12 +7291,14 @@ internal fun MultibotOptionsPanel(
     hostPermission: String? = null,
     models: List<MultibotModelChoice> = emptyList(),
     sessionModel: String? = null,
+    sessionEffort: String? = null,
     hostId: String = "",
     hostCliVersions: HostCliVersions = emptyMap(),
 ) {
     val caps = MultibotOptions.capabilities(agent)
     val modelsList = remember(agent, harnesses, models) { MultibotOptions.modelChoices(agent, harnesses, models) }
     val activeModel = MultibotOptions.effectiveModel(agent, options, sessionModel, modelsList)
+    val activeEffort = MultibotOptions.effectiveEffort(agent, options, sessionModel, sessionEffort, modelsList)
     val displayedModels = if (activeModel != null && modelsList.none { it.id.equals(activeModel, ignoreCase = true) }) {
         modelsList + MultibotOptions.ModelChoice(activeModel, activeModel)
     } else {
@@ -7320,7 +7323,7 @@ internal fun MultibotOptionsPanel(
                     KitOptionPill(
                         text = model.label,
                         selected = activeModel != null && activeModel.equals(model.id, ignoreCase = true),
-                        onClick = { onSelect(MultibotOptions.toggleModel(options, model.id)) },
+                        onClick = { onSelect(MultibotOptions.toggleModel(options, model.id, activeModel)) },
                     )
                 }
             }
@@ -7331,7 +7334,7 @@ internal fun MultibotOptionsPanel(
                 MultibotOptions.effortChoices.forEach { choice ->
                     KitOptionPill(
                         text = choice.label,
-                        selected = options.effort == choice.value,
+                        selected = activeEffort == choice.value,
                         onClick = { onSelect(MultibotOptions.toggleEffort(options, choice.value)) },
                     )
                 }
