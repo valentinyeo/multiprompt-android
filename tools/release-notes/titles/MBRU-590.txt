@@ -1,0 +1,1 @@
+Match slash commands with plugin-prefixed echoes so sent bubbles clear cleanly
