@@ -162,4 +162,8 @@ class MultibotErrorNoticeTest {
             connection.close()
         }
     }
+
+    @Test fun stageSecretsIsNamedInTheUpdateNotice() {
+        assertEquals("Secret handoff", featureLabelForRequestVariant("stage_secrets"))
+    }
 }

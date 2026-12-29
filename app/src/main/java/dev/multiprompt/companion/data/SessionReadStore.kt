@@ -3,6 +3,7 @@ package dev.multiprompt.companion.data
 import android.content.Context
 import android.content.SharedPreferences
 import dev.multiprompt.companion.model.TmuxSession
+import dev.multiprompt.companion.reader.storableComposerDraft
 import dev.multiprompt.companion.ui.AppTheme
 import dev.multiprompt.companion.ssh.TmuxText
 import org.json.JSONObject
@@ -494,7 +495,7 @@ class SessionReadStore(context: Context) {
 
     fun setComposerDraft(session: TmuxSession, text: String) {
         val prefKey = DRAFT_PREFIX + key(session.hostId, session.name)
-        val stored = if (text.isBlank()) null else text
+        val stored = storableComposerDraft(text)
         if (preferences.getString(prefKey, null) == stored) return
         val editor = preferences.edit()
         if (stored == null) editor.remove(prefKey) else editor.putString(prefKey, stored)

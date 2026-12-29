@@ -80,6 +80,11 @@ object NativeSkills {
     fun catalogue(skills: List<NativeSkill>): List<NativeSkill> =
         (skills + claudeCommands).distinctBy { it.name.lowercase() }.filter { !pathWord(it.name) }
 
+    val secretCommand = NativeSkill("secret", "Stage a masked API key or 1Password op:// secret into a private host file")
+
+    fun withSecretCommand(skills: List<NativeSkill>, shell: Boolean): List<NativeSkill> =
+        if (shell) skills else skills.filterNot { triggerChar(it.trigger) == '/' && it.name.equals("secret", ignoreCase = true) } + secretCommand
+
     val claudeCommands: List<NativeSkill> = listOf(
         NativeSkill("add-dir", "Add a new working directory"),
         NativeSkill("advisor", "Let Claude consult a stronger model at key moments"),

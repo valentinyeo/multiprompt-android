@@ -1,6 +1,7 @@
 package dev.multiprompt.companion.reader
 
 internal const val VOICE_TURN_VARIANT = "voice_turn"
+internal const val STAGE_SECRETS_VARIANT = "stage_secrets"
 private const val REJECTED_REQUEST_CODE = "bad_request"
 private const val UNKNOWN_VARIANT_MARK = "unknown variant `"
 
@@ -15,6 +16,7 @@ internal fun rejectedRequestVariant(code: String, message: String): String? =
 internal fun featureLabelForRequestVariant(variant: String): String = when (variant) {
     "set_session_proactive" -> "Proactive mode"
     VOICE_TURN_VARIANT -> "Voice mode"
+    STAGE_SECRETS_VARIANT -> "Secret handoff"
     "rewind_session" -> "Rewind"
     "host_helper" -> "Local Helper"
     "switch_harness" -> "Switch harness"

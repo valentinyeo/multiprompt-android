@@ -150,4 +150,11 @@ class NativeSkillsTest {
         assertEquals(emptyList<SkillSpan>(), NativeSkills.spans("/home/x", catalogue))
         assertEquals(listOf(SkillSpan(0, 14, "review-native")), NativeSkills.spans("/review-native", catalogue))
     }
+
+    @Test fun secretCommandIsOfferedToAgentsAndNotToAShell() {
+        val agent = NativeSkills.withSecretCommand(skills + NativeSkill("secret", "Someone else's"), shell = false)
+        assertEquals(listOf(NativeSkills.secretCommand), agent.filter { it.name == "secret" })
+        assertEquals("secret", NativeSkills.menu(agent, "secret", includeBuiltin = false).first().name)
+        assertEquals(skills, NativeSkills.withSecretCommand(skills, shell = true))
+    }
 }
