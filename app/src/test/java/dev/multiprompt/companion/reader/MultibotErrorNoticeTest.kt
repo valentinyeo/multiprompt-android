@@ -8,6 +8,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MultibotErrorNoticeTest {
@@ -82,6 +83,8 @@ class MultibotErrorNoticeTest {
             "fork_session" to "Fork chat",
             "force_send_queued_prompt" to "Prompt queue controls",
             "cancel_queued_prompt" to "Prompt queue controls",
+            "get_usage_limits" to "Usage limits",
+            "set_agent_usage_limits_visible" to "Usage limits",
             "teleport" to "This feature",
         )
         for ((variant, label) in labels) {
@@ -158,6 +161,38 @@ class MultibotErrorNoticeTest {
             assertFalse(harnesses.isCompleted)
             transport.emit("""{"event":"harnesses","choices":[]}""")
             assertEquals(emptyList<MultibotHarnessChoice>(), withTimeout(5_000) { harnesses.await() })
+        } finally {
+            connection.close()
+        }
+    }
+
+    @Test
+    fun rejectedUsageLimitsFailAloneAndKeepTheLinkOpen(): Unit = runBlocking {
+        val transport = Transport("0.1.834")
+        val connection = connection("contabo", transport)
+        try {
+            assertTrue(runCatching { connection.requestUsageLimits() }.exceptionOrNull() is MultibotDisconnected)
+            val first = async { connection.listHarnesses() }
+            transport.next("list_harnesses")
+            transport.emit("""{"event":"harnesses","choices":[]}""")
+            first.await()
+            val link = connection.activeLink.value
+            val usage = async { runCatching { connection.requestUsageLimits(refresh = true) } }
+            assertTrue(transport.next("get_usage_limits").getBoolean("refresh"))
+            connection.setAgentUsageLimitsVisible(true)
+            assertTrue(transport.next("set_agent_usage_limits_visible").getBoolean("enabled"))
+            val harnesses = async { connection.listHarnesses() }
+            transport.next("list_harnesses")
+            transport.reject("bad_request", unknown("set_agent_usage_limits_visible"))
+            transport.reject("bad_request", unknown("get_usage_limits"))
+            assertEquals(
+                "Usage limits needs a newer contabo hub (running v0.1.834, app is v0.9.1). Update or restart the server hub, then retry.",
+                withTimeout(5_000) { usage.await().exceptionOrNull() }?.hubVersionNotice(),
+            )
+            assertFalse(harnesses.isCompleted)
+            transport.emit("""{"event":"harnesses","choices":[]}""")
+            assertEquals(emptyList<MultibotHarnessChoice>(), withTimeout(5_000) { harnesses.await() })
+            assertEquals(link, connection.activeLink.value)
         } finally {
             connection.close()
         }

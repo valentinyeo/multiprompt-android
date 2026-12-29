@@ -18,6 +18,7 @@ internal data class PaletteActions(
     val restartIdleChats: () -> Unit = {},
     val arrangeSplits: () -> Unit = {},
     val aiUsage: () -> Unit,
+    val usageLimits: () -> Unit = {},
     val releaseNotes: () -> Unit,
     val account: PaletteAccount,
     val theme: AppTheme,
@@ -50,6 +51,7 @@ internal object PaletteIds {
     const val REFRESH_SESSIONS = "refresh-sessions"
     const val REFRESH = "refresh"
     const val AI_USAGE = "ai-usage"
+    const val USAGE_LIMITS = "usage-limits"
     const val RELEASE_NOTES = "release-notes"
     const val ACCOUNT_AUTH = "account-auth"
     const val ARRANGE_SPLITS = "arrange-splits"
@@ -247,6 +249,15 @@ internal fun globalPaletteCommands(actions: PaletteActions): List<PaletteCommand
             category = PaletteCategory.ACCOUNT,
             keywords = listOf("spend", "tokens", "burn", "billing"),
             onRun = actions.aiUsage,
+        ),
+    )
+    add(
+        PaletteCommand(
+            id = PaletteIds.USAGE_LIMITS,
+            label = "Usage limits",
+            category = PaletteCategory.ACCOUNT,
+            keywords = listOf("quota", "subscription", "5-hour", "weekly", "rate limit"),
+            onRun = actions.usageLimits,
         ),
     )
     add(

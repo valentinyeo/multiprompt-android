@@ -2,6 +2,8 @@ package dev.multiprompt.companion.reader
 
 internal const val VOICE_TURN_VARIANT = "voice_turn"
 internal const val STAGE_SECRETS_VARIANT = "stage_secrets"
+internal const val GET_USAGE_LIMITS_VARIANT = "get_usage_limits"
+internal const val SET_AGENT_USAGE_LIMITS_VARIANT = "set_agent_usage_limits_visible"
 private const val REJECTED_REQUEST_CODE = "bad_request"
 private const val UNKNOWN_VARIANT_MARK = "unknown variant `"
 
@@ -17,6 +19,7 @@ internal fun featureLabelForRequestVariant(variant: String): String = when (vari
     "set_session_proactive" -> "Proactive mode"
     VOICE_TURN_VARIANT -> "Voice mode"
     STAGE_SECRETS_VARIANT -> "Secret handoff"
+    GET_USAGE_LIMITS_VARIANT, SET_AGENT_USAGE_LIMITS_VARIANT -> "Usage limits"
     "rewind_session" -> "Rewind"
     "host_helper" -> "Local Helper"
     "switch_harness" -> "Switch harness"

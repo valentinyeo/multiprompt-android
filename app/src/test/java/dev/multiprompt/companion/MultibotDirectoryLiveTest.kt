@@ -131,6 +131,32 @@ class MultibotDirectoryLiveTest {
         assertEquals(setOf("s1", "s2"), model.state.value.sessions.map { it.name }.toSet())
     }
 
+    @Test fun usageLimitsAreReadPerHostAndForgottenWhenItDisconnects() {
+        await { connection.activeLink.value != null }
+        model.setAllowAgentUsageLimits(true)
+        assertTrue(nextRequest("set_agent_usage_limits_visible").getBoolean("enabled"))
+        model.showUsageLimits()
+        assertFalse(nextRequest("get_usage_limits").getBoolean("refresh"))
+        assertEquals(setOf("host"), model.state.value.usageLimitsPendingHosts)
+        deliver("""{"event":"usage_limits","snapshots":[{"agent":"codex","pool_label":"Codex","updated_at_ms":1,"source":"test"}]}""")
+        await { model.state.value.usageLimitsPendingHosts.isEmpty() }
+        assertEquals("codex", model.state.value.usageLimitsByHost.getValue("host").single().agent)
+        model.refreshUsageLimits(forceRefresh = true)
+        assertTrue(nextRequest("get_usage_limits").getBoolean("refresh"))
+        runBlocking { connection.disconnect() }
+        await { model.state.value.usageLimitsByHost.isEmpty() && model.state.value.usageLimitsPendingHosts.isEmpty() }
+    }
+
+    @Test fun anOldHubIsMarkedDoneWithAPlainNotice() {
+        await { connection.activeLink.value != null }
+        model.showUsageLimits()
+        nextRequest("get_usage_limits")
+        deliver("""{"event":"error","code":"bad_request","message":"unknown variant `get_usage_limits`, expected `hello`"}""")
+        await { model.state.value.usageLimitsPendingHosts.isEmpty() }
+        assertTrue(model.state.value.usageLimitsNotices.getValue("host").startsWith("Usage limits needs a newer"))
+        assertTrue(model.state.value.hostErrors.isEmpty())
+    }
+
     @Test fun aHarnessSwitchReplacesTheChatOnTheDirectory() {
         deliver("""{"event":"sessions","sessions":[{"id":"s1","agent":"antigravity","title":"Demo","cwd":"/repo","source_path":"/p","updated_at_ms":1000,"working":false}]}""")
         await { model.state.value.sessions.any { it.name == "s1" } }

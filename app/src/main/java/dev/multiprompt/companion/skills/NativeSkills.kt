@@ -85,6 +85,16 @@ object NativeSkills {
     fun withSecretCommand(skills: List<NativeSkill>, shell: Boolean): List<NativeSkill> =
         if (shell) skills else skills.filterNot { triggerChar(it.trigger) == '/' && it.name.equals("secret", ignoreCase = true) } + secretCommand
 
+    val usageLimitsCommand = NativeSkill("usage-limits", "Show 5-hour and weekly subscription limits")
+
+    fun withUsageLimitsCommand(skills: List<NativeSkill>, agent: String): List<NativeSkill> =
+        if (agent == "shell" || agent == "cursor") skills
+        else skills.filterNot { triggerChar(it.trigger) == '/' && it.name.equals(usageLimitsCommand.name, ignoreCase = true) } + usageLimitsCommand
+
+    fun isUsageLimitsCommand(prompt: String): Boolean = prompt.trim() == "/usage-limits"
+
+    val appCommands: Set<NativeSkill> = setOf(secretCommand, usageLimitsCommand)
+
     val claudeCommands: List<NativeSkill> = listOf(
         NativeSkill("add-dir", "Add a new working directory"),
         NativeSkill("advisor", "Let Claude consult a stronger model at key moments"),

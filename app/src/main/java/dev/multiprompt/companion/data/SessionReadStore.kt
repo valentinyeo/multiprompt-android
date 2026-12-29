@@ -390,6 +390,12 @@ class SessionReadStore(context: Context) {
         preferences.edit().putBoolean(ALL_SPLIT_ON_RIGHT, enabled).apply()
     }
 
+    fun allowAgentUsageLimits(): Boolean = preferences.getBoolean(ALLOW_AGENT_USAGE_LIMITS, false)
+
+    fun setAllowAgentUsageLimits(enabled: Boolean) {
+        preferences.edit().putBoolean(ALLOW_AGENT_USAGE_LIMITS, enabled).apply()
+    }
+
     fun pinnedPage(session: TmuxSession): String? =
         preferences.getString(PINNED_PAGE_PREFIX + key(session.hostId, session.name), null)
 
@@ -637,6 +643,7 @@ class SessionReadStore(context: Context) {
         private const val NEWEST_SESSIONS_AT_BOTTOM = "newest_sessions_at_bottom"
         private const val NEWEST_SESSIONS_ORDER_SETTLED = "newest_sessions_order_settled"
         private const val ALL_SPLIT_ON_RIGHT = "all_split_on_right"
+        private const val ALLOW_AGENT_USAGE_LIMITS = "allow_agent_usage_limits"
         private const val SESSION_BUCKET = "session_bucket"
         private const val COLLAPSED_INBOX_SECTIONS = "collapsed_inbox_sections"
         private const val UNREAD_ONLY = "unread_only"

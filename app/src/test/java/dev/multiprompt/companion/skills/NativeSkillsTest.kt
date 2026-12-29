@@ -157,4 +157,20 @@ class NativeSkillsTest {
         assertEquals("secret", NativeSkills.menu(agent, "secret", includeBuiltin = false).first().name)
         assertEquals(skills, NativeSkills.withSecretCommand(skills, shell = true))
     }
+
+    @Test fun usageLimitsIsOfferedToAgentsAndNotToAShell() {
+        for (agent in listOf("claude", "codex", "pi", "antigravity", "gemini")) {
+            val offered = NativeSkills.withUsageLimitsCommand(skills + NativeSkill("usage-limits", "Someone else's"), agent)
+            assertEquals(agent, listOf(NativeSkills.usageLimitsCommand), offered.filter { it.name == "usage-limits" })
+        }
+        assertEquals("Show 5-hour and weekly subscription limits", NativeSkills.usageLimitsCommand.description)
+        assertEquals(skills, NativeSkills.withUsageLimitsCommand(skills, "shell"))
+    }
+
+    @Test fun onlyTheExactCommandOpensUsageLimits() {
+        assertTrue(NativeSkills.isUsageLimitsCommand(" /usage-limits\n"))
+        for (text in listOf("/usage-limits now", "usage-limits", "/usage", "see /usage-limits")) {
+            assertEquals(text, false, NativeSkills.isUsageLimitsCommand(text))
+        }
+    }
 }
