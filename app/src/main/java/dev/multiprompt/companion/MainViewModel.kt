@@ -3096,7 +3096,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 sessionWorkspaceIds = inherit(it.sessionWorkspaceIds),
             )
         }
-        if (explicit != null) {
+        if (explicit != null && (_state.value.signedIn || lastSyncedSnapshot != null)) {
             stageSyncedLocalChanges()
             syncMultibot(accountGeneration)
         }

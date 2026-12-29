@@ -186,7 +186,11 @@ class MultibotDirectoryLiveTest {
         val sourceKey = SessionReadStore.key("host", "s1")
         val state = ReflectionHelpers.getField<MutableStateFlow<AppUiState>>(model, "_state")
         val placed = mapOf(sourceKey to "Work")
-        state.value = state.value.copy(syncedSessionWorkspaces = placed, exportedSessionWorkspaces = placed)
+        state.value = state.value.copy(
+            syncedWorkspaces = listOf("Work"),
+            syncedSessionWorkspaces = placed,
+            exportedSessionWorkspaces = placed,
+        )
         val reader = model.state.value.reader!!
         val lease = reader.observe(pane = false)
         try {
