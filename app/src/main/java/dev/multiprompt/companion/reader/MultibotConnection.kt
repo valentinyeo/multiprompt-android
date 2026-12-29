@@ -227,6 +227,7 @@ class MultibotConnection internal constructor(
             waiter.result.complete(event)
             if (event is MultibotProtocol.Event.SessionSpawned || event is MultibotProtocol.Event.SessionUpdated ||
                 event is MultibotProtocol.Event.SessionArchived || event is MultibotProtocol.Event.HarnessSwitched ||
+                event is MultibotProtocol.Event.SessionForked ||
                 event is MultibotProtocol.Event.Harnesses) _directory.emit(event)
             if (isRoomEvent(event)) _rooms.emit(event)
             return
@@ -239,7 +240,8 @@ class MultibotConnection internal constructor(
             is MultibotProtocol.Event.PermissionRequest -> deliver(event.prompt.sessionId, event)
             is MultibotProtocol.Event.PermissionResolved -> deliver(event.sessionId, event)
             is MultibotProtocol.Event.SessionUpdated, is MultibotProtocol.Event.SessionArchived, is MultibotProtocol.Event.Sessions,
-            is MultibotProtocol.Event.SessionSpawned, is MultibotProtocol.Event.HarnessSwitched -> _directory.emit(event)
+            is MultibotProtocol.Event.SessionSpawned, is MultibotProtocol.Event.HarnessSwitched,
+            is MultibotProtocol.Event.SessionForked -> _directory.emit(event)
             is MultibotProtocol.Event.ProjectDirs, is MultibotProtocol.Event.Harnesses -> _directory.emit(event)
             is MultibotProtocol.Event.BridgeMachines -> {
                 _bridges.value = event.machines
@@ -541,6 +543,18 @@ class MultibotConnection internal constructor(
     ): MultibotProtocol.Event.HarnessSwitched = request(MultibotProtocol.Request.SwitchHarness(session, target, context)) {
         it is MultibotProtocol.Event.HarnessSwitched && it.previous.id == session.id
     } as MultibotProtocol.Event.HarnessSwitched
+
+    suspend fun forkSession(
+        session: TmuxSession,
+        context: MultibotHandoverContext,
+        title: String? = null,
+        options: MultibotSessionOptions? = null,
+    ): MultibotProtocol.Event.SessionForked {
+        require(session.hostId == hostId && session.isMultibot && session.multibotAgent != "shell")
+        return request(MultibotProtocol.Request.ForkSession(session.toMultibotSummary(), context, title, options)) {
+            it is MultibotProtocol.Event.SessionForked && it.sourceId == session.multibotSessionId
+        } as MultibotProtocol.Event.SessionForked
+    }
 
     suspend fun sendCrossSession(fromSessionId: String, targetSessionId: String, text: String): MultibotProtocol.Event.SendAccepted {
         require(text.isNotBlank()) { "Message is empty or invalid" }

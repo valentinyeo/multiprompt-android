@@ -76,10 +76,12 @@ import dev.multiprompt.companion.reader.HostBackendDetector
 import dev.multiprompt.companion.reader.HostCliVersions
 import dev.multiprompt.companion.reader.MentionChat
 import dev.multiprompt.companion.model.ProjectCreate
+import dev.multiprompt.companion.reader.MultibotFork
 import dev.multiprompt.companion.reader.MultibotGitHubRepoSummary
 import dev.multiprompt.companion.reader.MultibotHandoverContext
 import dev.multiprompt.companion.reader.MultibotHarnessChoice
 import dev.multiprompt.companion.reader.MultibotMentions
+import dev.multiprompt.companion.reader.MultibotOptions
 import dev.multiprompt.companion.reader.MultibotRestart
 import dev.multiprompt.companion.reader.MultibotRewind
 import dev.multiprompt.companion.reader.MultibotSearchHit
@@ -488,6 +490,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
     val state: StateFlow<AppUiState> = _state.asStateFlow()
 
+    private val forkingSessionKeys = mutableSetOf<String>()
     private val multibotConnections = mutableMapOf<String, Pair<HostProfile, MultibotConnection>>()
     private val announcedBridges = mutableMapOf<String, List<MultibotProtocol.BridgeMachineInfo>>()
     private val multibotProjectDirs = mutableMapOf<String, List<String>>()
@@ -3032,6 +3035,74 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } catch (failure: Exception) {
                 _state.update { it.copy(sessionActionError = failure.userMessage() ?: RESTART_FAILED) }
             }
+        }
+    }
+
+    fun forkMultibotSession(session: TmuxSession, title: String? = null): Boolean {
+        val host = _state.value.hosts.firstOrNull { it.id == session.hostId && it.backend == HostBackend.MULTIBOT }
+        val reader = openMultibotReader(session)
+        if (session.isMultibot && session.multibotAgent == "shell") return refuseFork(MultibotFork.SHELL)
+        if (!session.isMultibot || host == null || reader == null) return refuseFork(MultibotFork.NO_CHAT)
+        val current = reader.state.value
+        val history = reader.chatHistory(session.agent, session.workingDirectory).state.value.history
+        val context = MultibotFork.forkContext(history.messages, current.working)
+        if (context.turns.isEmpty()) return refuseFork(MultibotFork.EMPTY)
+        val key = SessionReadStore.key(session.hostId, session.name)
+        if (!forkingSessionKeys.add(key)) return false
+        val source = session.copy(
+            title = sessionReads.displayName(session) ?: session.accountName ?: session.title,
+            workspaceName = _state.value.syncedSessionWorkspaces[key] ?: session.workspaceName,
+        )
+        val options = MultibotOptions.sendable(current.multibotOptions, session)
+        _state.update { it.copy(sessionActionError = null, readerNotice = MultibotFork.FORKING) }
+        Toast.makeText(getApplication(), MultibotFork.FORKING, Toast.LENGTH_SHORT).show()
+        viewModelScope.launch {
+            try {
+                val event = multibotConnection(host).forkSession(source, context, title, options)
+                val forked = event.session.toTmuxSession(host.id)
+                addForkedSession(key, forked)
+                openReader(forked)
+                if (options != null) openMultibotReader(forked)?.setMultibotOptions(current.multibotOptions)
+                refresh()
+            } catch (failure: Exception) {
+                if (failure is CancellationException && failure !is kotlinx.coroutines.TimeoutCancellationException) throw failure
+                val message = failure.takeUnless { it is CancellationException }?.userMessage() ?: MultibotFork.FAILED
+                _state.update {
+                    it.copy(
+                        sessionActionError = message,
+                        readerNotice = it.readerNotice.takeUnless { notice -> notice == MultibotFork.FORKING },
+                    )
+                }
+                Toast.makeText(getApplication(), message, Toast.LENGTH_SHORT).show()
+            } finally {
+                forkingSessionKeys.remove(key)
+            }
+        }
+        return true
+    }
+
+    private fun refuseFork(reason: String): Boolean {
+        _state.update { it.copy(sessionActionError = reason) }
+        Toast.makeText(getApplication(), reason, Toast.LENGTH_SHORT).show()
+        return false
+    }
+
+    private fun addForkedSession(sourceKey: String, forked: TmuxSession) {
+        val forkKey = SessionReadStore.key(forked.hostId, forked.name)
+        val explicit = _state.value.exportedSessionWorkspaces[sourceKey]
+        fun inherit(assignments: Map<String, String>): Map<String, String> =
+            assignments[sourceKey]?.let { assignments + (forkKey to it) } ?: assignments
+        _state.update {
+            it.copy(
+                sessions = it.sessions.filterNot { item -> SessionReadStore.key(item.hostId, item.name) == forkKey } + forked,
+                syncedSessionWorkspaces = inherit(it.syncedSessionWorkspaces),
+                exportedSessionWorkspaces = inherit(it.exportedSessionWorkspaces),
+                sessionWorkspaceIds = inherit(it.sessionWorkspaceIds),
+            )
+        }
+        if (explicit != null && (_state.value.signedIn || lastSyncedSnapshot != null)) {
+            stageSyncedLocalChanges()
+            syncMultibot(accountGeneration)
         }
     }
 

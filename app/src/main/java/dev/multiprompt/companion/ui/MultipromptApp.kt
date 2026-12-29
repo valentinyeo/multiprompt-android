@@ -18,6 +18,7 @@ import dev.multiprompt.companion.reader.AiStopped
 import dev.multiprompt.companion.reader.ChatHistoryProtocol
 import dev.multiprompt.companion.reader.MessageIdentity
 import dev.multiprompt.companion.reader.HostCliVersions
+import dev.multiprompt.companion.reader.MultibotFork
 import dev.multiprompt.companion.reader.MultibotHarnessChoice
 import dev.multiprompt.companion.reader.SECRET_COMMAND_USAGE
 import dev.multiprompt.companion.reader.SECRET_STAGE_NOT_CONNECTED
@@ -686,6 +687,7 @@ private fun AppScreens(
             onSwitchAi = { to -> viewModel.switchAi(readerSession, to) },
             onSwitchMultibotHarness = { target -> viewModel.switchMultibotHarness(readerSession, target) },
             onRestartMultibotSession = { session -> viewModel.restartMultibotSession(session) },
+            onForkSession = { title -> viewModel.forkMultibotSession(readerSession, title) },
             onRewindMultibotMessage = viewModel::rewindMultibotSession,
             onSendCrossSession = { targets, text -> viewModel.sendCrossSession(readerSession, targets, text) },
             onStageSecrets = { secrets -> viewModel.stageSecrets(readerSession, secrets) },
@@ -4013,6 +4015,7 @@ internal fun ReaderScreen(
     onSwitchAi: (String) -> Unit = {},
     onSwitchMultibotHarness: (MultibotHarnessChoice) -> Unit = {},
     onRestartMultibotSession: (TmuxSession) -> Unit = {},
+    onForkSession: (String?) -> Boolean = { false },
     onRewindMultibotMessage: ((TmuxSession, String, (String) -> Unit) -> Unit)? = null,
     onSendCrossSession: (List<MultibotMentions.Target>, String) -> Unit = { _, _ -> },
     onStageSecrets: suspend (List<SecretInput>) -> List<StagedSecretRef> = { throw SecretStageFailed(SECRET_STAGE_NOT_CONNECTED) },
@@ -4158,8 +4161,13 @@ internal fun ReaderScreen(
         replyTo = text
         promptFocusRequester.requestFocus()
     }
-    val pillSkills = remember(reader.nativeSkills, session.agent, session.isMultibot) {
-        if (session.agent == AgentKind.CLAUDE && !session.isMultibot) NativeSkills.catalogue(reader.nativeSkills) else reader.nativeSkills
+    val forkable = MultibotFork.supports(session)
+    val pillSkills = remember(reader.nativeSkills, session.agent, session.isMultibot, forkable) {
+        when {
+            session.agent == AgentKind.CLAUDE && !session.isMultibot -> NativeSkills.catalogue(reader.nativeSkills)
+            forkable -> MultibotFork.withCommand(reader.nativeSkills)
+            else -> reader.nativeSkills
+        }
     }
     val setPrompt: (String) -> Unit = { value ->
         promptField.value = TextFieldValue(value, selection = TextRange(value.length))
@@ -4174,7 +4182,9 @@ internal fun ReaderScreen(
         }
     }
     val composerSkills = remember(pillSkills, shellSession) { NativeSkills.withSecretCommand(pillSkills, shellSession) }
-    val pickerSkills = remember(reader.nativeSkills, shellSession) { NativeSkills.withSecretCommand(reader.nativeSkills, shellSession) }
+    val pickerSkills = remember(pillSkills, reader.nativeSkills, session.isMultibot, shellSession) {
+        NativeSkills.withSecretCommand(if (session.isMultibot) pillSkills else reader.nativeSkills, shellSession)
+    }
     var mentionPicks by remember(connection) { mutableStateOf(emptyList<MentionChat>()) }
     var dictationBefore by remember(connection) { mutableStateOf(DictationDraft.captured("")) }
     val dictationSubmissionStarted = remember(connection) { AtomicBoolean(false) }
@@ -4654,7 +4664,15 @@ internal fun ReaderScreen(
         val composedPrompt = PromptComposer.composeMessage(annotatedPrompt, imageAttachments, replyTo, reader.nativeSkills)
         val wirePrompt = if (session.isMultibot) ChatMention.visible(composedPrompt) else composedPrompt
         val terminalCommand = if (session.isMultibot) NativeSkills.terminalCommand(draftText, reader.nativeSkills) else null
-        if (terminalCommand != null) {
+        val fork = if (forkable && replyTo == null && imageAttachments.isEmpty()) MultibotFork.parseCommand(draftText) else null
+        if (fork != null) {
+            if (onForkSession(fork.title)) {
+                recordSentSlashSkills(draftText)
+                terminalCommandNotice = null
+                editingMessageId = null
+                setPrompt("")
+            }
+        } else if (terminalCommand != null) {
             terminalCommandNotice = TERMINAL_COMMAND_NOTICE
             android.widget.Toast.makeText(context, TERMINAL_COMMAND_NOTICE, android.widget.Toast.LENGTH_LONG).show()
         } else if (composedPrompt.isNotBlank() &&
@@ -5234,6 +5252,7 @@ internal fun ReaderScreen(
                                 connection.loadHarnesses()
                                 switchAiOpen = true
                             },
+                            fork = { onForkSession(null) },
                             proactive = { proactiveOpen = true },
                             restartEnabled = !reader.sending && !working,
                             restartSession = {
@@ -7348,7 +7367,7 @@ private fun NativeSkillPicker(
             }
         } else {
             if (error != null) ComposerListNote(error, onClick = onRetry)
-            else if (loading && skills.all { it == NativeSkills.secretCommand }) ComposerListNote("Loading session skills…")
+            else if (loading && skills.all { it == NativeSkills.secretCommand || it.description == MultibotFork.DESCRIPTION }) ComposerListNote("Loading session skills…")
             skills.forEach { skill ->
                 Column(
                     Modifier.fillMaxWidth().heightIn(min = Kit.RowHeight).clickable(role = Role.Button) { onSelect(skill) }

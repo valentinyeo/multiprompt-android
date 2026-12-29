@@ -457,6 +457,16 @@ internal fun chatPaletteCommands(
         )
         add(
             PaletteCommand(
+                id = "fork-chat",
+                label = "Fork chat",
+                category = PaletteCategory.CHAT,
+                contexts = setOf(PaletteContext.CHAT),
+                keywords = listOf("fork", "fork chat", "/fork", "branch", "split"),
+                onRun = chat.fork,
+            ),
+        )
+        add(
+            PaletteCommand(
                 id = "restart-session",
                 label = "Restart session",
                 category = PaletteCategory.CHAT,
@@ -755,6 +765,7 @@ internal data class PaletteChatActions(
     val switchAi: () -> Unit = {},
     val restartEnabled: Boolean = true,
     val restartSession: () -> Unit = {},
+    val fork: () -> Unit = {},
     val proactive: () -> Unit = {},
     val freshStartAvailable: Boolean = false,
     val freshStart: () -> Unit = {},

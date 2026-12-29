@@ -389,6 +389,32 @@ class MultibotConnectionTest {
         } finally { connection.close() }
     }
 
+    @Test fun forksReachTheDirectoryWhetherOrNotThisPhoneAsked(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        val events = Channel<MultibotProtocol.Event>(8)
+        val collector = launch(start = CoroutineStart.UNDISPATCHED) {
+            connection.directory.collect { events.trySend(it).getOrThrow() }
+        }
+        fun forked(source: String, id: String) =
+            """{"event":"session_forked","source_id":"$source","session":{"id":"$id","agent":"antigravity","title":"Demo (fork)","cwd":"/repo","source_path":"/$id","updated_at_ms":2000,"working":false}}"""
+        try {
+            val context = MultibotHandoverContext(listOf(MultibotHandoverTurn("assistant", "answer")))
+            val asked = async { connection.forkSession(session, context, "Second try") }
+            val request = transport.next("fork_session")
+            assertEquals("same", request.getJSONObject("session").getString("id"))
+            assertEquals("Second try", request.getString("title"))
+            transport.emit(forked("other", "theirs"))
+            transport.emit(forked("same", "mine"))
+            assertEquals("mine", asked.await().session.id)
+            val seen = List(2) { withTimeout(5_000) { events.receive() } as MultibotProtocol.Event.SessionForked }
+            assertEquals(listOf("theirs", "mine"), seen.map { it.session.id })
+        } finally {
+            collector.cancel()
+            connection.close()
+        }
+    }
+
     @Test fun unmatchedHarnessSwitchedStillFlowsToTheDirectory(): Unit = runBlocking {
         val transport = Transport()
         val connection = MultibotConnection("h", { transport }, 5_000)
