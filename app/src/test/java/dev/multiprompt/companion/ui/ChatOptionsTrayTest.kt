@@ -266,6 +266,58 @@ class ChatOptionsTrayTest {
         compose.runOnIdle { assertEquals("gpt-5.2-legacy", selected.model) }
     }
 
+    @Test fun anOlderReleaseHighlightsTheNewestPillWithoutAnExtraOne() {
+        var selected by mutableStateOf(MultibotSessionOptions())
+        render {
+            MultibotOptionsPanel(
+                agent = "claude",
+                options = selected,
+                harnesses = emptyList(),
+                workers = 0,
+                onSelect = { selected = it },
+                onAddImage = {},
+                onAddFile = {},
+                onSwitchAi = {},
+                onWorkers = {},
+                models = listOf(
+                    MultibotModelChoice("claude", "claude-opus-5-6", "Opus 5.6"),
+                    MultibotModelChoice("claude", "claude-sonnet-5-6", "Sonnet 5.6"),
+                ),
+                sessionModel = "Opus 5.5",
+            )
+        }
+        listOf(null, "opus", "claude-opus-5-5").forEach { picked ->
+            compose.runOnIdle { selected = MultibotSessionOptions(model = picked) }
+            compose.onNodeWithText("Opus 5.6").assertIsSelected()
+            compose.onNodeWithText("Sonnet 5.6").assertIsNotSelected()
+            listOf("Opus 5.5", "Opus", "opus", "claude-opus-5-5").forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+        }
+        compose.onNodeWithText("Opus 5.6").performClick()
+        compose.runOnIdle { assertNull(selected.model) }
+        compose.onNodeWithText("Opus 5.6").performClick()
+        compose.runOnIdle { assertEquals("claude-opus-5-6", selected.model) }
+    }
+
+    @Test fun anAntigravitySlugHighlightsItsModelAndEffort() {
+        render {
+            MultibotOptionsPanel(
+                agent = "antigravity",
+                options = MultibotSessionOptions(),
+                harnesses = emptyList(),
+                workers = 0,
+                onSelect = {},
+                onAddImage = {},
+                onAddFile = {},
+                onSwitchAi = {},
+                onWorkers = {},
+                sessionModel = "gemini-3-neon-low",
+            )
+        }
+        compose.onNodeWithText("Gemini 4 Neon").assertIsSelected()
+        compose.onNodeWithText("Low").assertIsSelected()
+        compose.onNodeWithText("High").assertIsNotSelected()
+    }
+
     @Test fun optionsPanelKeepsAddImageAddFileSwitchAiAndWorkersReachable() {
         var images = 0
         var files = 0

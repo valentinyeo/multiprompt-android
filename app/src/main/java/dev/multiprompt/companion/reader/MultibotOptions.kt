@@ -37,12 +37,16 @@ object MultibotOptions {
             val offered = modelChoices(targetAgent, harnesses, models).map { it.id }
             val target = wireModel(targetModel)
             val picked = wireModel(carried.model)
-            val next = when {
-                target != null && (offered.isEmpty() || target in offered) -> target
-                picked != null && picked in offered -> picked
+            val source = when {
+                target != null && (offered.isEmpty() || offeredModel(targetAgent, target, offered) != null) -> target
+                picked != null && offeredModel(targetAgent, picked, offered) != null -> picked
                 else -> null
             }
-            carried = carried.copy(model = next)
+            val next = source?.let { offeredModel(targetAgent, it, offered) ?: it }
+            val strippedEffort = source
+                ?.takeIf { targetAgent == "antigravity" && it != next }
+                ?.let { ModelFamily.stripAntigravityEffortSuffix(it).second }
+            carried = carried.copy(model = next, effort = carried.effort ?: strippedEffort)
         }
         if (!caps.effort || (!caps.maxEffort && carried.effort == "max")) {
             if (carried.effort != null) dropped.add("Effort")
@@ -93,9 +97,10 @@ object MultibotOptions {
         sessionModel: String?,
         models: List<ModelChoice>,
     ): String? {
-        options.model?.let { return it }
+        val offered = models.map { it.id }
+        options.model?.let { return ModelFamily.upgradeModelId(agent, it, offered) }
         if (!sessionModel.isNullOrBlank()) {
-            models.firstOrNull { it.id.equals(sessionModel, ignoreCase = true) }?.let { return it.id }
+            offeredModel(agent, sessionModel, offered)?.let { return it }
             val lower = sessionModel.lowercase()
             builtInModelChoices(agent, emptyList())
                 .firstOrNull { lower.contains(it.id) || lower.contains(it.label.lowercase()) }
@@ -104,6 +109,32 @@ object MultibotOptions {
         }
         return models.firstOrNull { it.isDefault }?.id
     }
+
+    private fun offeredModel(agent: String, model: String, offered: List<String>): String? {
+        val newest = ModelFamily.upgradeModelId(agent, model, offered)
+        val family = ModelFamily.modelFamily(agent, model)
+        return newest.takeIf {
+            newest in offered || (family != null && offered.any { ModelFamily.modelFamily(agent, it) == family })
+        }
+    }
+
+    fun effectiveEffort(
+        agent: String,
+        options: MultibotSessionOptions,
+        sessionModel: String?,
+        sessionEffort: String?,
+        models: List<ModelChoice>,
+    ): String? {
+        if (agent != "antigravity") return options.effort
+        val model = effectiveModel(agent, options, sessionModel, models).orEmpty()
+        return options.effort
+            ?: sessionEffort?.takeIf { it.isNotBlank() }
+            ?: options.model?.let { ModelFamily.stripAntigravityEffortSuffix(it).second }
+            ?: sessionModel?.let { ModelFamily.stripAntigravityEffortSuffix(it).second }
+            ?: if (model == "claude-opus-5-5" || ModelFamily.modelFamily(agent, model) in highEffortFamilies) "high" else "medium"
+    }
+
+    private val highEffortFamilies = setOf("neon", "helium", "hydrogen")
 
     private fun builtInModelChoices(agent: String, harnesses: List<MultibotHarnessChoice>): List<ModelChoice> = when (agent) {
         "claude" -> listOf(
@@ -169,8 +200,8 @@ object MultibotOptions {
         MultibotHarnessChoice("cursor", null, "Cursor"),
     )
 
-    fun toggleModel(options: MultibotSessionOptions, id: String): MultibotSessionOptions =
-        options.copy(model = if (options.model == id) null else id)
+    fun toggleModel(options: MultibotSessionOptions, id: String, activeModel: String? = options.model): MultibotSessionOptions =
+        options.copy(model = if (options.model != null && id.equals(activeModel, ignoreCase = true)) null else id)
 
     fun toggleEffort(options: MultibotSessionOptions, value: String?): MultibotSessionOptions =
         options.copy(effort = if (value == null || options.effort == value) null else value)
@@ -193,8 +224,11 @@ object MultibotOptions {
         return modelChoices(agent, harnesses, models).firstOrNull { it.isDefault }?.label ?: "System default"
     }
 
-    private fun modelLabel(agent: String, id: String, harnesses: List<MultibotHarnessChoice>, models: List<MultibotModelChoice>): String =
-        modelChoices(agent, harnesses, models).firstOrNull { it.id == id }?.label ?: id
+    private fun modelLabel(agent: String, id: String, harnesses: List<MultibotHarnessChoice>, models: List<MultibotModelChoice>): String {
+        val choices = modelChoices(agent, harnesses, models)
+        val newest = if (ModelFamily.modelFamily(agent, id) == null) id else ModelFamily.upgradeModelId(agent, id, choices.map { it.id })
+        return choices.firstOrNull { it.id == newest }?.label ?: newest
+    }
 
     fun permissionLabel(options: MultibotSessionOptions): String =
         permissionChoices.firstOrNull { it.value == options.permission }?.label ?: DEFAULT_PERMISSION_LABEL
