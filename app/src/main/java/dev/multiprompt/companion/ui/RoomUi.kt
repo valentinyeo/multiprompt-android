@@ -291,7 +291,7 @@ internal fun RoomScreen(
     val idleLevel = remember { MutableStateFlow(0f) }
     val dictationLevel = dictation?.level ?: idleLevel
     val sendEnabled = draft.text.isNotBlank() && !sending
-    val submit = {
+    val submit: () -> Unit = {
         val text = draft.text.trim()
         if (palette != null && NativeSkills.isUsageLimitsCommand(text)) {
             draft = TextFieldValue("")

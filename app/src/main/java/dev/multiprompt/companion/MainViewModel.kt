@@ -563,7 +563,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         usageLimitsJobs[hostId] = viewModelScope.launch {
             try {
-                recordUsageLimits(hostId, connection.requestUsageLimits(forceRefresh))
+                connection.requestUsageLimits(forceRefresh)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
