@@ -34,6 +34,12 @@ class MultibotDisconnected(message: String, cause: Throwable? = null) : java.io.
 
 private const val PROJECT_CLONE_TIMEOUT_MS = 300_000L
 private const val VOICE_TURN_TIMEOUT_MS = 35_000L
+private const val SECRET_STAGE_TIMEOUT_MS = 30_000L
+private const val STAGE_SECRETS_FAILED_CODE = "stage_secrets_failed"
+internal const val SECRET_STAGE_TIMED_OUT = "The server did not answer in time. The secret was not sent."
+internal const val SECRET_STAGE_NOT_CONNECTED = "Could not secure the secret: not connected to its server."
+
+class SecretStageFailed(message: String) : java.io.IOException(message)
 
 private val DAEMON_MISSING_HINTS = listOf("missing", "not found", "no such file", "cannot execute", "permission denied", "command not", "127")
 
@@ -89,6 +95,7 @@ class MultibotConnection internal constructor(
         private set
     private val watchers = ConcurrentHashMap<String, Channel<MultibotProtocol.Event>>()
     private val voiceTurns = ConcurrentHashMap<String, CompletableDeferred<MultibotProtocol.Event.VoiceTurnReply>>()
+    private val secretStages = ConcurrentHashMap<String, CompletableDeferred<List<StagedSecretRef>>>()
     private val _directory = MutableSharedFlow<MultibotProtocol.Event>(extraBufferCapacity = 32)
     val directory: SharedFlow<MultibotProtocol.Event> = _directory.asSharedFlow()
     private val _bridges = MutableStateFlow<List<MultibotProtocol.BridgeMachineInfo>?>(null)
@@ -140,6 +147,7 @@ class MultibotConnection internal constructor(
                     watchers.values.forEach { it.close(failure) }
                     val voiceFailure = if (failure is MultibotDisconnected) failure else MultibotDisconnected("Multibot disconnected. Reconnecting", failure)
                     failVoiceTurns(voiceFailure)
+                    failSecretStages(SecretStageFailed(SECRET_STAGE_NOT_CONNECTED))
                     _failure.emit(failure)
                 }
             } finally {
@@ -177,7 +185,29 @@ class MultibotConnection internal constructor(
         for (key in voiceTurns.keys.toList()) voiceTurns.remove(key)?.completeExceptionally(failure)
     }
 
+    private fun failSecretStages(failure: Throwable) {
+        for (key in secretStages.keys.toList()) secretStages.remove(key)?.completeExceptionally(failure)
+    }
+
+    private fun handleSecretStageEvent(event: MultibotProtocol.Event): Boolean {
+        if (event is MultibotProtocol.Event.SecretsStaged) {
+            secretStages.remove(event.requestId)?.complete(event.references)
+            return true
+        }
+        if (event !is MultibotProtocol.Event.Error) return false
+        if (event.code == STAGE_SECRETS_FAILED_CODE) {
+            val requestId = secretStages.keys.firstOrNull { event.message.startsWith("$it: ") } ?: return true
+            secretStages.remove(requestId)?.completeExceptionally(SecretStageFailed(event.message.removePrefix("$requestId: ")))
+            return true
+        }
+        if (rejectedRequestVariant(event.code, event.message) != STAGE_SECRETS_VARIANT) return false
+        val notice = formatDaemonErrorNotice(hostLabel, daemonVersion, appVersion, event.code, event.message)
+        failSecretStages(MultibotProtocol.DaemonError(event.code, event.message, notice))
+        return true
+    }
+
     private suspend fun dispatch(event: MultibotProtocol.Event) {
+        if (handleSecretStageEvent(event)) return
         if (event is MultibotProtocol.Event.VoiceTurnReply) {
             voiceTurns.remove(event.requestId)?.complete(event)
             return
@@ -390,6 +420,24 @@ class MultibotConnection internal constructor(
         }
     }
 
+    suspend fun stageSecrets(secrets: List<SecretInput>, timeoutMs: Long = SECRET_STAGE_TIMEOUT_MS): List<StagedSecretRef> {
+        require(secrets.isNotEmpty())
+        val requestId = "secrets-${UUID.randomUUID()}"
+        val deferred = CompletableDeferred<List<StagedSecretRef>>()
+        secretStages[requestId] = deferred
+        try {
+            try {
+                requestLock.withLock { write(connect(), MultibotProtocol.Request.StageSecrets(requestId, secrets)) }
+            } catch (failure: Exception) {
+                if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
+                throw SecretStageFailed(SECRET_STAGE_NOT_CONNECTED)
+            }
+            return withTimeoutOrNull(timeoutMs) { deferred.await() } ?: throw SecretStageFailed(SECRET_STAGE_TIMED_OUT)
+        } finally {
+            secretStages.remove(requestId, deferred)
+        }
+    }
+
     suspend fun saveVoiceTranscript(
         sessionId: String,
         sessionTitle: String,
@@ -576,6 +624,7 @@ class MultibotConnection internal constructor(
         pending?.result?.completeExceptionally(failure)
         watchers.values.forEach { it.close(failure) }
         failVoiceTurns(failure)
+        failSecretStages(SecretStageFailed(SECRET_STAGE_NOT_CONNECTED))
         withContext(NonCancellable) { runCatching { link?.close() } }
     }
 

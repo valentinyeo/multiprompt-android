@@ -1,0 +1,1 @@
+Hide pasted API keys behind masked chips and hand them to the server privately, with /secret and 1Password support
