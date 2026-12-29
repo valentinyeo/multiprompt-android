@@ -56,6 +56,7 @@ class MultibotDirectoryLiveTest {
                 emit("""{"event":"hello_ack","protocol_version":1,"daemon_version":"test","hostname":"test","pid":1}""")
             }
             if (request.getString("op") == "list_harnesses") emit("""{"event":"harnesses","choices":[]}""")
+            if (request.getString("op") == "list_rooms") emit("""{"event":"rooms","rooms":[]}""")
         }
         suspend fun emit(line: String) { stdout.send((line + "\n").toByteArray()) }
         override suspend fun exitDescription(): String = "exit 127"
