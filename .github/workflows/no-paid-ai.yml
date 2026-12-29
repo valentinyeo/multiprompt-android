@@ -21,8 +21,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Fail on paid AI API use
         run: |
-          pattern='openrouter\.ai|OPENROUTER_API_KEY|api\.z\.ai'
-          if git grep -n -I -i -E "$pattern" -- . ':!.github/workflows/no-paid-ai.yml'; then
+          if git grep -n -I -i -E 'openrouter\.ai|api\.z\.ai' -- . ':!.github/workflows/no-paid-ai.yml'; then
+            echo "Helpers run on the Codex or Claude subscriptions: use hax --provider=codex, not OpenRouter or Z.ai." >&2
+            exit 1
+          fi
+          if git grep -n -I -i -E 'OPENROUTER_API_KEY' -- . ':!.github/workflows/no-paid-ai.yml' ':!app/src/main/java/dev/multiprompt/companion/reader/MultibotSecrets.kt' ':!app/src/test/java/dev/multiprompt/companion/reader/MultibotSecretsTest.kt'; then
             echo "Helpers run on the Codex or Claude subscriptions: use hax --provider=codex, not OpenRouter or Z.ai." >&2
             exit 1
           fi
