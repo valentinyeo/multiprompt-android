@@ -1,0 +1,1 @@
+Fork a chat from its last reply using /fork or the command palette

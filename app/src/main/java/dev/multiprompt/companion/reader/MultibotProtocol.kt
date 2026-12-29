@@ -88,6 +88,12 @@ object MultibotProtocol {
         data object ListHarnesses : Request
         data class SwitchHarness(val session: MultibotSessionSummary, val target: MultibotHarnessChoice,
             val context: MultibotHandoverContext) : Request
+        data class ForkSession(
+            val session: MultibotSessionSummary,
+            val context: MultibotHandoverContext,
+            val title: String? = null,
+            val options: MultibotSessionOptions? = null,
+        ) : Request
         data class SendCrossSession(val fromSessionId: String, val targetSessionId: String, val text: String) : Request
         data class RespondPermission(val sessionId: String, val requestId: String, val decision: MultibotPermissionDecision) : Request
         data object ListRooms : Request
@@ -153,6 +159,7 @@ object MultibotProtocol {
             val cliVersions: Map<String, MultibotCliVersionInfo> = emptyMap(),
         ) : Event
         data class HarnessSwitched(val previous: MultibotSessionSummary, val session: MultibotSessionSummary) : Event
+        data class SessionForked(val sourceId: String, val session: MultibotSessionSummary) : Event
         data class PermissionRequest(val prompt: MultibotPermissionPrompt) : Event
         data class PermissionResolved(val sessionId: String, val requestId: String) : Event
         data class Rooms(val rooms: List<RoomSummary>) : Event
@@ -263,6 +270,12 @@ object MultibotProtocol {
                     .put("target", request.target.wire())
                     .put("context", request.context.wire())
             }
+            is Request.ForkSession -> {
+                op("fork_session")
+                json.put("session", request.session.wire()).put("context", request.context.wire())
+                request.title?.takeIf { it.isNotBlank() }?.let { json.put("title", it) }
+                json.attachOptions("options", request.options)
+            }
             is Request.SendCrossSession -> {
                 op("send_cross_session")
                 json.put("from_session_id", request.fromSessionId).put("target_session_id", request.targetSessionId).put("text", request.text)
@@ -353,6 +366,7 @@ object MultibotProtocol {
             "commands" -> Event.Commands(json.getString("agent"), json.string("cwd"), json.objects("items", ::slashCommand))
             "harnesses" -> Event.Harnesses(json.objects("choices", ::harnessChoice), json.objects("models", ::modelChoice), json.cliVersions("cli_versions"))
             "harness_switched" -> Event.HarnessSwitched(summary(json.getJSONObject("previous")), summary(json.getJSONObject("session")))
+            "session_forked" -> Event.SessionForked(json.getString("source_id"), summary(json.getJSONObject("session")))
             "permission_request" -> Event.PermissionRequest(permissionPrompt(json.getJSONObject("prompt")))
             "permission_resolved" -> Event.PermissionResolved(json.getString("session_id"), json.getString("request_id"))
             "rooms" -> Event.Rooms(json.objects("rooms", ::roomSummary))

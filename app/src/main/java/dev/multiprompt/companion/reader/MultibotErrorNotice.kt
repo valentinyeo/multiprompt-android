@@ -18,6 +18,7 @@ internal fun featureLabelForRequestVariant(variant: String): String = when (vari
     "rewind_session" -> "Rewind"
     "host_helper" -> "Local Helper"
     "switch_harness" -> "Switch harness"
+    "fork_session" -> "Fork chat"
     "force_send_queued_prompt", "cancel_queued_prompt" -> "Prompt queue controls"
     else -> "This feature"
 }

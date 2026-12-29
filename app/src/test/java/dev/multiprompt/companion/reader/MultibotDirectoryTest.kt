@@ -25,6 +25,15 @@ class MultibotDirectoryTest {
         assertEquals(listOf(updated.toTmuxSession("host")), spawned)
     }
 
+    @Test fun forkingAddsTheNewChatOnceAndKeepsTheSource() {
+        val initial = listOf(previous.toTmuxSession("host"))
+        val event = MultibotProtocol.Event.SessionForked("old", previous.copy(id = "fork", title = "Chat (fork)"))
+        val forked = MultibotDirectory.sessions(initial, event, "host")
+
+        assertEquals(initial + event.session.toTmuxSession("host"), forked)
+        assertEquals(forked, MultibotDirectory.sessions(forked, event, "host"))
+    }
+
     @Test fun sessionSnapshotsRemoveDuplicateIds() {
         val event = MultibotProtocol.Event.Sessions(listOf(previous, previous, other, other))
         val sessions = MultibotDirectory.sessions(emptyList(), event, "host")

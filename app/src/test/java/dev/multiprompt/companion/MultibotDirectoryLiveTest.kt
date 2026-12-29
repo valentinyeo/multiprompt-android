@@ -5,8 +5,10 @@ import android.content.Context
 import android.os.Looper
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.ViewModelStore
+import dev.multiprompt.companion.data.SessionReadStore
 import dev.multiprompt.companion.model.HostBackend
 import dev.multiprompt.companion.model.HostProfile
+import dev.multiprompt.companion.model.TmuxSession
 import dev.multiprompt.companion.reader.MultibotCliVersionInfo
 import dev.multiprompt.companion.reader.MultibotConnection
 import dev.multiprompt.companion.reader.MultibotTransport
@@ -136,5 +138,74 @@ class MultibotDirectoryLiveTest {
         val session = model.state.value.sessions.single()
         assertEquals("s1", session.name)
         assertTrue(session.isMultibot)
+    }
+
+    private val sourceLine = """{"id":"s1","agent":"claude","title":"Demo","cwd":"/repo","source_path":"/p","updated_at_ms":1000,"working":false}"""
+
+    private fun forkedLine(id: String) =
+        """{"event":"session_forked","source_id":"s1","session":{"id":"$id","agent":"claude","title":"Demo (fork)","cwd":"/repo","source_path":"/$id","updated_at_ms":2000,"working":false}}"""
+
+    private fun nextRequest(op: String): JSONObject {
+        var found: JSONObject? = null
+        await {
+            found = transport.requests.tryReceive().getOrNull()?.takeIf { it.getString("op") == op }
+            found != null
+        }
+        return found!!
+    }
+
+    private fun openSource(): TmuxSession {
+        model.sessionLister = { SshRepository.HostSessions(model.state.value.sessions) }
+        model.daemonReader = { model.state.value.sessions }
+        deliver("""{"event":"sessions","sessions":[$sourceLine]}""")
+        await { model.state.value.sessions.any { it.name == "s1" } }
+        val source = model.state.value.sessions.single()
+        model.openReader(source)
+        return source
+    }
+
+    @Test fun aForkFromAnotherDeviceIsListedWithoutLeavingTheOpenChat() {
+        val source = openSource()
+        deliver(forkedLine("theirs"))
+        await { model.state.value.sessions.any { it.name == "theirs" } }
+        assertEquals("s1", model.state.value.readerSession?.name)
+        assertEquals(source, model.state.value.sessions.single { it.name == "s1" })
+    }
+
+    @Test fun anEmptyChatRefusesToFork() {
+        val source = openSource()
+        assertFalse(model.forkMultibotSession(source))
+        assertEquals("This chat has no messages to fork yet.", model.state.value.sessionActionError)
+        assertFalse(model.forkMultibotSession(source.copy(multibotAgent = "shell")))
+        assertEquals("Shell sessions cannot be forked.", model.state.value.sessionActionError)
+    }
+
+    @Test fun forkingOpensTheNewChatInTheSameWorkspaceAndKeepsTheSource() {
+        val source = openSource()
+        val sourceKey = SessionReadStore.key("host", "s1")
+        val state = ReflectionHelpers.getField<MutableStateFlow<AppUiState>>(model, "_state")
+        val placed = mapOf(sourceKey to "Work")
+        state.value = state.value.copy(syncedSessionWorkspaces = placed, exportedSessionWorkspaces = placed)
+        val reader = model.state.value.reader!!
+        val lease = reader.observe(pane = false)
+        try {
+            nextRequest("watch_session")
+            deliver("""{"event":"history","session_id":"s1","messages":[{"id":"m1","role":"user","text":"ask"},{"id":"m2","role":"assistant","text":"answer"},{"id":"m3","role":"user","text":"later"}]}""")
+            await { reader.chatHistorySource.value?.state?.value?.history?.messages?.size == 3 }
+            assertTrue(model.forkMultibotSession(source, "Second try"))
+            assertFalse(model.forkMultibotSession(source, "Second try"))
+            val request = nextRequest("fork_session")
+            assertEquals("Second try", request.getString("title"))
+            assertEquals("Work", request.getJSONObject("session").getString("workspace"))
+            assertEquals(2, request.getJSONObject("context").getJSONArray("turns").length())
+            deliver(forkedLine("mine"))
+            await { model.state.value.readerSession?.name == "mine" }
+            assertEquals(setOf("s1", "mine"), model.state.value.sessions.map { it.name }.toSet())
+            val kept = model.state.value.sessions.single { it.name == "s1" }
+            assertEquals(source.title, kept.title)
+            assertEquals(source.multibotSourcePath, kept.multibotSourcePath)
+            assertFalse(kept.multibotArchived)
+            assertEquals(placed + (SessionReadStore.key("host", "mine") to "Work"), model.state.value.exportedSessionWorkspaces)
+        } finally { lease.close() }
     }
 }
