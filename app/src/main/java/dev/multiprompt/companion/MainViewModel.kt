@@ -267,6 +267,7 @@ data class AppUiState(
     val collapsedSectionKeys: Set<String> = emptySet(),
     val readerDefaultFontScale: Float = 1f,
     val readerTechnicalMode: Boolean = false,
+    val foldOldBackgroundUpdates: Boolean = true,
     val shellFontSize: Float? = null,
     val appTheme: AppTheme = AppTheme.SYSTEM,
     val waitingIdleObservations: Map<String, Int> = emptyMap(),
@@ -469,6 +470,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             collapsedSectionKeys = sessionReads.collapsedInboxSections(),
             readerDefaultFontScale = sessionReads.readerDefaultFontScale(),
             readerTechnicalMode = sessionReads.readerTechnicalMode(),
+            foldOldBackgroundUpdates = sessionReads.foldOldBackgroundUpdates(),
             shellFontSize = sessionReads.shellFontSize(),
             appTheme = sessionReads.appTheme(),
             sessionBucket = SessionBucket.entries.firstOrNull { it.name == sessionReads.sessionBucket() } ?: SessionBucket.OPEN,
@@ -1161,6 +1163,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setReaderTechnicalMode(enabled: Boolean) {
         sessionReads.setReaderTechnicalMode(enabled)
         _state.update { it.copy(readerTechnicalMode = enabled) }
+    }
+
+    fun setFoldOldBackgroundUpdates(enabled: Boolean) {
+        sessionReads.setFoldOldBackgroundUpdates(enabled)
+        _state.update { it.copy(foldOldBackgroundUpdates = enabled) }
     }
 
     fun setShellFontSize(size: Float) {

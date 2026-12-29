@@ -117,6 +117,7 @@ internal fun ChatHistoryView(
     remoteImageLoader: (suspend (String) -> java.io.File?)? = null,
     onSelectPromptOption: PromptOptionSender? = null,
     showToolCalls: Boolean = false,
+    foldOldBackgroundUpdates: Boolean = false,
     uploadedFileLoader: (suspend (UploadedRemoteFile) -> java.io.File?)? = null,
 ) {
     if (TypingProbe.enabled) SideEffect { TypingProbe.composed("ChatHistoryView") }
@@ -257,6 +258,7 @@ internal fun ChatHistoryView(
             onSessionLink = onSessionLink,
             onSelectPromptOption = onSelectPromptOption,
             showToolCalls = showToolCalls,
+            foldOldBackgroundUpdates = foldOldBackgroundUpdates,
         )
 
     }
@@ -305,6 +307,7 @@ internal fun ChatHistoryList(
     remoteImageLoader: (suspend (String) -> java.io.File?)? = null,
     onSelectPromptOption: PromptOptionSender? = null,
     showToolCalls: Boolean = false,
+    foldOldBackgroundUpdates: Boolean = false,
     uploadedFileLoader: (suspend (UploadedRemoteFile) -> java.io.File?)? = null,
     loadingOlder: Boolean = false,
     olderError: String? = null,
@@ -374,6 +377,14 @@ internal fun ChatHistoryList(
     val nearTop by rememberUpdatedState(onNearTop)
     var pendingJump by remember { mutableStateOf<ReplyJump?>(null) }
     var highlightedKey by remember { mutableStateOf<String?>(null) }
+    var expandedFoldedUpdates by remember(sessionName) { mutableStateOf(emptySet<String>()) }
+    val foldableUpdates = remember(messages, visible, findHits, piLogin, foldOldBackgroundUpdates) {
+        if (!foldOldBackgroundUpdates) emptySet<String>() else foldableVisibleIds(
+            messages,
+            visible,
+            (findHits.map { it.message } + listOfNotNull(piLogin?.index)).mapNotNull { visible.getOrNull(it)?.key }.toSet(),
+        )
+    }
     var confirmResend by remember { mutableStateOf<ChatHistoryMessage?>(null) }
     confirmResend?.let { target ->
         KitSheet(onDismiss = { confirmResend = null }) {
@@ -405,6 +416,7 @@ internal fun ChatHistoryList(
         }
     }
     LaunchedEffect(highlightedKey) {
+        highlightedKey?.takeIf { it in foldableUpdates }?.let { expandedFoldedUpdates = expandedFoldedUpdates + it }
         if (highlightedKey != null) {
             delay(2_000)
             highlightedKey = null
@@ -530,32 +542,44 @@ internal fun ChatHistoryList(
                 val messageIndex = visible.lastIndex - index
                 val rewindable = onRewind
                 val uploadedFiles = remember(message.key, message.text, message.multibot) { ChatUploadedFiles.messageUploadedFiles(message) }
-                HistoryBubble(if (message.role == "user") ChatMention.visible(message.text) else message.text, message.role, message.pending, fontScale, sunlight, replyGate, onReply, pillSkills,
-                    mentionChats = mentionChats, onSessionLink = onSessionLink,
-                    multibotMessage = message.multibot, remoteImageLoader = remoteImageLoader,
-                    uploadedFiles = uploadedFiles, uploadedFileLoader = uploadedFileLoader, onOpenGallery = openGallery,
-                    onSelectPromptOption = onSelectPromptOption.takeIf { message.multibot == livePrompt },
-                    sessionTodos = multibotTodos.takeIf { message.key == visible.lastOrNull { it.multibot != null }?.key && it != message.multibot?.todos }.orEmpty(),
-                    showToolCalls = showToolCalls,
-                    piLogin = piLogin?.takeIf { it.index == messageIndex }?.prompt,
-                    messageId = message.requestId, sessionName = sessionName, onMarkUnread = { openHold = false; onMarkUnread(message.key) },
-                    key = message.key, highlighted = highlightedKey == message.key,
-                    onJump = { pendingJump = ReplyJump(message, it) },
-                    reactions = presentation.badges[message.key].orEmpty(),
-                    onReaction = if (react != null && !message.pending && message.text.isNotBlank() && message.delivery != ChatHistory.NOT_SENT) {
-                        { emoji -> react(message, emoji) }
-                    } else null,
-                    delivery = message.delivery?.takeIf { it in FAILURE_LABELS || it == PendingPrompts.WAITING_LABEL },
-                    notSentDetail = message.notSentDetail?.takeIf { message.delivery == ChatHistory.NOT_SENT },
-                    onCancel = if (message.role == "user" && (message.delivery == "Queued" || message.cancellable) && message.requestId.isNotEmpty() && onCancelPending != null) {
-                        { onCancelPending(message) }
-                    } else null,
-                    onRewind = if (rewindable != null && message.role == "user" && !message.pending && message.multibot != null && message.requestId.isNotBlank() && message.delivery == null) {
-                        { rewindable(message) }
-                    } else null,
-                    findHits = hitsByMessage[messageIndex].orEmpty(),
-                    activeHit = activeFind?.takeIf { it.message == messageIndex },
-                    postedAtMs = MessageTimestamp.resolveEpochMs(message.multibot?.timestampMs, message.timestamp))
+                val foldable = message.key in foldableUpdates
+                val opened = message.key in expandedFoldedUpdates || message.key == highlightedKey || message.key == focusKey
+                if (foldable && !opened) {
+                    FoldedUpdateRow(messageProse(message).orEmpty(), message.key, sunlight) { expandedFoldedUpdates = expandedFoldedUpdates + message.key }
+                } else {
+                    if (foldable && message.key != focusKey) {
+                        CollapseUpdateControl(message.key) {
+                            if (highlightedKey == message.key) highlightedKey = null
+                            expandedFoldedUpdates = expandedFoldedUpdates - message.key
+                        }
+                    }
+                    HistoryBubble(if (message.role == "user") ChatMention.visible(message.text) else message.text, message.role, message.pending, fontScale, sunlight, replyGate, onReply, pillSkills,
+                        mentionChats = mentionChats, onSessionLink = onSessionLink,
+                        multibotMessage = message.multibot, remoteImageLoader = remoteImageLoader,
+                        uploadedFiles = uploadedFiles, uploadedFileLoader = uploadedFileLoader, onOpenGallery = openGallery,
+                        onSelectPromptOption = onSelectPromptOption.takeIf { message.multibot == livePrompt },
+                        sessionTodos = multibotTodos.takeIf { message.key == visible.lastOrNull { it.multibot != null }?.key && it != message.multibot?.todos }.orEmpty(),
+                        showToolCalls = showToolCalls,
+                        piLogin = piLogin?.takeIf { it.index == messageIndex }?.prompt,
+                        messageId = message.requestId, sessionName = sessionName, onMarkUnread = { openHold = false; onMarkUnread(message.key) },
+                        key = message.key, highlighted = highlightedKey == message.key,
+                        onJump = { pendingJump = ReplyJump(message, it) },
+                        reactions = presentation.badges[message.key].orEmpty(),
+                        onReaction = if (react != null && !message.pending && message.text.isNotBlank() && message.delivery != ChatHistory.NOT_SENT) {
+                            { emoji -> react(message, emoji) }
+                        } else null,
+                        delivery = message.delivery?.takeIf { it in FAILURE_LABELS || it == PendingPrompts.WAITING_LABEL },
+                        notSentDetail = message.notSentDetail?.takeIf { message.delivery == ChatHistory.NOT_SENT },
+                        onCancel = if (message.role == "user" && (message.delivery == "Queued" || message.cancellable) && message.requestId.isNotEmpty() && onCancelPending != null) {
+                            { onCancelPending(message) }
+                        } else null,
+                        onRewind = if (rewindable != null && message.role == "user" && !message.pending && message.multibot != null && message.requestId.isNotBlank() && message.delivery == null) {
+                            { rewindable(message) }
+                        } else null,
+                        findHits = hitsByMessage[messageIndex].orEmpty(),
+                        activeHit = activeFind?.takeIf { it.message == messageIndex },
+                        postedAtMs = MessageTimestamp.resolveEpochMs(message.multibot?.timestampMs, message.timestamp))
+                }
                 if (onEditPending != null && QueuedEdit.shows(message)) {
                     Row(Modifier.fillMaxWidth().padding(top = 6.dp).testTag("edit-waiting-${message.key}"), horizontalArrangement = Arrangement.End) {
                         KitSecondaryButton("Edit", { onEditPending(message) })

@@ -602,6 +602,12 @@ private fun AppScreens(
             theme = state.appTheme,
             voiceCallActive = voiceCallActive,
             toggleVoiceCall = onToggleVoiceCall,
+            foldOldBackgroundUpdates = state.foldOldBackgroundUpdates,
+            toggleFoldOldBackgroundUpdates = {
+                val fold = !state.foldOldBackgroundUpdates
+                viewModel.setFoldOldBackgroundUpdates(fold)
+                announceFoldUpdates(context, fold)
+            },
         )
         val voiceTranscriptReceipts by viewModel.voiceTranscripts.bySession.collectAsState()
         ReaderScreen(
@@ -698,6 +704,7 @@ private fun AppScreens(
             onSessionInteraction = { viewModel.noteSessionInteraction(readerSession) },
             onSessionInput = { viewModel.stampSessionInput(readerSession) },
             technicalMode = state.readerTechnicalMode,
+            foldOldBackgroundUpdates = state.foldOldBackgroundUpdates,
             onTechnicalModeChanged = viewModel::setReaderTechnicalMode,
             sunlightMode = sunlight,
             onSetAppTheme = viewModel::setAppTheme,
@@ -857,6 +864,7 @@ private fun AppScreens(
                     onStartNewSession = viewModel::startNewSession,
                     onSetNewestSessionsAtBottom = viewModel::setNewestSessionsAtBottom,
                     onSetAllSplitOnRight = viewModel::setAllSplitOnRight,
+                    onSetFoldOldBackgroundUpdates = viewModel::setFoldOldBackgroundUpdates,
                     onToggleSection = viewModel::toggleInboxSection,
                     onSetSessionListSetting = viewModel::setSessionListSetting,
                     onSetWorkspaceColor = viewModel::setAccountWorkspaceColor,
@@ -1695,6 +1703,7 @@ internal fun SessionsScreen(
     onInboxRequestHandled: () -> Unit = {},
     voiceCallActive: Boolean = false,
     onToggleVoiceCall: (() -> Unit)? = null,
+    onSetFoldOldBackgroundUpdates: (Boolean) -> Unit = {},
 ) = MultipromptTheme(
     sunlight = when (appTheme) {
         AppTheme.SYSTEM -> !isSystemInDarkTheme()
@@ -2009,6 +2018,21 @@ internal fun SessionsScreen(
                             Text("All split on right", Modifier.weight(1f), style = Kit.Body, color = Kit.Text)
                             KitToggle(state.allSplitOnRight, onSetAllSplitOnRight)
                         }
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = Kit.RowHeight).padding(horizontal = Kit.SideChange, vertical = Kit.ControlGap),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Kit.ScreenEdge),
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(FOLD_UPDATES_LABEL, style = Kit.Body, color = Kit.Text)
+                                Text(FOLD_UPDATES_DETAIL, style = Kit.Hint, color = Kit.TextMuted)
+                            }
+                            KitToggle(
+                                state.foldOldBackgroundUpdates,
+                                onSetFoldOldBackgroundUpdates,
+                                Modifier.semantics { contentDescription = FOLD_UPDATES_LABEL },
+                            )
+                        }
                     }
                     if (state.activeWorkspaces.isNotEmpty()) {
                         KitListGroup {
@@ -2209,6 +2233,12 @@ internal fun SessionsScreen(
                         theme = appTheme,
                         voiceCallActive = voiceCallActive,
                         toggleVoiceCall = onToggleVoiceCall,
+                        foldOldBackgroundUpdates = state.foldOldBackgroundUpdates,
+                        toggleFoldOldBackgroundUpdates = {
+                            val fold = !state.foldOldBackgroundUpdates
+                            onSetFoldOldBackgroundUpdates(fold)
+                            announceFoldUpdates(context, fold)
+                        },
                     ),
                     onRefresh = {
                         onRefresh()
@@ -2706,6 +2736,12 @@ internal fun SessionsScreen(
                                 theme = appTheme,
                                 voiceCallActive = voiceCallActive,
                                 toggleVoiceCall = onToggleVoiceCall,
+                                foldOldBackgroundUpdates = state.foldOldBackgroundUpdates,
+                                toggleFoldOldBackgroundUpdates = {
+                                    val fold = !state.foldOldBackgroundUpdates
+                                    onSetFoldOldBackgroundUpdates(fold)
+                                    announceFoldUpdates(context, fold)
+                                },
                             ),
                         )
                     }
@@ -4063,6 +4099,7 @@ internal fun ReaderScreen(
     voiceTranscriptReceipt: dev.multiprompt.companion.voicecall.VoiceTranscriptReceipt? = null,
     onVoiceTranscriptDelivered: () -> Unit = {},
     onComposerAttachmentsChanged: (List<String>) -> Unit = {},
+    foldOldBackgroundUpdates: Boolean = false,
 ) = key(connection) {
     MultipromptTheme(sunlight = sunlightMode, material3 = material3, readerStyle = true) {
     if (TypingProbe.enabled) androidx.compose.runtime.SideEffect { TypingProbe.composed("ReaderScreen") }
@@ -6118,6 +6155,7 @@ internal fun ReaderScreen(
                     mentionChats = mentionChats,
                     onSessionLink = onOpenMentionedSession,
                     showToolCalls = showToolCalls,
+                    foldOldBackgroundUpdates = foldOldBackgroundUpdates,
                     bottomPadding = padding.calculateBottomPadding(),
                     modifier = Modifier.padding(horizontal = ReaderScreenPadding)
                         .transformable(state = transcriptTransform, canPan = { false })

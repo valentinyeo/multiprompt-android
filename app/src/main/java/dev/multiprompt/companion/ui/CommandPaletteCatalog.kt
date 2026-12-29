@@ -23,6 +23,8 @@ internal data class PaletteActions(
     val theme: AppTheme,
     val voiceCallActive: Boolean = false,
     val toggleVoiceCall: (() -> Unit)? = null,
+    val foldOldBackgroundUpdates: Boolean = true,
+    val toggleFoldOldBackgroundUpdates: (() -> Unit)? = null,
 )
 
 internal data class PaletteAccount(
@@ -39,6 +41,7 @@ internal object PaletteIds {
     const val VOICE_SETTINGS = "voice-settings"
     const val THEME_DAY = "theme-day"
     const val THEME_NIGHT = "theme-night"
+    const val FOLD_UPDATES = "fold-updates"
     const val VIEW_INBOX = "view-inbox"
     const val VIEW_DONE = "view-done"
     const val VIEW_HIBERNATE = "view-hibernate"
@@ -144,6 +147,18 @@ internal fun globalPaletteCommands(actions: PaletteActions): List<PaletteCommand
             onRun = { actions.setTheme(AppTheme.DARK) },
         ),
     )
+    actions.toggleFoldOldBackgroundUpdates?.let { toggleFold ->
+        add(
+            PaletteCommand(
+                id = PaletteIds.FOLD_UPDATES,
+                label = FOLD_UPDATES_LABEL,
+                category = PaletteCategory.SETTINGS,
+                keywords = listOf("collapse status replies", "fold updates", "background updates"),
+                detail = if (actions.foldOldBackgroundUpdates) "On" else "Off",
+                onRun = toggleFold,
+            ),
+        )
+    }
     add(
         PaletteCommand(
             id = PaletteIds.VIEW_INBOX,
