@@ -167,8 +167,23 @@ internal object MessageIdentity {
         val deliveredNorm = normalizeQueuedMatchKey(deliveredCanon)
         if (sentNorm.isEmpty()) return false
         val truncated = sent.let { it.endsWith("…") || it.endsWith("...") }
-        return sentNorm == deliveredNorm || (truncated && deliveredNorm.startsWith(sentNorm))
+        if (sentNorm == deliveredNorm || (truncated && deliveredNorm.startsWith(sentNorm))) return true
+        val sentRest = sentNorm.substringAfter(' ', "")
+        val deliveredRest = deliveredNorm.substringAfter(' ', "")
+        return leadingSlashCommandMatches(sentNorm.substringBefore(' '), deliveredNorm.substringBefore(' ')) &&
+            (sentRest == deliveredRest || (truncated && deliveredRest.startsWith(sentRest)))
     }
+
+    private fun leadingSlashCommandMatches(sentCmd: String, deliveredCmd: String): Boolean {
+        val sent = slashCommandName(sentCmd) ?: return false
+        val delivered = slashCommandName(deliveredCmd) ?: return false
+        if ((':' in sent) == (':' in delivered)) return sent.equals(delivered, ignoreCase = true)
+        val (bare, qualified) = if (':' in sent) delivered to sent else sent to delivered
+        return qualified.substringBefore(':').isNotEmpty() && bare.equals(qualified.substringAfter(':'), ignoreCase = true)
+    }
+
+    private fun slashCommandName(token: String): String? =
+        token.removePrefix("/").takeIf { token.startsWith('/') && it.isNotEmpty() && it.all(::isSkillTokenChar) }
 
     private fun mentionWord(word: String): String {
         if (!word.startsWith('@')) return word

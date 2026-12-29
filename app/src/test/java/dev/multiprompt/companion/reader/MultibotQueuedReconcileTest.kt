@@ -219,6 +219,63 @@ class MultibotQueuedReconcileTest {
         assertFalse(MessageIdentity.promptTextMatchesDelivered(sent, differentQuote))
     }
 
+    @Test fun pluginPrefixedSlashCommandEchoesMatchInBothDirections() {
+        listOf(
+            "/poteto-mode" to "/pstack:poteto-mode",
+            "/poteto-mode fix bug" to "/pstack:poteto-mode fix bug",
+            "/poteto-mode https://screencast2.com/GMgsJ.png some text" to
+                "/pstack:poteto-mode https://screencast2.com/GMgsJ.png some text",
+            "/Poteto-Mode" to "/pstack:poteto-mode",
+            "/Plan body" to "/plan body",
+            "/PSTACK:poteto-mode body" to "/pstack:poteto-mode body",
+            "/poteto-mode\n> quoted\n\nbody" to "> quoted\n\n/pstack:poteto-mode body",
+            "> quoted\n\n/poteto-mode check" to "/pstack:poteto-mode\n\n> quoted\ncheck",
+        ).forEach { (left, right) ->
+            assertTrue("$left -> $right", MessageIdentity.promptTextMatchesDelivered(left, right))
+            assertTrue("$right -> $left", MessageIdentity.promptTextMatchesDelivered(right, left))
+        }
+    }
+
+    @Test fun truncatedSlashCommandsMatchPluginPrefixedEchoes() {
+        listOf(
+            "/poteto-mode some long text…" to "/pstack:poteto-mode some long text with more words",
+            "/poteto-mode some long text..." to "/pstack:poteto-mode some long text with more words",
+            "/pstack:poteto-mode some long text…" to "/poteto-mode some long text with more words",
+            "/poteto-mode…" to "/pstack:poteto-mode body",
+        ).forEach { (sent, delivered) ->
+            assertTrue("$sent -> $delivered", MessageIdentity.promptTextMatchesDelivered(sent, delivered))
+        }
+    }
+
+    @Test fun pluginPrefixedSlashCommandsRejectDifferentCommandsAndArguments() {
+        listOf(
+            "/pstack:poteto-mode" to "/vstack:poteto-mode",
+            "/pstack:poteto-mode body" to "/other:poteto-mode body",
+            "/:poteto-mode" to "/poteto-mode",
+            "/poteto-mode" to "/:poteto-mode",
+            "/plan body" to "/a:b:plan body",
+            "/plan body" to "/pstack:review body",
+            "/poteto-mode foo" to "/pstack:poteto-mode bar",
+            "/poteto-mode some text" to "/pstack:poteto-mode some text more",
+            "/pot…" to "/pstack:poteto-mode body",
+            "poteto-mode" to "pstack:poteto-mode",
+            "poteto-mode body" to "/pstack:poteto-mode body",
+            "/poteto-mode\n> quoted one\n\nbody" to "> quoted two\n\n/pstack:poteto-mode body",
+        ).forEach { (sent, delivered) ->
+            assertFalse("$sent -> $delivered", MessageIdentity.promptTextMatchesDelivered(sent, delivered))
+        }
+    }
+
+    @Test fun pluginPrefixedEchoClearsOnlyTheMatchingQueuedSlashCommand() {
+        val other = MultibotQueuedPrompt("q-90000-2", "/poteto-mode ship it")
+        val queued = ChatHistory("s", multibotHostId = "h")
+            .queueMultibot(MultibotQueuedPrompt("q-90000-1", "/poteto-mode fix bug"))
+            .queueMultibot(other)
+        val landed = queued.applyMultibot("h", MultibotProtocol.Event.History("s",
+            listOf(MultibotMessage("m-1", "user", "/pstack:poteto-mode fix bug", 90_005))))
+        assertEquals(listOf(other), landed.multibotQueued)
+    }
+
     private fun preview(text: String): String =
         text.split(' ', '\n').filter { it.isNotEmpty() }.joinToString(" ").take(159).trimEnd() + "…"
 }
