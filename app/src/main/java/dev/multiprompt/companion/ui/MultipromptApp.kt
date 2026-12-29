@@ -19,6 +19,15 @@ import dev.multiprompt.companion.reader.ChatHistoryProtocol
 import dev.multiprompt.companion.reader.MessageIdentity
 import dev.multiprompt.companion.reader.HostCliVersions
 import dev.multiprompt.companion.reader.MultibotHarnessChoice
+import dev.multiprompt.companion.reader.SECRET_COMMAND_USAGE
+import dev.multiprompt.companion.reader.SECRET_STAGE_NOT_CONNECTED
+import dev.multiprompt.companion.reader.SecretInput
+import dev.multiprompt.companion.reader.SecretSlashCommand
+import dev.multiprompt.companion.reader.SecretStageFailed
+import dev.multiprompt.companion.reader.StagedSecretRef
+import dev.multiprompt.companion.reader.parseSecretSlashCommand
+import dev.multiprompt.companion.reader.userMessage
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import dev.multiprompt.companion.reader.MultibotMentions
 import dev.multiprompt.companion.reader.MultibotModelChoice
 import dev.multiprompt.companion.reader.MultibotOptions
@@ -679,6 +688,7 @@ private fun AppScreens(
             onRestartMultibotSession = { session -> viewModel.restartMultibotSession(session) },
             onRewindMultibotMessage = viewModel::rewindMultibotSession,
             onSendCrossSession = { targets, text -> viewModel.sendCrossSession(readerSession, targets, text) },
+            onStageSecrets = { secrets -> viewModel.stageSecrets(readerSession, secrets) },
             slashSkillUsage = viewModel.slashSkillUsage.usage.collectAsState().value,
             onSlashSkillsUsed = { names -> viewModel.slashSkillUsage.record(names) },
             onSetProactive = { proactive, runNow -> viewModel.setProactive(readerSession, proactive, runNow) },
@@ -4005,6 +4015,7 @@ internal fun ReaderScreen(
     onRestartMultibotSession: (TmuxSession) -> Unit = {},
     onRewindMultibotMessage: ((TmuxSession, String, (String) -> Unit) -> Unit)? = null,
     onSendCrossSession: (List<MultibotMentions.Target>, String) -> Unit = { _, _ -> },
+    onStageSecrets: suspend (List<SecretInput>) -> List<StagedSecretRef> = { throw SecretStageFailed(SECRET_STAGE_NOT_CONNECTED) },
     slashSkillUsage: Map<String, SlashSkillUsage> = emptyMap(),
     onSlashSkillsUsed: (Collection<String>) -> Unit = {},
     onSetProactive: (MultibotProactiveConfig?, Boolean) -> Unit = { _, _ -> },
@@ -4153,6 +4164,17 @@ internal fun ReaderScreen(
     val setPrompt: (String) -> Unit = { value ->
         promptField.value = TextFieldValue(value, selection = TextRange(value.length))
     }
+    val shellSession = session.agent == AgentKind.OTHER || session.multibotAgent == "shell"
+    val composerSecrets = remember(connection, session.hostId, session.name) { ComposerSecrets() }
+    DisposableEffect(composerSecrets) {
+        onDispose {
+            if (composerSecrets.clear()) {
+                android.widget.Toast.makeText(draftContext, SECRET_CHAT_CHANGED_NOTICE, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    val composerSkills = remember(pillSkills, shellSession) { NativeSkills.withSecretCommand(pillSkills, shellSession) }
+    val pickerSkills = remember(reader.nativeSkills, shellSession) { NativeSkills.withSecretCommand(reader.nativeSkills, shellSession) }
     var mentionPicks by remember(connection) { mutableStateOf(emptyList<MentionChat>()) }
     var dictationBefore by remember(connection) { mutableStateOf(DictationDraft.captured("")) }
     val dictationSubmissionStarted = remember(connection) { AtomicBoolean(false) }
@@ -4690,6 +4712,52 @@ internal fun ReaderScreen(
             }
         }
     }
+    fun stageSecrets(ids: Set<Long>, send: SentDraft?) {
+        terminalCommandNotice = null
+        val stage = composerSecrets.begin(ids, send) ?: return
+        stage.job = readerScope.launch {
+            var problem: String? = null
+            val references = try {
+                onStageSecrets(stage.secrets.map { it.secret.toInput() })
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                problem = failure.userMessage() ?: SECRET_STAGE_NOT_CONNECTED
+                emptyList()
+            }
+            if (problem == null && references.size != stage.secrets.size) problem = SECRET_PARTIAL_NOTICE
+            if (!composerSecrets.finish(stage, stored = problem == null)) return@launch
+            if (problem != null) {
+                terminalCommandNotice = problem
+                return@launch
+            }
+            val requested = stage.send
+            val unchanged = requested == SentDraft(promptField.value.text, imageAttachments, replyTo)
+            val nextText = appendStagedSecrets(promptField.value.text, references)
+            setPrompt(nextText)
+            when {
+                requested == null -> Unit
+                !unchanged || reader.sending || pendingPromptAction != null || recordingPrompt -> terminalCommandNotice = SECRET_STORED_NOTICE
+                composerSecrets.pending.isNotEmpty() ->
+                    stageSecrets(composerSecrets.pending.map { it.id }.toSet(), SentDraft(nextText, imageAttachments, replyTo))
+                else -> sendDraft(nextText)
+            }
+        }
+    }
+    val sendSecurely: (String) -> Unit = { draftText ->
+        val command = parseSecretSlashCommand(draftText)
+        when {
+            command != null && shellSession -> terminalCommandNotice = SECRET_SHELL_NOTICE
+            command is SecretSlashCommand.Stage -> {
+                setPrompt("")
+                stageSecrets(setOf(composerSecrets.hold(command.secret)), null)
+            }
+            command != null -> terminalCommandNotice = SECRET_COMMAND_USAGE
+            composerSecrets.pending.isNotEmpty() ->
+                stageSecrets(composerSecrets.pending.map { it.id }.toSet(), SentDraft(draftText, imageAttachments, replyTo))
+            else -> sendDraft(draftText)
+        }
+    }
     val sendAgainPrompt: (MultibotQueuedPrompt) -> Unit = { queued ->
         if (queued.text.isNotBlank() && !reader.sending) {
             if (connection.forceSendQueued(queued)) {
@@ -4733,7 +4801,7 @@ internal fun ReaderScreen(
             } else {
                 val renameTo = dev.multiprompt.companion.model.RenameCommand.parse(promptField.value.text)
                 if (renameTo == null) {
-                    sendDraft(promptField.value.text)
+                    sendSecurely(promptField.value.text)
                 } else {
                     val error = onRename(renameTo)
                     if (error == null) {
@@ -4752,7 +4820,7 @@ internal fun ReaderScreen(
                 val finalPrompt = dictationBefore.withSpoken(dictationState.transcript)
                 setPrompt(finalPrompt)
                 sendAfterDictation = false
-                sendDraft(finalPrompt)
+                sendSecurely(finalPrompt)
             }
             DictationStatus.FAILED -> {
                 dictationSubmissionStarted.set(false)
@@ -5393,6 +5461,15 @@ internal fun ReaderScreen(
                         KitSecondaryButton("Restart", onClick = { connection.restartAi(session.workingDirectory) })
                     }
                 }
+                PendingSecretsBar(
+                    secrets = composerSecrets,
+                    enabled = !dictationActive && !sendAfterDictation,
+                    onSecure = { ids -> stageSecrets(ids, null) },
+                    onKeepRaw = { id ->
+                        composerSecrets.take(id)?.let { secret -> promptField.value = insertAtSelection(promptField.value, secret.rawText()) }
+                    },
+                    onRemove = { id -> composerSecrets.take(id) },
+                )
                 if (imageAttachments.isNotEmpty()) {
                     Row(
                         Modifier
@@ -5775,17 +5852,17 @@ internal fun ReaderScreen(
                     val sendEnabled = !reader.sending &&
                         pendingPromptAction == null &&
                         !sendAfterDictation &&
-                        (prompt.isNotBlank() || imageAttachments.isNotEmpty() || dictationActive)
+                        (prompt.isNotBlank() || imageAttachments.isNotEmpty() || dictationActive || composerSecrets.pending.isNotEmpty())
                     val stopShown = composerSlot(
                         working = working,
                         busy = reader.sending || sendAfterDictation || pendingPromptAction != null || recordingPrompt,
-                        draftEmpty = prompt.isEmpty() && imageAttachments.isEmpty() && !dictationActive,
+                        draftEmpty = prompt.isEmpty() && imageAttachments.isEmpty() && !dictationActive && composerSecrets.pending.isEmpty(),
                     ) == ComposerSlot.STOP
                     val composerText = MaterialTheme.typography.bodyLarge.copy(
                         color = MaterialTheme.colorScheme.onSurface,
                         fontFamily = chatFontFamily(),
                     )
-                    val skillSpans = remember(prompt, pillSkills) { TypingProbe.measure("skillSpans") { NativeSkills.spans(prompt, pillSkills) } }
+                    val skillSpans = remember(prompt, composerSkills) { TypingProbe.measure("skillSpans") { NativeSkills.spans(prompt, composerSkills) } }
                     val skillText = remember(skillSpans, sunlightMode) {
                         if (skillSpans.isEmpty()) VisualTransformation.None else SkillPillText(skillSpans, skillAccent(sunlightMode))
                     }
@@ -5796,9 +5873,21 @@ internal fun ReaderScreen(
                             if (TypingProbe.enabled && it.text != promptField.value.text) TypingProbe.edited()
                             if (it.text != promptField.value.text) terminalCommandNotice = null
                             if (it.text != promptField.value.text) connection.clearActionError()
-                            promptField.value = it
+                            val held = if (shellSession) null else holdPastedSecrets(promptField.value, it)
+                            held?.secrets?.forEach { secret -> composerSecrets.hold(secret) }
+                            promptField.value = held?.field ?: it
                         },
                         modifier = Modifier.weight(1f).heightIn(min = Kit.ControlInnerSize).focusRequester(promptFocusRequester)
+                            .onPreviewKeyEvent { event ->
+                                val pasted = if (isPlainPasteShortcut(event)) {
+                                    (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                                        .primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                                } else {
+                                    ""
+                                }
+                                if (pasted.isNotEmpty()) promptField.value = insertAtSelection(promptField.value, pasted)
+                                pasted.isNotEmpty()
+                            }
                             .drawWithContent {
                                 drawContent()
                                 if (sendMarkPending && prompt.isEmpty()) {
@@ -5852,7 +5941,7 @@ internal fun ReaderScreen(
                         KitInnerButton(onClick = {
                                 if (dictationState.configured) startDictation()
                                 else apiKeyDialogVisible = true
-                            }, enabled = !reader.sending, icon = Icons.Default.Mic, description = "Start dictation", fill = Color.Transparent, outlined = false, tint = fills.softInk)
+                            }, enabled = !reader.sending && !composerSecrets.securing, icon = Icons.Default.Mic, description = "Start dictation", fill = Color.Transparent, outlined = false, tint = fills.softInk)
                     }
                     KitInnerControl(
                         modifier = Modifier.semantics { contentDescription = if (stopShown) "Stop" else "Send prompt" },
@@ -6349,7 +6438,7 @@ internal fun ReaderScreen(
             }
             if (!pageOpen && !computerOpen) ComposerPickerOverlay(
                 picker = composerPicker,
-                skills = reader.nativeSkills,
+                skills = pickerSkills,
                 skillsLoading = reader.skillsLoading,
                 skillsError = reader.skillsError,
                 includeBuiltinSkills = !session.isMultibot,
@@ -7259,6 +7348,7 @@ private fun NativeSkillPicker(
             }
         } else {
             if (error != null) ComposerListNote(error, onClick = onRetry)
+            else if (loading && skills.all { it == NativeSkills.secretCommand }) ComposerListNote("Loading session skills…")
             skills.forEach { skill ->
                 Column(
                     Modifier.fillMaxWidth().heightIn(min = Kit.RowHeight).clickable(role = Role.Button) { onSelect(skill) }

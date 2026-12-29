@@ -110,6 +110,9 @@ object MultibotProtocol {
             val sessionTitle: String,
             val turns: List<MultibotVoiceTranscriptEntry>,
         ) : Request
+        data class StageSecrets(val requestId: String, val secrets: List<SecretInput>) : Request {
+            override fun toString(): String = "StageSecrets(requestId=$requestId, secrets=${secrets.map { it.name }})"
+        }
     }
 
     sealed interface Event {
@@ -163,6 +166,7 @@ object MultibotProtocol {
         data class RoomMessageAppend(val roomId: String, val message: RoomMessage) : Event
         data class VoiceTurnReply(val requestId: String, val reply: String, val error: String? = null) : Event
         data class VoiceTranscriptSaved(val sessionId: String, val transcriptId: String, val turnCount: Int, val savedAtMs: Long) : Event
+        data class SecretsStaged(val requestId: String, val references: List<StagedSecretRef>) : Event
         data class Error(val code: String, val message: String) : Event
         data class BridgeMachines(val machines: List<BridgeMachineInfo>) : Event
         data class Unknown(val event: String) : Event
@@ -307,6 +311,11 @@ object MultibotProtocol {
                     .put("session_title", request.sessionTitle)
                     .put("turns", JSONArray().apply { request.turns.forEach { put(it.wire()) } })
             }
+            is Request.StageSecrets -> {
+                op("stage_secrets")
+                json.put("request_id", request.requestId)
+                    .put("secrets", JSONArray().apply { request.secrets.forEach { put(it.wire()) } })
+            }
         }
         return json.toString() + "\n"
     }
@@ -372,6 +381,7 @@ object MultibotProtocol {
                 turnCount = json.getInt("turn_count"),
                 savedAtMs = json.getLong("saved_at_ms"),
             )
+            "secrets_staged" -> Event.SecretsStaged(json.getString("request_id"), json.objects("references", ::stagedSecretRef))
             "bridge_machines" -> Event.BridgeMachines(json.objects("machines", ::bridgeMachine))
             "error" -> Event.Error(json.getString("code"), json.getString("message"))
             else -> Event.Unknown(event)
@@ -382,6 +392,15 @@ object MultibotProtocol {
         machine = j.optString("machine"), os = j.optString("os"), arch = j.optString("arch"),
         daemonVersion = j.optString("daemon_version"), connectedAtMs = j.optLong("connected_at_ms"),
     )
+
+    private fun stagedSecretRef(j: JSONObject) = StagedSecretRef(
+        name = j.getString("name"), path = j.getString("path"), expiresAtMs = j.getLong("expires_at_ms"),
+    )
+
+    private fun SecretInput.wire(): JSONObject = JSONObject().put("name", name).apply {
+        value?.let { put("value", it) }
+        opRef?.let { put("op_ref", it) }
+    }
 
     private fun githubRepo(j: JSONObject) = MultibotGitHubRepoSummary(
         nameWithOwner = j.optString("name_with_owner"),

@@ -550,4 +550,59 @@ class MultibotConnectionTest {
             assertEquals(0, empty.getJSONObject("options").length())
         } finally { connection.close() }
     }
+
+    private val secretInput = listOf(SecretInput("API_KEY", value = "plain-secret-value"))
+
+    private suspend fun kotlinx.coroutines.CoroutineScope.stageFailure(
+        transport: Transport,
+        connection: MultibotConnection,
+        answer: suspend (String) -> Unit,
+    ): Throwable? {
+        val staged = async { runCatching { connection.stageSecrets(secretInput) } }
+        answer(transport.next("stage_secrets").getString("request_id"))
+        return withTimeout(5_000) { staged.await() }.exceptionOrNull()
+    }
+
+    @Test fun stagedSecretsReachOnlyTheRequestThatAsked(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000)
+        try {
+            val staged = async { connection.stageSecrets(secretInput) }
+            val requestId = transport.next("stage_secrets").getString("request_id")
+            assertTrue(requestId.startsWith("secrets-"))
+            transport.emit("""{"event":"secrets_staged","request_id":"other","references":[]}""")
+            transport.emit("""{"event":"error","code":"stage_secrets_failed","message":"other: not yours"}""")
+            transport.emit("""{"event":"secrets_staged","request_id":"$requestId","references":[{"name":"API_KEY","path":"/p","expires_at_ms":5}]}""")
+            assertEquals(listOf(StagedSecretRef("API_KEY", "/p", 5)), withTimeout(5_000) { staged.await() })
+        } finally { connection.close() }
+    }
+
+    @Test fun secretStageFailuresCarryAPlainReason(): Unit = runBlocking {
+        val transport = Transport()
+        val connection = MultibotConnection("h", { transport }, 5_000, hostLabel = "vps", appVersion = "1")
+        try {
+            val refused = stageFailure(transport, connection) { id ->
+                transport.emit("""{"event":"error","code":"stage_secrets_failed","message":"$id: 1Password: not signed in"}""")
+            }
+            assertEquals("1Password: not signed in", refused?.userMessage())
+            val old = stageFailure(transport, connection) {
+                transport.emit("""{"event":"error","code":"bad_request","message":"unknown variant `stage_secrets`, expected one of `hello`"}""")
+            }
+            assertTrue(old is MultibotProtocol.DaemonError)
+            assertTrue(old?.userMessage().orEmpty().startsWith("Secret handoff needs a newer vps hub"))
+            val late = runCatching { connection.stageSecrets(secretInput, timeoutMs = 50) }.exceptionOrNull()
+            assertEquals(SECRET_STAGE_TIMED_OUT, late?.message)
+            transport.next("stage_secrets")
+            val dropped = stageFailure(transport, connection) { transport.stdout.close() }
+            assertEquals(SECRET_STAGE_NOT_CONNECTED, dropped?.message)
+        } finally { connection.close() }
+    }
+
+    @Test fun stagingWithoutAServerSaysSo(): Unit = runBlocking {
+        val connection = MultibotConnection("h", { throw java.io.IOException("offline") }, 5_000)
+        try {
+            val failure = runCatching { connection.stageSecrets(secretInput) }.exceptionOrNull()
+            assertEquals(SECRET_STAGE_NOT_CONNECTED, failure?.message)
+        } finally { connection.close() }
+    }
 }

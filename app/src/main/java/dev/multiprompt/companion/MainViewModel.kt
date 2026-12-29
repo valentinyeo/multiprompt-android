@@ -84,6 +84,10 @@ import dev.multiprompt.companion.reader.MultibotRestart
 import dev.multiprompt.companion.reader.MultibotRewind
 import dev.multiprompt.companion.reader.MultibotSearchHit
 import dev.multiprompt.companion.reader.MultibotVoiceTurnImage
+import dev.multiprompt.companion.reader.SECRET_STAGE_NOT_CONNECTED
+import dev.multiprompt.companion.reader.SecretInput
+import dev.multiprompt.companion.reader.SecretStageFailed
+import dev.multiprompt.companion.reader.StagedSecretRef
 import dev.multiprompt.companion.reader.hubVersionNotice
 import dev.multiprompt.companion.reader.userMessage
 import dev.multiprompt.companion.reader.ReaderStatus
@@ -3085,6 +3089,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return warmReaders[key] ?: _state.value.reader?.takeIf {
             _state.value.readerSession?.let { open -> open.hostId == session.hostId && open.name == session.name } == true
         }
+    }
+
+    suspend fun stageSecrets(session: TmuxSession, secrets: List<SecretInput>): List<StagedSecretRef> {
+        val host = _state.value.hosts.firstOrNull { it.id == session.hostId } ?: throw SecretStageFailed(SECRET_STAGE_NOT_CONNECTED)
+        return withContext(Dispatchers.Main.immediate) { multibotConnection(host) }.stageSecrets(secrets)
     }
 
     fun sendCrossSession(fromSession: TmuxSession, targets: List<MultibotMentions.Target>, text: String) {
