@@ -804,4 +804,29 @@ class MultibotProtocolTest {
         assertTrue(MessageIdentity.promptTextMatchesDelivered("Ship it", sent))
         assertEquals(MessageIdentity.normalizeQueuedMatchKey("Ship it"), MessageIdentity.normalizeQueuedMatchKey(sent))
     }
+
+    @Test fun forkSessionMatchesTheRustWire(): Unit {
+        val summary = MultibotSessionSummary("source", "claude", "Plan", "/repo", "/p.jsonl", 1000, false, workspace = "Work")
+        val context = MultibotHandoverContext(listOf(MultibotHandoverTurn("user", "ask"), MultibotHandoverTurn("assistant", "answer")))
+        val full = JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.ForkSession(
+            summary, context, "Try Sonnet", MultibotSessionOptions(model = "sonnet"),
+        )))
+        assertEquals("fork_session", full.getString("op"))
+        assertEquals("source", full.getJSONObject("session").getString("id"))
+        assertEquals("Work", full.getJSONObject("session").getString("workspace"))
+        assertEquals("answer", full.getJSONObject("context").getJSONArray("turns").getJSONObject(1).getString("text"))
+        assertEquals("Try Sonnet", full.getString("title"))
+        assertEquals("sonnet", full.getJSONObject("options").getString("model"))
+        for (title in listOf(null, " ")) {
+            val bare = JSONObject(MultibotProtocol.encodeRequest(MultibotProtocol.Request.ForkSession(
+                summary, context, title, MultibotSessionOptions(),
+            )))
+            assertFalse(bare.has("title"))
+            assertFalse(bare.has("options"))
+        }
+        val forked = event("""{"event":"session_forked","source_id":"source","session":{"id":"fork","agent":"claude","title":"Plan (fork)","cwd":"/repo","source_path":"/f.jsonl","updated_at_ms":2000,"working":false}}""") as MultibotProtocol.Event.SessionForked
+        assertEquals("source", forked.sourceId)
+        assertEquals("fork", forked.session.id)
+        assertEquals("Plan (fork)", forked.session.title)
+    }
 }

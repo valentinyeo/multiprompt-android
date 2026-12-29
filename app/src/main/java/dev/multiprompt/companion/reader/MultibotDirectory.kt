@@ -6,6 +6,7 @@ object MultibotDirectory {
     fun sessions(previous: List<TmuxSession>, event: MultibotProtocol.Event, hostId: String): List<TmuxSession> = when (event) {
         is MultibotProtocol.Event.Sessions -> event.sessions.map { it.toTmuxSession(hostId) }.distinctBy { it.name }
         is MultibotProtocol.Event.SessionSpawned -> replace(previous, event.session.id, event.session.toTmuxSession(hostId))
+        is MultibotProtocol.Event.SessionForked -> replace(previous, event.session.id, event.session.toTmuxSession(hostId))
         is MultibotProtocol.Event.SessionUpdated -> replace(previous, event.session.id, event.session.toTmuxSession(hostId))
         is MultibotProtocol.Event.HarnessSwitched -> replace(previous, event.previous.id, event.session.toTmuxSession(hostId))
         is MultibotProtocol.Event.SessionArchived -> previous.map {

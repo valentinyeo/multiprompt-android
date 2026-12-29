@@ -79,6 +79,7 @@ class MultibotErrorNoticeTest {
             "rewind_session" to "Rewind",
             "host_helper" to "Local Helper",
             "switch_harness" to "Switch harness",
+            "fork_session" to "Fork chat",
             "force_send_queued_prompt" to "Prompt queue controls",
             "cancel_queued_prompt" to "Prompt queue controls",
             "teleport" to "This feature",
