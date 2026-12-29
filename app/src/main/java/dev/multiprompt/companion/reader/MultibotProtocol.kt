@@ -116,6 +116,8 @@ object MultibotProtocol {
             val sessionTitle: String,
             val turns: List<MultibotVoiceTranscriptEntry>,
         ) : Request
+        data class GetUsageLimits(val refresh: Boolean = false) : Request
+        data class SetAgentUsageLimitsVisible(val enabled: Boolean) : Request
         data class StageSecrets(val requestId: String, val secrets: List<SecretInput>) : Request {
             override fun toString(): String = "StageSecrets(requestId=$requestId, secrets=${secrets.map { it.name }})"
         }
@@ -174,6 +176,7 @@ object MultibotProtocol {
         data class VoiceTurnReply(val requestId: String, val reply: String, val error: String? = null) : Event
         data class VoiceTranscriptSaved(val sessionId: String, val transcriptId: String, val turnCount: Int, val savedAtMs: Long) : Event
         data class SecretsStaged(val requestId: String, val references: List<StagedSecretRef>) : Event
+        data class UsageLimits(val hostLabel: String?, val snapshots: List<ProviderQuotaSnapshot>) : Event
         data class Error(val code: String, val message: String) : Event
         data class BridgeMachines(val machines: List<BridgeMachineInfo>) : Event
         data class Unknown(val event: String) : Event
@@ -324,6 +327,8 @@ object MultibotProtocol {
                     .put("session_title", request.sessionTitle)
                     .put("turns", JSONArray().apply { request.turns.forEach { put(it.wire()) } })
             }
+            is Request.GetUsageLimits -> { op(GET_USAGE_LIMITS_VARIANT); json.put("refresh", request.refresh) }
+            is Request.SetAgentUsageLimitsVisible -> { op(SET_AGENT_USAGE_LIMITS_VARIANT); json.put("enabled", request.enabled) }
             is Request.StageSecrets -> {
                 op("stage_secrets")
                 json.put("request_id", request.requestId)
@@ -397,6 +402,7 @@ object MultibotProtocol {
             )
             "secrets_staged" -> Event.SecretsStaged(json.getString("request_id"), json.objects("references", ::stagedSecretRef))
             "bridge_machines" -> Event.BridgeMachines(json.objects("machines", ::bridgeMachine))
+            "usage_limits" -> Event.UsageLimits(json.string("host_label"), json.objects("snapshots", ::quotaSnapshot))
             "error" -> Event.Error(json.getString("code"), json.getString("message"))
             else -> Event.Unknown(event)
         }
@@ -409,6 +415,19 @@ object MultibotProtocol {
 
     private fun stagedSecretRef(j: JSONObject) = StagedSecretRef(
         name = j.getString("name"), path = j.getString("path"), expiresAtMs = j.getLong("expires_at_ms"),
+    )
+
+    private fun quotaSnapshot(j: JSONObject) = ProviderQuotaSnapshot(
+        agent = j.getString("agent"), poolLabel = j.optString("pool_label"),
+        accountKey = j.string("account_key"), planLabel = j.string("plan_label"),
+        windows = j.objects("windows", ::quotaWindow), updatedAtMs = j.optLong("updated_at_ms"),
+        source = j.optString("source"), error = j.string("error"),
+    )
+
+    private fun quotaWindow(j: JSONObject) = QuotaWindow(
+        label = j.getString("label"), windowKind = QuotaWindowKind.fromWire(j.optString("window_kind")),
+        usedPercent = j.getDouble("used_percent").toFloat(), remainingPercent = j.getDouble("remaining_percent").toFloat(),
+        resetsAtMs = j.long("resets_at_ms"), resetsText = j.string("resets_text"), readAtMs = j.long("read_at_ms"),
     )
 
     private fun SecretInput.wire(): JSONObject = JSONObject().put("name", name).apply {

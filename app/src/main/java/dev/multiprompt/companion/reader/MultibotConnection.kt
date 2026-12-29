@@ -29,12 +29,14 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 
 class MultibotDisconnected(message: String, cause: Throwable? = null) : java.io.IOException(message, cause)
 
 private const val PROJECT_CLONE_TIMEOUT_MS = 300_000L
 private const val VOICE_TURN_TIMEOUT_MS = 35_000L
 private const val SECRET_STAGE_TIMEOUT_MS = 30_000L
+private const val USAGE_LIMITS_TIMEOUT_MS = 30_000L
 private const val STAGE_SECRETS_FAILED_CODE = "stage_secrets_failed"
 internal const val SECRET_STAGE_TIMED_OUT = "The server did not answer in time. The secret was not sent."
 internal const val SECRET_STAGE_NOT_CONNECTED = "Could not secure the secret: not connected to its server."
@@ -96,6 +98,10 @@ class MultibotConnection internal constructor(
     private val watchers = ConcurrentHashMap<String, Channel<MultibotProtocol.Event>>()
     private val voiceTurns = ConcurrentHashMap<String, CompletableDeferred<MultibotProtocol.Event.VoiceTurnReply>>()
     private val secretStages = ConcurrentHashMap<String, CompletableDeferred<List<StagedSecretRef>>>()
+    private val usageReads = ConcurrentHashMap.newKeySet<CompletableDeferred<MultibotProtocol.Event.UsageLimits>>()
+    private val linkIds = AtomicLong()
+    private val _activeLink = MutableStateFlow<Long?>(null)
+    val activeLink: StateFlow<Long?> = _activeLink.asStateFlow()
     private val _directory = MutableSharedFlow<MultibotProtocol.Event>(extraBufferCapacity = 32)
     val directory: SharedFlow<MultibotProtocol.Event> = _directory.asSharedFlow()
     private val _bridges = MutableStateFlow<List<MultibotProtocol.BridgeMachineInfo>?>(null)
@@ -142,11 +148,13 @@ class MultibotConnection internal constructor(
                 if (transport === link) {
                     transport = null
                     daemonVersion = null
+                    _activeLink.value = null
                     _bridges.value = null
                     pending?.result?.completeExceptionally(failure)
                     watchers.values.forEach { it.close(failure) }
                     val voiceFailure = if (failure is MultibotDisconnected) failure else MultibotDisconnected("Multibot disconnected. Reconnecting", failure)
                     failVoiceTurns(voiceFailure)
+                    failUsageReads(voiceFailure)
                     failSecretStages(SecretStageFailed(SECRET_STAGE_NOT_CONNECTED))
                     _failure.emit(failure)
                 }
@@ -159,12 +167,16 @@ class MultibotConnection internal constructor(
             write(link, MultibotProtocol.Request.Hello("android", bridgeMachines = bridgeMachines))
             val ack = withTimeout(timeoutMs) { hello.await() } as MultibotProtocol.Event.HelloAck
             MultibotProtocol.validateHelloAck(ack).getOrThrow()
-            if (transport === link) daemonVersion = ack.daemonVersion
+            if (transport === link) {
+                daemonVersion = ack.daemonVersion
+                _activeLink.value = linkIds.incrementAndGet()
+            }
             link
         } catch (failure: Exception) {
             if (transport === link) {
                 transport = null
                 daemonVersion = null
+                _activeLink.value = null
                 _bridges.value = null
             }
             withContext(NonCancellable) { runCatching { link.close() } }
@@ -183,6 +195,10 @@ class MultibotConnection internal constructor(
 
     private fun failVoiceTurns(failure: Throwable) {
         for (key in voiceTurns.keys.toList()) voiceTurns.remove(key)?.completeExceptionally(failure)
+    }
+
+    private fun failUsageReads(failure: Throwable) {
+        for (read in usageReads.toList()) if (usageReads.remove(read)) read.completeExceptionally(failure)
     }
 
     private fun failSecretStages(failure: Throwable) {
@@ -212,6 +228,11 @@ class MultibotConnection internal constructor(
             voiceTurns.remove(event.requestId)?.complete(event)
             return
         }
+        if (event is MultibotProtocol.Event.UsageLimits) {
+            _directory.emit(event)
+            for (read in usageReads.toList()) if (usageReads.remove(read)) read.complete(event)
+            return
+        }
         val waiter = pending
         if (event is MultibotProtocol.Event.Error) {
             val notice = formatDaemonErrorNotice(hostLabel, daemonVersion, appVersion, event.code, event.message)
@@ -219,6 +240,13 @@ class MultibotConnection internal constructor(
             if (rejectedRequestVariant(event.code, event.message) == VOICE_TURN_VARIANT) {
                 failVoiceTurns(failure)
                 return
+            }
+            when (rejectedRequestVariant(event.code, event.message)) {
+                GET_USAGE_LIMITS_VARIANT -> {
+                    failUsageReads(failure)
+                    return
+                }
+                SET_AGENT_USAGE_LIMITS_VARIANT -> return
             }
             if (waiter != null) waiter.result.completeExceptionally(failure)
             return
@@ -438,6 +466,27 @@ class MultibotConnection internal constructor(
         }
     }
 
+    private fun activeTransport(): MultibotTransport =
+        transport?.takeIf { _activeLink.value != null } ?: throw MultibotDisconnected("Multibot is not connected")
+
+    suspend fun requestUsageLimits(
+        refresh: Boolean = false,
+        timeoutMs: Long = USAGE_LIMITS_TIMEOUT_MS,
+    ): MultibotProtocol.Event.UsageLimits {
+        val read = CompletableDeferred<MultibotProtocol.Event.UsageLimits>()
+        usageReads.add(read)
+        try {
+            write(activeTransport(), MultibotProtocol.Request.GetUsageLimits(refresh))
+            return withTimeoutOrNull(timeoutMs) { read.await() }
+                ?: throw java.io.IOException("$hostLabel did not send its usage limits in time.")
+        } finally {
+            usageReads.remove(read)
+        }
+    }
+
+    suspend fun setAgentUsageLimitsVisible(enabled: Boolean) =
+        write(activeTransport(), MultibotProtocol.Request.SetAgentUsageLimitsVisible(enabled))
+
     suspend fun saveVoiceTranscript(
         sessionId: String,
         sessionTitle: String,
@@ -619,11 +668,13 @@ class MultibotConnection internal constructor(
         val link = transport
         transport = null
         daemonVersion = null
+        _activeLink.value = null
         _bridges.value = null
         val failure = MultibotDisconnected("Multibot disconnected. Reconnecting")
         pending?.result?.completeExceptionally(failure)
         watchers.values.forEach { it.close(failure) }
         failVoiceTurns(failure)
+        failUsageReads(failure)
         failSecretStages(SecretStageFailed(SECRET_STAGE_NOT_CONNECTED))
         withContext(NonCancellable) { runCatching { link?.close() } }
     }

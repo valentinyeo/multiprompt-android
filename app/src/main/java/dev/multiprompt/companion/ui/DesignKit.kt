@@ -587,11 +587,11 @@ internal fun KitDivider(modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun KitUsageBar(fraction: Float?, modifier: Modifier = Modifier) {
+internal fun KitUsageBar(fraction: Float?, modifier: Modifier = Modifier, color: Color = Kit.Text) {
     val fill = fraction?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
     Box(modifier.fillMaxWidth().height(8.dp).clip(Kit.PillShape).background(Kit.Outline)) {
         if (fill != null && fill > 0f) {
-            Box(Modifier.fillMaxWidth(fill).height(8.dp).background(Kit.Text))
+            Box(Modifier.fillMaxWidth(fill).height(8.dp).background(color, Kit.PillShape))
         }
     }
 }

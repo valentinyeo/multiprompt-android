@@ -444,6 +444,14 @@ fun MultipromptApp(viewModel: MainViewModel) {
                 onSendSummary = viewModel::sendVoiceCallSummary,
                 modifier = Modifier.align(Alignment.TopCenter),
             )
+            if (state.usageLimitsVisible) {
+                UsageLimitsSheet(
+                    state = state,
+                    onRefresh = { viewModel.refreshUsageLimits(forceRefresh = true) },
+                    onSetAllowAgents = viewModel::setAllowAgentUsageLimits,
+                    onDismiss = viewModel::dismissUsageLimits,
+                )
+            }
             if (state.signedIn) state.pendingDevice?.let { device ->
                 DeviceApprovalPrompt(
                     device = device,
@@ -593,6 +601,7 @@ private fun AppScreens(
             restartIdleChats = viewModel::restartIdleChats,
             arrangeSplits = { viewModel.closeReader(); inboxRequest = InboxRequest.ARRANGE_SPLITS },
             aiUsage = { viewModel.closeReader(); viewModel.showAiUsage() },
+            usageLimits = viewModel::showUsageLimits,
             releaseNotes = viewModel::openReleaseNotes,
             account = PaletteAccount(
                 signedIn = state.signedIn,
@@ -875,6 +884,7 @@ private fun AppScreens(
                     onManageHosts = { hostsOpen = true },
                     onShowAiUsage = viewModel::showAiUsage,
                     onDismissAiUsage = viewModel::dismissAiUsage,
+                    onShowUsageLimits = viewModel::showUsageLimits,
                 )
                 AppSection.UPDATE -> UpdateScreen(
                     state = updateState,
@@ -1687,6 +1697,7 @@ internal fun SessionsScreen(
     onUngroup: (String, Boolean) -> String? = { _, _ -> null },
     onShowAiUsage: () -> Unit = {},
     onDismissAiUsage: () -> Unit = {},
+    onShowUsageLimits: () -> Unit = {},
     onRestartIdleChats: () -> Unit = {},
     onSetPinned: (TmuxSession, Boolean) -> Unit = { _, _ -> },
     sessionListState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
@@ -1960,6 +1971,7 @@ internal fun SessionsScreen(
                                 onClick = { voiceSettingsOpen = true },
                             )
                         }
+                        KitListRow("Usage limits", onClick = onShowUsageLimits)
                         KitListRow("Update", onClick = { settingsPage = SettingsPage.HIDDEN; onSelectSection(AppSection.UPDATE) })
                     }
                     state.accountError?.let { error ->
@@ -2204,6 +2216,7 @@ internal fun SessionsScreen(
                         },
                         restartIdleChats = onRestartIdleChats,
                         aiUsage = onShowAiUsage,
+                        usageLimits = onShowUsageLimits,
                         releaseNotes = onReleaseNotes,
                         account = PaletteAccount(signedIn, onSignIn, onSignOut),
                         theme = appTheme,
@@ -2701,6 +2714,7 @@ internal fun SessionsScreen(
                                 restartIdleChats = onRestartIdleChats,
                                 arrangeSplits = { splitOrderDialogVisible = true },
                                 aiUsage = onShowAiUsage,
+                                usageLimits = onShowUsageLimits,
                                 releaseNotes = onReleaseNotes,
                                 account = PaletteAccount(signedIn, onSignIn, onSignOut),
                                 theme = appTheme,
@@ -4181,9 +4195,15 @@ internal fun ReaderScreen(
             }
         }
     }
-    val composerSkills = remember(pillSkills, shellSession) { NativeSkills.withSecretCommand(pillSkills, shellSession) }
-    val pickerSkills = remember(pillSkills, reader.nativeSkills, session.isMultibot, shellSession) {
-        NativeSkills.withSecretCommand(if (session.isMultibot) pillSkills else reader.nativeSkills, shellSession)
+    val usageLimitsAgent = if (shellSession) "shell" else session.multibotAgent
+    val composerSkills = remember(pillSkills, shellSession, usageLimitsAgent) {
+        NativeSkills.withUsageLimitsCommand(NativeSkills.withSecretCommand(pillSkills, shellSession), usageLimitsAgent)
+    }
+    val pickerSkills = remember(pillSkills, reader.nativeSkills, session.isMultibot, shellSession, usageLimitsAgent) {
+        NativeSkills.withUsageLimitsCommand(
+            NativeSkills.withSecretCommand(if (session.isMultibot) pillSkills else reader.nativeSkills, shellSession),
+            usageLimitsAgent,
+        )
     }
     var mentionPicks by remember(connection) { mutableStateOf(emptyList<MentionChat>()) }
     var dictationBefore by remember(connection) { mutableStateOf(DictationDraft.captured("")) }
@@ -4765,6 +4785,12 @@ internal fun ReaderScreen(
     val sendSecurely: (String) -> Unit = { draftText ->
         val command = parseSecretSlashCommand(draftText)
         when {
+            !shellSession && NativeSkills.isUsageLimitsCommand(draftText) -> {
+                terminalCommandNotice = null
+                editingMessageId = null
+                setPrompt("")
+                screenPalette.usageLimits()
+            }
             command != null && shellSession -> terminalCommandNotice = SECRET_SHELL_NOTICE
             command is SecretSlashCommand.Stage -> {
                 setPrompt("")
@@ -7367,7 +7393,7 @@ private fun NativeSkillPicker(
             }
         } else {
             if (error != null) ComposerListNote(error, onClick = onRetry)
-            else if (loading && skills.all { it == NativeSkills.secretCommand || it.description == MultibotFork.DESCRIPTION }) ComposerListNote("Loading session skills…")
+            else if (loading && skills.all { it in NativeSkills.appCommands || it.description == MultibotFork.DESCRIPTION }) ComposerListNote("Loading session skills…")
             skills.forEach { skill ->
                 Column(
                     Modifier.fillMaxWidth().heightIn(min = Kit.RowHeight).clickable(role = Role.Button) { onSelect(skill) }

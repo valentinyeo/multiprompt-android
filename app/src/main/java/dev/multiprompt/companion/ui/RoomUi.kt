@@ -2,6 +2,7 @@ package dev.multiprompt.companion.ui
 
 import dev.multiprompt.companion.reader.MentionChat
 import dev.multiprompt.companion.room.roomShowsMentions
+import dev.multiprompt.companion.skills.NativeSkills
 import dev.multiprompt.companion.dictation.DeepgramDictation
 import dev.multiprompt.companion.dictation.DictationState
 import dev.multiprompt.companion.dictation.DictationStatus
@@ -292,7 +293,12 @@ internal fun RoomScreen(
     val sendEnabled = draft.text.isNotBlank() && !sending
     val submit = {
         val text = draft.text.trim()
-        if (text.isNotEmpty() && !sending) onSend(text)
+        if (palette != null && NativeSkills.isUsageLimitsCommand(text)) {
+            draft = TextFieldValue("")
+            palette.usageLimits()
+        } else if (text.isNotEmpty() && !sending) {
+            onSend(text)
+        }
     }
     androidx.activity.compose.BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize()) {

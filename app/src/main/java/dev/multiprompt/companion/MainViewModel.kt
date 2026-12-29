@@ -90,6 +90,7 @@ import dev.multiprompt.companion.reader.SECRET_STAGE_NOT_CONNECTED
 import dev.multiprompt.companion.reader.SecretInput
 import dev.multiprompt.companion.reader.SecretStageFailed
 import dev.multiprompt.companion.reader.StagedSecretRef
+import dev.multiprompt.companion.reader.ProviderQuotaSnapshot
 import dev.multiprompt.companion.reader.hubVersionNotice
 import dev.multiprompt.companion.reader.userMessage
 import dev.multiprompt.companion.reader.ReaderStatus
@@ -262,6 +263,11 @@ data class AppUiState(
     val etaAccuracyLoading: Boolean = false,
     val etaAccuracyError: String? = null,
     val aiUsage: AiUsageState? = null,
+    val usageLimitsVisible: Boolean = false,
+    val allowAgentUsageLimits: Boolean = false,
+    val usageLimitsByHost: Map<String, List<ProviderQuotaSnapshot>> = emptyMap(),
+    val usageLimitsPendingHosts: Set<String> = emptySet(),
+    val usageLimitsNotices: Map<String, String> = emptyMap(),
     val newestSessionsAtBottom: Boolean = true,
     val allSplitOnRight: Boolean = true,
     val collapsedSectionKeys: Set<String> = emptySet(),
@@ -466,6 +472,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             newestSessionsAtBottom = sessionReads.newestSessionsAtBottom(),
             pinnedSessionKeys = pinnedChats.load(),
             allSplitOnRight = sessionReads.allSplitOnRight(),
+            allowAgentUsageLimits = sessionReads.allowAgentUsageLimits(),
             collapsedSectionKeys = sessionReads.collapsedInboxSections(),
             readerDefaultFontScale = sessionReads.readerDefaultFontScale(),
             readerTechnicalMode = sessionReads.readerTechnicalMode(),
@@ -525,6 +532,88 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (current.hosts.none { it.id == hostId }) current
             else current.copy(multibotCliVersions = current.multibotCliVersions + (hostId to event.cliVersions))
         }
+    }
+
+    private val usageLimitsJobs = mutableMapOf<String, kotlinx.coroutines.Job>()
+
+    private fun AppUiState.withoutUsageLimits(hostIds: Set<String>): AppUiState = copy(
+        usageLimitsByHost = usageLimitsByHost - hostIds,
+        usageLimitsPendingHosts = usageLimitsPendingHosts - hostIds,
+        usageLimitsNotices = usageLimitsNotices - hostIds,
+    )
+
+    private fun forgetUsageLimits(hostId: String) {
+        usageLimitsJobs.remove(hostId)?.cancel()
+        _state.update { it.withoutUsageLimits(setOf(hostId)) }
+    }
+
+    private fun recordUsageLimits(hostId: String, event: MultibotProtocol.Event.UsageLimits) {
+        _state.update { current ->
+            if (current.hosts.none { it.id == hostId }) current
+            else current.withoutUsageLimits(setOf(hostId)).copy(usageLimitsByHost = current.usageLimitsByHost + (hostId to event.snapshots))
+        }
+    }
+
+    private fun requestUsageLimits(hostId: String, connection: MultibotConnection, forceRefresh: Boolean) {
+        usageLimitsJobs.remove(hostId)?.cancel()
+        _state.update {
+            it.copy(usageLimitsPendingHosts = it.usageLimitsPendingHosts + hostId, usageLimitsNotices = it.usageLimitsNotices - hostId)
+        }
+        usageLimitsJobs[hostId] = viewModelScope.launch {
+            try {
+                recordUsageLimits(hostId, connection.requestUsageLimits(forceRefresh))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                val notice = failure.userMessage() ?: "Could not read usage limits"
+                _state.update {
+                    it.copy(usageLimitsPendingHosts = it.usageLimitsPendingHosts - hostId, usageLimitsNotices = it.usageLimitsNotices + (hostId to notice))
+                }
+            }
+        }
+    }
+
+    private fun sendAgentUsageLimitsVisible(connection: MultibotConnection, enabled: Boolean) {
+        viewModelScope.launch {
+            try {
+                connection.setAgentUsageLimitsVisible(enabled)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.i("UsageLimits", "agent visibility not sent: ${failure.message}")
+            }
+        }
+    }
+
+    private fun connectedMultibotHosts(): List<Pair<String, MultibotConnection>> = _state.value.hosts.mapNotNull { host ->
+        val connection = multibotConnections[host.id]?.second ?: return@mapNotNull null
+        if (host.backend == HostBackend.MULTIBOT && connection.activeLink.value != null) host.id to connection else null
+    }
+
+    private fun usageLimitsLinkChanged(hostId: String, connection: MultibotConnection, connected: Boolean) {
+        forgetUsageLimits(hostId)
+        if (!connected) return
+        if (_state.value.allowAgentUsageLimits) sendAgentUsageLimitsVisible(connection, true)
+        if (_state.value.usageLimitsVisible) requestUsageLimits(hostId, connection, forceRefresh = false)
+    }
+
+    fun refreshUsageLimits(forceRefresh: Boolean) {
+        connectedMultibotHosts().forEach { (hostId, connection) -> requestUsageLimits(hostId, connection, forceRefresh) }
+    }
+
+    fun showUsageLimits() {
+        _state.update { it.copy(usageLimitsVisible = true) }
+        refreshUsageLimits(forceRefresh = false)
+    }
+
+    fun dismissUsageLimits() {
+        _state.update { it.copy(usageLimitsVisible = false) }
+    }
+
+    fun setAllowAgentUsageLimits(enabled: Boolean) {
+        sessionReads.setAllowAgentUsageLimits(enabled)
+        _state.update { it.copy(allowAgentUsageLimits = enabled) }
+        connectedMultibotHosts().forEach { (_, connection) -> sendAgentUsageLimitsVisible(connection, enabled) }
     }
 
     private fun otherHostGitRemotes(hostId: String): Map<String, String> =
@@ -824,6 +913,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         connection.directory.collect { event ->
                             if (event is MultibotProtocol.Event.ProjectDirs) { recordProjectDirs(host.id, event); return@collect }
                             if (event is MultibotProtocol.Event.Harnesses) { recordCliVersions(host.id, event); return@collect }
+                            if (event is MultibotProtocol.Event.UsageLimits) { recordUsageLimits(host.id, event); return@collect }
                             if (event is MultibotProtocol.Event.BridgeMachines) return@collect
                             val previous = _state.value.sessions.filter { it.hostId == host.id }
                             val sessions = MultibotDirectory.sessions(previous, event, host.id)
@@ -856,6 +946,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val rooms = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                         connection.rooms.collect { applyRoomEvent(host.id, it) }
                     }
+                    val usageLimits = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                        connection.activeLink.collect { usageLimitsLinkChanged(host.id, connection, it != null) }
+                    }
                     try {
                         connection.watchDirectory()
                         _state.update { current ->
@@ -864,7 +957,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         refreshRoomsOn(host)
                         launch { runCatching { connection.listHarnessesCatalog() } }
                         kotlinx.coroutines.awaitCancellation()
-                    } finally { directory.cancel(); failures.cancel(); rooms.cancel(); bridges.cancel() }
+                    } finally { directory.cancel(); failures.cancel(); rooms.cancel(); bridges.cancel(); usageLimits.cancel() }
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
@@ -873,6 +966,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (!quiet && _state.value.hosts.any { it.id == host.id }) _state.update { it.copy(hostErrors = it.hostErrors + (host.id to (failure.userMessage() ?: "Multibot daemon disconnected"))) }
                 delay(3_000)
             } finally {
+                forgetUsageLimits(host.id)
                 withContext(kotlinx.coroutines.NonCancellable) { kotlinx.coroutines.withTimeoutOrNull(2_000) { runCatching { connection.unwatchDirectory() } } }
             }
         }
@@ -947,7 +1041,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             pendingHostKeys = state.pendingHostKeys - removedIds,
             rooms = state.rooms.filterNot { it.hostId in removedIds },
             sessionActionError = closedLabel?.let { "$it disconnected, so its chat was closed" } ?: state.sessionActionError,
-        )
+        ).withoutUsageLimits(removedIds)
     }
 
     fun setInboxVisible(visible: Boolean) {
@@ -1350,7 +1444,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 dissolvedSessions = it.dissolvedSessions.filterNot { session -> session.hostId == host.id },
                 rooms = it.rooms.filterNot { room -> room.hostId == host.id },
                 pendingHostKeys = it.pendingHostKeys - host.id,
-            ).let { next ->
+            ).withoutUsageLimits(setOf(host.id)).let { next ->
                 next.copy(selectedWorkspaceId = if (it.selectedWorkspaceId in next.visibleWorkspaceSplitIds) it.selectedWorkspaceId else next.visibleWorkspaceSplitIds.first())
             }
         }

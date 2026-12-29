@@ -9,6 +9,7 @@ Dispatch `verify.yml` with `feature=multibot-reader.md` for the daemon-backed re
 - The composer: Send, Stop while working, queued messages and cancel, `@` mentions and `/` skills.
 - Session actions: rename, favourite, archive and restore, search in chat, fork, terminal fallback.
 - Fork: `/fork [title]` in the composer or `Fork chat` in Session actions opens a new chat from the last finished reply. The source chat stays as it was. Offered on Multibot agent chats, never on shells.
+- Usage limits: `/usage-limits` in the composer, `Usage limits` in Session actions, or Settings opens the pooled 5-hour and weekly sheet. The command is never sent to the agent.
 
 ## How to get to it (user POV)
 
