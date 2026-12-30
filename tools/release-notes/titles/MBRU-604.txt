@@ -1,0 +1,1 @@
+Turn off sidebar groups for one flat list, and switch to All chats from the command menu

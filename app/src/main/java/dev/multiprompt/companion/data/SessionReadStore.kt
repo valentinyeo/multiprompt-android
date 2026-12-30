@@ -334,6 +334,12 @@ class SessionReadStore(context: Context) {
         preferences.edit().putBoolean(FOLD_OLD_BACKGROUND_UPDATES, enabled).apply()
     }
 
+    fun showSidebarGroups(): Boolean = preferences.getBoolean(SHOW_SIDEBAR_GROUPS, true)
+
+    fun setShowSidebarGroups(show: Boolean) {
+        preferences.edit().putBoolean(SHOW_SIDEBAR_GROUPS, show).apply()
+    }
+
     fun shellFontSize(): Float? = preferences.getFloat(SHELL_FONT_SIZE, 0f)
         .takeIf { it.isFinite() && it > 0f }
         ?.coerceIn(8f, 28f)
@@ -636,6 +642,7 @@ class SessionReadStore(context: Context) {
         private const val READER_DEFAULT_FONT_SCALE = "reader_default_font_scale"
         private const val READER_TECHNICAL_MODE = "reader_technical_mode"
         private const val FOLD_OLD_BACKGROUND_UPDATES = "fold_old_background_updates"
+        private const val SHOW_SIDEBAR_GROUPS = "show_sidebar_groups"
         private const val SHELL_FONT_SIZE = "shell_font_size"
         private const val APP_THEME = "app_theme"
         private const val SUNLIGHT_MODE = "sunlight_mode"

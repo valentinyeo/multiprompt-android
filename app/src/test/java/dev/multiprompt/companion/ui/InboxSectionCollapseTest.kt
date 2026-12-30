@@ -231,4 +231,30 @@ class InboxSectionCollapseTest {
         compose.onNodeWithText("RECENTS").assertDoesNotExist()
         assertRows("alpha", "beta", "gamma")
     }
+
+    @Test
+    fun hidingGroupsShowsEveryChatAndShowingThemRestoresTheCollapsedGroup() {
+        val layout = state.value.accountLayout
+        state.value = state.value.copy(
+            showSidebarGroups = false,
+            collapsedSectionKeys = setOf("group:Runners", SessionGroups.RECENTS_KEY, SessionGroups.PINNED_KEY),
+        )
+        render()
+        listOf("PINNED", "PINNED · 1", "RECENTS", "RECENTS · 2", "RUNNERS", "RUNNERS · 1").forEach {
+            compose.onNodeWithText(it).assertDoesNotExist()
+        }
+        assertRows("alpha", "beta", "gamma")
+
+        compose.runOnIdle { state.value = state.value.copy(pinnedSessionKeys = emptyList()) }
+        compose.waitForIdle()
+        compose.onNodeWithText("PINNED").assertDoesNotExist()
+        compose.onNodeWithText("RECENTS").assertDoesNotExist()
+        assertRows("alpha", "beta", "gamma")
+
+        compose.runOnIdle { state.value = state.value.copy(showSidebarGroups = true, collapsedSectionKeys = setOf("group:Runners")) }
+        compose.waitForIdle()
+        compose.onNodeWithText("RUNNERS · 1").assertIsDisplayed()
+        assertRows("beta", "gamma")
+        assertEquals(layout, state.value.accountLayout)
+    }
 }
