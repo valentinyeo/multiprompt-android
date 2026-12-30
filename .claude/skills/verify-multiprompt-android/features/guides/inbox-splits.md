@@ -6,6 +6,7 @@ Dispatch `verify.yml` with `feature=inbox-reminders.md` for bucket switching and
 
 - Bucket tabs: OPEN, WAITING and ARCHIVE, plus DISSOLVED for sessions the host retired.
 - Splits: Frequent and Favorites, shown as extra tabs in front of the workspace splits.
+- Sidebar groups: with `Show sidebar groups` off in Settings or the command palette, every split is one flat list; `Pinned` and `Recents` headings stay only while a chat is pinned, and never in All. Saved groups are kept and return when it is back on. `Switch to All workspace` in the palette opens the All split.
 - Per-row affordances: Draft label, waiting question, bookmark dot, reminder chip.
 - The inbox menu: Refresh, Session list actions, Settings and the reminder presets.
 

@@ -274,6 +274,7 @@ data class AppUiState(
     val readerDefaultFontScale: Float = 1f,
     val readerTechnicalMode: Boolean = false,
     val foldOldBackgroundUpdates: Boolean = true,
+    val showSidebarGroups: Boolean = true,
     val shellFontSize: Float? = null,
     val appTheme: AppTheme = AppTheme.SYSTEM,
     val waitingIdleObservations: Map<String, Int> = emptyMap(),
@@ -478,6 +479,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             readerDefaultFontScale = sessionReads.readerDefaultFontScale(),
             readerTechnicalMode = sessionReads.readerTechnicalMode(),
             foldOldBackgroundUpdates = sessionReads.foldOldBackgroundUpdates(),
+            showSidebarGroups = sessionReads.showSidebarGroups(),
             shellFontSize = sessionReads.shellFontSize(),
             appTheme = sessionReads.appTheme(),
             sessionBucket = SessionBucket.entries.firstOrNull { it.name == sessionReads.sessionBucket() } ?: SessionBucket.OPEN,
@@ -1262,6 +1264,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setFoldOldBackgroundUpdates(enabled: Boolean) {
         sessionReads.setFoldOldBackgroundUpdates(enabled)
         _state.update { it.copy(foldOldBackgroundUpdates = enabled) }
+    }
+
+    fun setShowSidebarGroups(show: Boolean) {
+        sessionReads.setShowSidebarGroups(show)
+        _state.update { it.copy(showSidebarGroups = show) }
     }
 
     fun setShellFontSize(size: Float) {

@@ -617,6 +617,20 @@ private fun AppScreens(
                 viewModel.setFoldOldBackgroundUpdates(fold)
                 announceFoldUpdates(context, fold)
             },
+            showSidebarGroups = state.showSidebarGroups,
+            toggleSidebarGroups = {
+                val show = !state.showSidebarGroups
+                viewModel.setShowSidebarGroups(show)
+                announceSidebarGroups(context, show)
+            },
+            switchToAll = {
+                switchToAllWorkspace(context, state) { split ->
+                    viewModel.closeReader()
+                    viewModel.selectWorkspace(split)
+                    viewModel.select(AppSection.SESSIONS)
+                    inboxRequest = InboxRequest.CLEAR_SEARCH
+                }
+            },
         )
         val voiceTranscriptReceipts by viewModel.voiceTranscripts.bySession.collectAsState()
         ReaderScreen(
@@ -874,6 +888,7 @@ private fun AppScreens(
                     onSetNewestSessionsAtBottom = viewModel::setNewestSessionsAtBottom,
                     onSetAllSplitOnRight = viewModel::setAllSplitOnRight,
                     onSetFoldOldBackgroundUpdates = viewModel::setFoldOldBackgroundUpdates,
+                    onSetShowSidebarGroups = viewModel::setShowSidebarGroups,
                     onToggleSection = viewModel::toggleInboxSection,
                     onSetSessionListSetting = viewModel::setSessionListSetting,
                     onSetWorkspaceColor = viewModel::setAccountWorkspaceColor,
@@ -1625,7 +1640,7 @@ internal fun NewSessionRecentScreen(
 
 private enum class SettingsPage { HIDDEN, PREFERENCES, MAPPING }
 
-internal enum class InboxRequest { NEW_ROOM, NEW_WORKSPACE, SETTINGS, ARRANGE_SPLITS }
+internal enum class InboxRequest { NEW_ROOM, NEW_WORKSPACE, SETTINGS, ARRANGE_SPLITS, CLEAR_SEARCH }
 
 internal fun bucketTitle(bucket: SessionBucket): String = when (bucket) {
     SessionBucket.OPEN -> "Inbox"
@@ -1715,6 +1730,7 @@ internal fun SessionsScreen(
     voiceCallActive: Boolean = false,
     onToggleVoiceCall: (() -> Unit)? = null,
     onSetFoldOldBackgroundUpdates: (Boolean) -> Unit = {},
+    onSetShowSidebarGroups: (Boolean) -> Unit = {},
 ) = MultipromptTheme(
     sunlight = when (appTheme) {
         AppTheme.SYSTEM -> !isSystemInDarkTheme()
@@ -1762,6 +1778,10 @@ internal fun SessionsScreen(
             }
             InboxRequest.SETTINGS -> settingsPage = SettingsPage.PREFERENCES
             InboxRequest.ARRANGE_SPLITS -> splitOrderDialogVisible = true
+            InboxRequest.CLEAR_SEARCH -> {
+                searchQuery = ""
+                searchVisible = false
+            }
             null -> Unit
         }
         if (inboxRequest != null) onInboxRequestHandled()
@@ -2045,6 +2065,21 @@ internal fun SessionsScreen(
                                 Modifier.semantics { contentDescription = FOLD_UPDATES_LABEL },
                             )
                         }
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = Kit.RowHeight).padding(horizontal = Kit.SideChange, vertical = Kit.ControlGap),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Kit.ScreenEdge),
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(SIDEBAR_GROUPS_LABEL, style = Kit.Body, color = Kit.Text)
+                                Text(SIDEBAR_GROUPS_DETAIL, style = Kit.Hint, color = Kit.TextMuted)
+                            }
+                            KitToggle(
+                                state.showSidebarGroups,
+                                onSetShowSidebarGroups,
+                                Modifier.semantics { contentDescription = SIDEBAR_GROUPS_LABEL },
+                            )
+                        }
                     }
                     if (state.activeWorkspaces.isNotEmpty()) {
                         KitListGroup {
@@ -2251,6 +2286,21 @@ internal fun SessionsScreen(
                             val fold = !state.foldOldBackgroundUpdates
                             onSetFoldOldBackgroundUpdates(fold)
                             announceFoldUpdates(context, fold)
+                        },
+                        showSidebarGroups = state.showSidebarGroups,
+                        toggleSidebarGroups = {
+                            val show = !state.showSidebarGroups
+                            onSetShowSidebarGroups(show)
+                            announceSidebarGroups(context, show)
+                        },
+                        switchToAll = {
+                            switchToAllWorkspace(context, state) { split ->
+                                openRoom = null
+                                onCloseRoom()
+                                searchQuery = ""
+                                searchVisible = false
+                                onSelectWorkspace(split)
+                            }
                         },
                     ),
                     onRefresh = {
@@ -2556,15 +2606,17 @@ internal fun SessionsScreen(
     val pinnedSessions = if (inboxPinnedKeys.isEmpty()) emptyList() else visibleSessions.filter {
         SessionReadStore.key(it.hostId, it.name) in inboxPinnedKeys
     }
-    val sessionGroups = remember(visibleSessions, state.accountLayout, state.accountHosts, state.selectedWorkspaceId, pinnedSessions, reversedSessions, searching) {
-        if (searching) listOfNotNull(SessionGroup(null, visibleSessions).takeIf { visibleSessions.isNotEmpty() }) else SessionGroups.withPinned(
-            SessionGroups.split(visibleSessions, state.accountLayout?.groupOrder?.let { if (reversedSessions) it.asReversed() else it }) { session ->
-                val tab = state.accountLayout?.let { AccountHostMap.tabFor(session, it, state.accountHosts) }
-                tab?.groupIn(state.selectedWorkspaceId == FAVORITES_SPLIT_ID)
-            },
-            pinnedSessions,
-            reversedSessions,
-        )
+    val sessionGroups = remember(visibleSessions, state.accountLayout, state.accountHosts, state.selectedWorkspaceId, pinnedSessions, reversedSessions, searching, state.showSidebarGroups) {
+        if (searching) listOfNotNull(SessionGroup(null, visibleSessions).takeIf { visibleSessions.isNotEmpty() }) else SessionGroups.sections(
+            items = visibleSessions,
+            pinned = if (state.showSidebarGroups || state.selectedWorkspaceId != null) pinnedSessions else emptyList(),
+            order = state.accountLayout?.groupOrder?.let { if (reversedSessions) it.asReversed() else it },
+            showGroups = state.showSidebarGroups,
+            atEnd = reversedSessions,
+        ) { session ->
+            val tab = state.accountLayout?.let { AccountHostMap.tabFor(session, it, state.accountHosts) }
+            tab?.groupIn(state.selectedWorkspaceId == FAVORITES_SPLIT_ID)
+        }
     }
     val inboxGroups = remember(sessionGroups, rooms, reversedSessions) {
         InboxTimeline.interleaveGroups(sessionGroups, rooms, reversedSessions)
@@ -2624,6 +2676,7 @@ internal fun SessionsScreen(
     val listOpenSession = state.readerSession?.let { SessionReadStore.key(it.hostId, it.name) }
     val listSignedIn = state.signedIn
     val listBucket = state.sessionBucket
+    val listShowGroups = state.showSidebarGroups
     val listFavorites = state.selectedWorkspaceId == FAVORITES_SPLIT_ID
     val listDissolved = remember(visibleDissolvedSessions) { visibleDissolvedSessions }
     val listEmpty = visibleSessions.isEmpty() && rooms.isEmpty() && listWorkspaceMatches.isEmpty() && listDissolved.isEmpty() && !state.refreshing
@@ -2755,6 +2808,20 @@ internal fun SessionsScreen(
                                     val fold = !state.foldOldBackgroundUpdates
                                     onSetFoldOldBackgroundUpdates(fold)
                                     announceFoldUpdates(context, fold)
+                                },
+                                showSidebarGroups = state.showSidebarGroups,
+                                toggleSidebarGroups = {
+                                    val show = !state.showSidebarGroups
+                                    onSetShowSidebarGroups(show)
+                                    announceSidebarGroups(context, show)
+                                },
+                                switchToAll = {
+                                    switchToAllWorkspace(context, state) { split ->
+                                        searchQuery = ""
+                                        searchVisible = false
+                                        focusManager.clearFocus()
+                                        onSelectWorkspace(split)
+                                    }
                                 },
                             ),
                         )
@@ -3062,7 +3129,7 @@ internal fun SessionsScreen(
                                 onDissolve = { onDissolve(session) },
                                 onEnd = { endPromptSession = session },
                                 onForget = { onForgetSession(session) },
-                                onMoveToGroup = if (tab != null && listSignedIn) ({ groupMoveTarget = tab }) else null,
+                                onMoveToGroup = if (tab != null && listSignedIn) ({ if (listShowGroups) groupMoveTarget = tab else announceSidebarGroupsOff(context) }) else null,
                                 inFavoritesView = listFavorites,
                                 searchCue = searchCue,
                             )

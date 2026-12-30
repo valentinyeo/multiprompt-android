@@ -131,4 +131,37 @@ class SessionGroupsTest {
         assertEquals(setOf("recents", SessionGroups.PINNED_KEY), once)
         assertEquals(setOf("recents"), SessionGroups.toggle(once, SessionGroups.PINNED_KEY))
     }
+
+    private fun sections(showGroups: Boolean, pinned: List<String> = emptyList(), atEnd: Boolean = false) =
+        SessionGroups.sections(listOf("r1", "lead", "r2", "d1"), pinned, listOf("Design", "Runners"), showGroups, atEnd) { groups[it] }
+
+    @Test fun hiddenGroupsWithoutPinsAreOneFlatListThatNothingCollapses() {
+        val flat = sections(showGroups = false)
+
+        assertEquals(listOf(SessionGroup(null, listOf("r1", "lead", "r2", "d1"))), flat)
+        assertEquals(listOf<String?>(null), flat.map { SessionGroups.heading(it, flat) })
+        val keys = setOf(SessionGroups.RECENTS_KEY, SessionGroups.PINNED_KEY, "group:Runners", "group:Design")
+        assertEquals(listOf(false), flat.map { SessionGroups.collapsed(it, flat, keys) })
+        assertEquals(
+            emptyList<SessionGroup<String>>(),
+            SessionGroups.sections(emptyList<String>(), emptyList(), null, showGroups = false, atEnd = false) { null },
+        )
+    }
+
+    @Test fun hiddenGroupsKeepPinnedApartFromRecentsAndComeBackWhenShown() {
+        val flat = sections(showGroups = false, pinned = listOf("r2"))
+
+        assertEquals(
+            listOf(SessionGroup("Pinned", listOf("r2"), pinned = true), SessionGroup(null, listOf("r1", "lead", "d1"))),
+            flat,
+        )
+        assertEquals(listOf<String?>("Pinned", "Recents"), flat.map { SessionGroups.heading(it, flat) })
+        assertEquals(listOf<String?>(null, null), flat.map { SessionGroups.renameTarget(it) })
+        assertEquals(listOf(false, false), flat.map { SessionGroups.collapsed(it, flat, setOf("group:Runners", "group:Design")) })
+        assertEquals(flat.reversed(), sections(showGroups = false, pinned = listOf("r2"), atEnd = true))
+
+        val shown = sections(showGroups = true, pinned = listOf("r2"))
+        assertEquals(listOf<String?>("Pinned", "Recents", "Design", "Runners"), shown.map { SessionGroups.heading(it, shown) })
+        assertEquals(listOf(listOf("r2"), listOf("lead"), listOf("d1"), listOf("r1")), shown.map { it.items })
+    }
 }

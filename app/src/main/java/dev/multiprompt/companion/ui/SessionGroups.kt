@@ -24,8 +24,25 @@ object SessionGroups {
 
     fun <T> renameTarget(group: SessionGroup<T>): String? = group.name?.takeUnless { group.pinned }
 
+    fun <T> sections(
+        items: List<T>,
+        pinned: List<T>,
+        order: List<String>?,
+        showGroups: Boolean,
+        atEnd: Boolean,
+        groupOf: (T) -> String?,
+    ): List<SessionGroup<T>> {
+        if (showGroups) return withPinned(split(items, order, groupOf), pinned, atEnd)
+        val flat = split(items) { null }
+        return if (pinned.isEmpty()) flat else pinnedApart(flat, pinned, atEnd)
+    }
+
     fun <T> withPinned(groups: List<SessionGroup<T>>, pinned: List<T>, atEnd: Boolean): List<SessionGroup<T>> {
         if (pinned.isEmpty() || groups.none { it.name != null }) return groups
+        return pinnedApart(groups, pinned, atEnd)
+    }
+
+    private fun <T> pinnedApart(groups: List<SessionGroup<T>>, pinned: List<T>, atEnd: Boolean): List<SessionGroup<T>> {
         val pinnedItems = pinned.toSet()
         val rest = groups.mapNotNull { group ->
             val items = group.items.filterNot { it in pinnedItems }
