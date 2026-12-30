@@ -4253,6 +4253,11 @@ internal fun ReaderScreen(
         mutableStateOf(TextFieldValue(draftStore.composerDraft(session)))
     }
     var editingMessageId by remember(connection, session.hostId, session.name) { mutableStateOf<String?>(null) }
+    var queuedSelection by remember(sessionKey) { mutableStateOf<QueuedPromptSelection?>(null) }
+    val queuedPrompts = if (session.isMultibot) reader.queued else emptyList()
+    LaunchedEffect(sessionKey, queuedPrompts) {
+        queuedSelection = reconcileQueuedSelection(queuedSelection, queuedPrompts).selection
+    }
     LaunchedEffect(connection, session.hostId, session.name) {
         snapshotFlow { promptField.value.text }.collectLatest { text ->
             if (text.isBlank()) editingMessageId = null
@@ -4742,6 +4747,9 @@ internal fun ReaderScreen(
             composerPickerQuery(promptField.value, skillsEnabled, mentionChats)
         }
     }
+    LaunchedEffect(sessionKey, composerPicker) {
+        snapshotFlow { composerPicker.value.open || searchOpen }.collect { open -> if (open) queuedSelection = null }
+    }
     LaunchedEffect(connection) {
         if (session.isMultibot) {
             if (session.agent != AgentKind.OTHER) loadCommands()
@@ -4919,6 +4927,15 @@ internal fun ReaderScreen(
     val cancelQueuedPrompt: (MultibotQueuedPrompt) -> Unit = { queued ->
         if (!connection.cancelQueuedPrompt(queued)) {
             android.widget.Toast.makeText(context, "Could not delete the queued message", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    val editQueuedPrompt: (MultibotQueuedPrompt) -> Unit = { queued ->
+        if (promptField.value.text.isNotBlank()) {
+            android.widget.Toast.makeText(context, "Send or clear your draft first", android.widget.Toast.LENGTH_SHORT).show()
+        } else if (queued.text.isNotBlank()) {
+            setPrompt(dev.multiprompt.companion.reader.ChatMention.visible(queued.text))
+            editingMessageId = queued.queueId
+            promptFocusRequester.requestFocus()
         }
     }
     val applyPiModel: (PiModel) -> Unit = { model ->
@@ -5690,18 +5707,20 @@ internal fun ReaderScreen(
                 }
                 VoiceTranscriptReceiptLine(voiceTranscriptReceipt)
                 QueuedPromptTray(
-                    prompts = if (session.isMultibot) reader.queued else emptyList(),
-                    onSendNow = sendAgainPrompt,
-                    onEdit = { queued ->
-                        if (promptField.value.text.isNotBlank()) {
-                            android.widget.Toast.makeText(context, "Send or clear your draft first", android.widget.Toast.LENGTH_SHORT).show()
-                        } else if (queued.text.isNotBlank()) {
-                            setPrompt(dev.multiprompt.companion.reader.ChatMention.visible(queued.text))
-                            editingMessageId = queued.queueId
-                            promptFocusRequester.requestFocus()
-                        }
+                    prompts = queuedPrompts,
+                    onSendNow = { queued ->
+                        queuedSelection = null
+                        sendAgainPrompt(queued)
                     },
-                    onDelete = cancelQueuedPrompt,
+                    onEdit = { queued ->
+                        queuedSelection = null
+                        editQueuedPrompt(queued)
+                    },
+                    onDelete = { queued ->
+                        queuedSelection = null
+                        cancelQueuedPrompt(queued)
+                    },
+                    selectedQueueId = queuedSelection?.queueId,
                 )
                 if (session.isMultibot && multibotOptionsOpen) {
                     MultibotOptionsPanel(
@@ -6022,6 +6041,7 @@ internal fun ReaderScreen(
                             if (TypingProbe.enabled && it.text != promptField.value.text) TypingProbe.edited()
                             if (it.text != promptField.value.text) terminalCommandNotice = null
                             if (it.text != promptField.value.text) connection.clearActionError()
+                            if (it.text != promptField.value.text) queuedSelection = null
                             val held = if (shellSession) null else holdPastedSecrets(promptField.value, it)
                             held?.secrets?.forEach { secret -> composerSecrets.hold(secret) }
                             promptField.value = held?.field ?: it
@@ -6034,8 +6054,27 @@ internal fun ReaderScreen(
                                 } else {
                                     ""
                                 }
-                                if (pasted.isNotEmpty()) promptField.value = insertAtSelection(promptField.value, pasted)
-                                pasted.isNotEmpty()
+                                if (pasted.isNotEmpty()) {
+                                    promptField.value = insertAtSelection(promptField.value, pasted)
+                                    queuedSelection = null
+                                    true
+                                } else {
+                                    val result = reduceQueuedPromptKey(
+                                        event = event,
+                                        selection = queuedSelection,
+                                        prompts = if (session.isMultibot) connection.state.value.queued else emptyList(),
+                                        field = promptField.value,
+                                        pickerOpen = composerPicker.value.open || searchOpen || menuExpanded || attachMenuExpanded,
+                                    )
+                                    queuedSelection = result.nextSelection
+                                    when (val action = result.action) {
+                                        is QueuedNavAction.Edit -> editQueuedPrompt(action.prompt)
+                                        is QueuedNavAction.SendNow -> sendAgainPrompt(action.prompt)
+                                        is QueuedNavAction.Delete -> cancelQueuedPrompt(action.prompt)
+                                        null -> Unit
+                                    }
+                                    result.consumed
+                                }
                             }
                             .drawWithContent {
                                 drawContent()
@@ -7623,6 +7662,7 @@ internal fun QueuedPromptTray(
     onEdit: (MultibotQueuedPrompt) -> Unit,
     onDelete: (MultibotQueuedPrompt) -> Unit,
     modifier: Modifier = Modifier,
+    selectedQueueId: String? = null,
 ) {
     if (prompts.isEmpty()) return
     KitQueuedTray(modifier.testTag("queued-tray")) {
@@ -7639,8 +7679,21 @@ internal fun QueuedPromptTray(
         }
         prompts.forEach { prompt ->
             key(prompt.queueId) {
+                val isSelected = prompt.queueId == selectedQueueId
+                val highlight = if (isSelected) {
+                    Modifier.background(Kit.SurfaceRaised, Kit.OptionShape)
+                        .border(Kit.OutlineWidth, Kit.AccentQueued, Kit.OptionShape)
+                } else {
+                    Modifier
+                }
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = Kit.SideChange).testTag("queued-item"),
+                    Modifier.fillMaxWidth()
+                        .findPin(isSelected)
+                        .padding(horizontal = Kit.SideChange / 2)
+                        .then(highlight)
+                        .padding(horizontal = Kit.SideChange / 2)
+                        .testTag("queued-item")
+                        .semantics { selected = isSelected },
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.Top,
                 ) {

@@ -1,0 +1,1 @@
+Pick, edit, send or delete queued messages with a keyboard: press Up in an empty message box
