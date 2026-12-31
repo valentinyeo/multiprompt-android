@@ -51,17 +51,17 @@ internal object InboxTimeline {
     fun interleaveRooms(sessions: List<TmuxSession>, rooms: List<RoomEntry>, reversed: Boolean): List<InboxRow> =
         interleave(sessions.map(InboxRow::Session), rooms.map { InboxRow.Room(it, roomSummary(it)) })
 
-    @Suppress("UNUSED_PARAMETER")
     fun interleaveGroups(
         groups: List<SessionGroup<TmuxSession>>,
         rooms: List<RoomEntry>,
         reversed: Boolean,
     ): List<SessionGroup<InboxRow>> {
         val sessionRows: List<SessionGroup<InboxRow>> = groups.map { group ->
-            SessionGroup<InboxRow>(group.name, group.items.map(InboxRow::Session), group.pinned)
+            SessionGroup<InboxRow>(group.name, group.items.map(InboxRow::Session), group.pinned, group.smart)
         }
         if (rooms.isEmpty()) return sessionRows
         val roomRows = rooms.map { InboxRow.Room(it, roomSummary(it)) }
+        if (sessionRows.any { it.smart != null }) return withRoomsInActive(sessionRows, roomRows, reversed)
         val home = sessionRows.indexOfFirst { it.name == null && !it.pinned }
             .takeIf { it >= 0 }
             ?: sessionRows.indexOfFirst { !it.pinned }
@@ -72,6 +72,17 @@ internal object InboxTimeline {
                 SessionGroup<InboxRow>(group.name, interleave(sessions, roomRows), group.pinned)
             }
         }
+    }
+
+    private fun withRoomsInActive(
+        groups: List<SessionGroup<InboxRow>>,
+        rooms: List<InboxRow.Room>,
+        reversed: Boolean,
+    ): List<SessionGroup<InboxRow>> {
+        val sessions = groups.firstOrNull { it.smart == SmartSection.ACTIVE }?.items.orEmpty().filterIsInstance<InboxRow.Session>()
+        val active = SessionGroup<InboxRow>(SmartSection.ACTIVE.label, interleave(sessions, rooms), smart = SmartSection.ACTIVE)
+        val ordered = (groups.filterNot { it.smart == SmartSection.ACTIVE } + active).sortedBy { it.smart?.ordinal ?: Int.MAX_VALUE }
+        return if (reversed) ordered.asReversed() else ordered
     }
 
     private fun interleave(sessions: List<InboxRow.Session>, rooms: List<InboxRow.Room>): List<InboxRow> {

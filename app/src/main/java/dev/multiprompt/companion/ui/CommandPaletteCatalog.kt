@@ -28,6 +28,7 @@ internal data class PaletteActions(
     val toggleFoldOldBackgroundUpdates: (() -> Unit)? = null,
     val showSidebarGroups: Boolean = true,
     val toggleSidebarGroups: (() -> Unit)? = null,
+    val smartSections: PaletteSmartSections? = null,
     val switchToAll: (() -> Unit)? = null,
     val switchToProactive: (() -> Unit)? = null,
 )
@@ -48,6 +49,10 @@ internal object PaletteIds {
     const val THEME_NIGHT = "theme-night"
     const val FOLD_UPDATES = "fold-updates"
     const val SIDEBAR_GROUPS = "sidebar-groups"
+    const val SMART_SECTIONS = "smart-sections"
+    const val SMART_SECTION_UNREAD = "smart-section-unread"
+    const val SMART_SECTION_PROACTIVE = "smart-section-proactive"
+    const val SMART_SECTION_IDLE = "smart-section-idle"
     const val WORKSPACE_ALL = "workspace-all"
     const val WORKSPACE_PROACTIVE = "workspace-proactive"
     const val VIEW_INBOX = "view-inbox"
@@ -199,6 +204,45 @@ internal fun globalPaletteCommands(actions: PaletteActions): List<PaletteCommand
                 keywords = listOf("hide groups", "ungroup", "flat list", "grouping", "sidebar groups"),
                 detail = if (actions.showSidebarGroups) "On" else "Off",
                 onRun = toggleGroups,
+            ),
+        )
+    }
+    actions.smartSections?.let { smart ->
+        add(
+            PaletteCommand(
+                id = PaletteIds.SMART_SECTIONS,
+                label = SMART_SECTIONS_LABEL,
+                category = PaletteCategory.SETTINGS,
+                keywords = listOf("auto sections", "split all sidebar"),
+                detail = if (smart.enabled) "On" else "Off",
+                onRun = smart.toggleAll,
+            ),
+        )
+        add(
+            PaletteCommand(
+                id = PaletteIds.SMART_SECTION_UNREAD,
+                label = "Smart section: Unread",
+                category = PaletteCategory.SETTINGS,
+                keywords = listOf("unread section"),
+                onRun = { smart.toggleSection(SmartSection.UNREAD) },
+            ),
+        )
+        add(
+            PaletteCommand(
+                id = PaletteIds.SMART_SECTION_PROACTIVE,
+                label = "Smart section: Proactive",
+                category = PaletteCategory.SETTINGS,
+                keywords = listOf("proactive section"),
+                onRun = { smart.toggleSection(SmartSection.PROACTIVE) },
+            ),
+        )
+        add(
+            PaletteCommand(
+                id = PaletteIds.SMART_SECTION_IDLE,
+                label = "Smart section: Idle (24h+)",
+                category = PaletteCategory.SETTINGS,
+                keywords = listOf("idle section", "sleeping chats"),
+                onRun = { smart.toggleSection(SmartSection.IDLE) },
             ),
         )
     }

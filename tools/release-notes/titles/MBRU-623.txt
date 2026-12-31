@@ -1,0 +1,1 @@
+Split All into Unread, Active, Proactive and Idle sections, and see chats untouched for a day fade

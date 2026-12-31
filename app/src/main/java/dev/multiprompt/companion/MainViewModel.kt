@@ -160,6 +160,9 @@ import dev.multiprompt.companion.upload.ScreencastUploader
 import dev.multiprompt.companion.ui.AppTheme
 import dev.multiprompt.companion.ui.isWorking
 import dev.multiprompt.companion.ui.SessionGroups
+import dev.multiprompt.companion.ui.SmartSection
+import dev.multiprompt.companion.ui.SmartSectionsConfig
+import dev.multiprompt.companion.ui.isSmartSectionCollapsed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -279,6 +282,8 @@ data class AppUiState(
     val readerTechnicalMode: Boolean = false,
     val foldOldBackgroundUpdates: Boolean = true,
     val showSidebarGroups: Boolean = true,
+    val smartSectionsConfig: SmartSectionsConfig = SmartSectionsConfig(),
+    val smartSectionCollapsed: Map<String, Boolean> = emptyMap(),
     val shellFontSize: Float? = null,
     val appTheme: AppTheme = AppTheme.SYSTEM,
     val waitingIdleObservations: Map<String, Int> = emptyMap(),
@@ -502,6 +507,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             readerTechnicalMode = sessionReads.readerTechnicalMode(),
             foldOldBackgroundUpdates = sessionReads.foldOldBackgroundUpdates(),
             showSidebarGroups = sessionReads.showSidebarGroups(),
+            smartSectionsConfig = sessionReads.smartSectionsConfig(),
+            smartSectionCollapsed = sessionReads.smartSectionCollapsed(),
             shellFontSize = sessionReads.shellFontSize(),
             appTheme = sessionReads.appTheme(),
             sessionBucket = SessionBucket.entries.firstOrNull { it.name == sessionReads.sessionBucket() } ?: SessionBucket.OPEN,
@@ -1312,6 +1319,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setShowSidebarGroups(show: Boolean) {
         sessionReads.setShowSidebarGroups(show)
         _state.update { it.copy(showSidebarGroups = show) }
+    }
+
+    fun setSmartSectionsEnabled(enabled: Boolean) = updateSmartSections { it.copy(enabled = enabled) }
+
+    fun setSmartSectionShown(section: SmartSection, shown: Boolean) = updateSmartSections { it.withSection(section, shown) }
+
+    private fun updateSmartSections(change: (SmartSectionsConfig) -> SmartSectionsConfig) {
+        val config = _state.updateAndGet { it.copy(smartSectionsConfig = change(it.smartSectionsConfig)) }.smartSectionsConfig
+        sessionReads.setSmartSectionsConfig(config)
+    }
+
+    fun toggleSmartSection(sectionId: String) {
+        val section = SmartSection.fromId(sectionId) ?: return
+        val collapsed = _state.updateAndGet {
+            val next = !isSmartSectionCollapsed(it.smartSectionCollapsed, section)
+            it.copy(smartSectionCollapsed = it.smartSectionCollapsed + (section.id to next))
+        }.smartSectionCollapsed.getValue(section.id)
+        sessionReads.setSmartSectionCollapsed(section, collapsed)
     }
 
     fun setShellFontSize(size: Float) {

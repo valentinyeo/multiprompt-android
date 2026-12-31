@@ -186,6 +186,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -621,6 +622,7 @@ private fun AppScreens(
                 viewModel.setFoldOldBackgroundUpdates(fold)
                 announceFoldUpdates(context, fold)
             },
+            smartSections = paletteSmartSections(context, state.smartSectionsConfig, viewModel::setSmartSectionsEnabled, viewModel::setSmartSectionShown),
             showSidebarGroups = state.showSidebarGroups,
             toggleSidebarGroups = {
                 val show = !state.showSidebarGroups
@@ -901,6 +903,9 @@ private fun AppScreens(
                     onSetAllSplitOnRight = viewModel::setAllSplitOnRight,
                     onSetFoldOldBackgroundUpdates = viewModel::setFoldOldBackgroundUpdates,
                     onSetShowSidebarGroups = viewModel::setShowSidebarGroups,
+                    onSetSmartSectionsEnabled = viewModel::setSmartSectionsEnabled,
+                    onSetSmartSectionShown = viewModel::setSmartSectionShown,
+                    onToggleSmartSection = viewModel::toggleSmartSection,
                     onToggleSection = viewModel::toggleInboxSection,
                     onSetSessionListSetting = viewModel::setSessionListSetting,
                     onSetWorkspaceColor = viewModel::setAccountWorkspaceColor,
@@ -1743,6 +1748,9 @@ internal fun SessionsScreen(
     onToggleVoiceCall: (() -> Unit)? = null,
     onSetFoldOldBackgroundUpdates: (Boolean) -> Unit = {},
     onSetShowSidebarGroups: (Boolean) -> Unit = {},
+    onSetSmartSectionsEnabled: (Boolean) -> Unit = {},
+    onSetSmartSectionShown: (SmartSection, Boolean) -> Unit = { _, _ -> },
+    onToggleSmartSection: (String) -> Unit = {},
 ) = MultipromptTheme(
     sunlight = when (appTheme) {
         AppTheme.SYSTEM -> !isSystemInDarkTheme()
@@ -2093,6 +2101,7 @@ internal fun SessionsScreen(
                                 Modifier.semantics { contentDescription = SIDEBAR_GROUPS_LABEL },
                             )
                         }
+                        SmartSectionsSetting(state.smartSectionsConfig, onSetSmartSectionsEnabled, onSetSmartSectionShown)
                     }
                     if (state.activeWorkspaces.isNotEmpty()) {
                         KitListGroup {
@@ -2300,6 +2309,7 @@ internal fun SessionsScreen(
                             onSetFoldOldBackgroundUpdates(fold)
                             announceFoldUpdates(context, fold)
                         },
+                        smartSections = paletteSmartSections(context, state.smartSectionsConfig, onSetSmartSectionsEnabled, onSetSmartSectionShown),
                         showSidebarGroups = state.showSidebarGroups,
                         toggleSidebarGroups = {
                             val show = !state.showSidebarGroups
@@ -2574,10 +2584,15 @@ internal fun SessionsScreen(
             frozenOrder = frozenOrder.refresh(sortedSessions)
         }
     }
+    var idleNowMs by remember { mutableStateOf(nowMillis()) }
     LaunchedEffect(freezeInbox) {
-        if (!freezeInbox) return@LaunchedEffect
+        if (!freezeInbox) {
+            idleNowMs = nowMillis()
+            return@LaunchedEffect
+        }
         while (true) {
             delay(INBOX_REORDER_INTERVAL_MS)
+            idleNowMs = nowMillis()
             reorderInbox()
         }
     }
@@ -2629,7 +2644,13 @@ internal fun SessionsScreen(
     val pinnedSessions = if (inboxPinnedKeys.isEmpty()) emptyList() else visibleSessions.filter {
         SessionReadStore.key(it.hostId, it.name) in inboxPinnedKeys
     }
-    val sessionGroups = remember(visibleSessions, state.accountLayout, state.accountHosts, state.selectedWorkspaceId, pinnedSessions, reversedSessions, searching, state.showSidebarGroups) {
+    val sleepingKeys = remember(
+        visibleSessions, state.unreadSessionKeys, state.reminderDueSessionKeys, state.sessionInteractionEpochSeconds,
+        state.syncedFrequentActivity, state.accountLayout, state.accountHosts, idleNowMs,
+    ) { idleSleepingKeys(visibleSessions, state, idleNowMs) }
+    val smartSectionsShown = state.sessionBucket == SessionBucket.OPEN &&
+        state.smartSectionsConfig.appliesTo(state.selectedWorkspaceId, state.unreadOnly, searching)
+    val savedGroups = remember(visibleSessions, state.accountLayout, state.accountHosts, state.selectedWorkspaceId, pinnedSessions, reversedSessions, searching, state.showSidebarGroups) {
         if (searching) listOfNotNull(SessionGroup(null, visibleSessions).takeIf { visibleSessions.isNotEmpty() }) else SessionGroups.sections(
             items = visibleSessions,
             pinned = if (state.showSidebarGroups || state.selectedWorkspaceId != null) pinnedSessions else emptyList(),
@@ -2641,11 +2662,20 @@ internal fun SessionsScreen(
             tab?.groupIn(state.selectedWorkspaceId == FAVORITES_SPLIT_ID)
         }
     }
+    val sessionGroups = remember(visibleSessions, savedGroups, smartSectionsShown, state.smartSectionsConfig, state.unreadSessionKeys, sleepingKeys, reversedSessions) {
+        if (!smartSectionsShown) savedGroups else smartSectionGroups(
+            visibleSessions, state.smartSectionsConfig, state.unreadSessionKeys, idleNowMs,
+        ) { SessionReadStore.key(it.hostId, it.name) in sleepingKeys }.let { if (reversedSessions) it.asReversed() else it }
+    }
     val inboxGroups = remember(sessionGroups, rooms, reversedSessions) {
         InboxTimeline.interleaveGroups(sessionGroups, rooms, reversedSessions)
     }
-    val collapsedKeys = remember(state.collapsedSectionKeys, normalizedQuery) {
-        if (normalizedQuery.isNotBlank()) emptySet() else state.collapsedSectionKeys
+    val collapsedKeys = remember(state.collapsedSectionKeys, state.smartSectionCollapsed, smartSectionsShown, normalizedQuery) {
+        when {
+            normalizedQuery.isNotBlank() -> emptySet()
+            smartSectionsShown -> collapsedSmartSectionKeys(state.smartSectionCollapsed)
+            else -> state.collapsedSectionKeys
+        }
     }
     val sessionListEntries = inboxGroups.sumOf { group ->
         (if (SessionGroups.collapsed(group, inboxGroups, collapsedKeys)) 0 else group.items.size) +
@@ -2833,6 +2863,7 @@ internal fun SessionsScreen(
                                     onSetFoldOldBackgroundUpdates(fold)
                                     announceFoldUpdates(context, fold)
                                 },
+                                smartSections = paletteSmartSections(context, state.smartSectionsConfig, onSetSmartSectionsEnabled, onSetSmartSectionShown),
                                 showSidebarGroups = state.showSidebarGroups,
                                 toggleSidebarGroups = {
                                     val show = !state.showSidebarGroups
@@ -3052,14 +3083,15 @@ internal fun SessionsScreen(
                             item(key = SessionGroups.key(group)) {
                                 val name = SessionGroups.renameTarget(group)
                                 val sectionKey = SessionGroups.key(group)
+                                val toggleSection = { group.smart?.let { onToggleSmartSection(it.id) } ?: onToggleSection(sectionKey) }
                                 val toggleLabel = if (collapsed) "Expand section" else "Collapse section"
                                 KitSectionLabel(
                                     if (collapsed) "$title · ${group.items.size}" else title,
-                                    if (name == null) Modifier.clickable(onClickLabel = toggleLabel, role = Role.Button) { onToggleSection(sectionKey) }
+                                    if (name == null) Modifier.clickable(onClickLabel = toggleLabel, role = Role.Button, onClick = toggleSection)
                                     else Modifier.combinedClickable(
                                         onClickLabel = toggleLabel,
                                         role = Role.Button,
-                                        onClick = { onToggleSection(sectionKey) },
+                                        onClick = toggleSection,
                                         onLongClickLabel = "Rename group",
                                         onLongClick = {
                                             groupDraft = name
@@ -3126,6 +3158,7 @@ internal fun SessionsScreen(
                                 starred = starred,
                                 hasDraft = key in draftKeys,
                                 dueReminder = key in listReminderDueKeys,
+                                idleSleeping = key in sleepingKeys,
                                 onToggleFavorite = if (listSignedIn) {
                                     { onSetFavorite(session, tab, !starred) }
                                 } else null,
@@ -3475,6 +3508,7 @@ private fun SessionCard(
     starred: Boolean,
     hasDraft: Boolean = false,
     dueReminder: Boolean = false,
+    idleSleeping: Boolean = false,
     hibernated: Boolean = false,
     onToggleFavorite: (() -> Unit)?,
     onClick: () -> Unit,
@@ -3554,6 +3588,7 @@ private fun SessionCard(
             isWorking = session.multibotWorking,
             needsPermissionOrBlocked = session.multibotWaitingForPermission || session.multibotBlockedReason != null || dueReminder,
         )
+        val tone = sessionRowTone(highlighted, idleSleeping, muted, recede)
         val rowShape = RoundedCornerShape(14.dp)
         Box(
             Modifier.fillMaxWidth().let { row ->
@@ -3576,6 +3611,7 @@ private fun SessionCard(
                         onLongClick = { menuExpanded = true },
                     )
                     .semantics { contentDescription = "Session row ${session.name}" }
+                    .alpha(tone.contentAlpha)
                     .heightIn(min = 48.dp)
                     .padding(horizontal = 10.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.Top,
@@ -3597,11 +3633,7 @@ private fun SessionCard(
                             fontSize = 15.sp,
                             lineHeight = 20.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = when {
-                                muted -> Kit.TextMuted
-                                recede -> Kit.TextSecondary
-                                else -> Kit.Text
-                            },
+                            color = tone.titleColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

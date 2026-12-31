@@ -1,0 +1,182 @@
+package dev.multiprompt.companion.ui
+
+import dev.multiprompt.companion.AppUiState
+import dev.multiprompt.companion.account.FAVORITES_SPLIT_ID
+import dev.multiprompt.companion.account.FREQUENT_SPLIT_ID
+import dev.multiprompt.companion.account.PROACTIVE_WORKSPACE_ID
+import dev.multiprompt.companion.account.SyncFrequentActivity
+import dev.multiprompt.companion.data.SessionReadStore
+import dev.multiprompt.companion.model.MultibotProactiveConfig
+import dev.multiprompt.companion.model.SessionWorker
+import dev.multiprompt.companion.model.TmuxSession
+import dev.multiprompt.companion.room.RoomEntry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SmartSectionsTest {
+    private val now = 1_800_000_000_000L
+    private val old = now - IDLE_SESSION_CUTOFF_MS
+    private val recent = now - 60L * 60L * 1_000L
+    private val all = SmartSectionsConfig(enabled = true)
+
+    private fun chat(name: String, atMs: Long) = TmuxSession(
+        "h", name, 1, 0, atMs / 1_000L, multibotSessionId = name, multibotAgent = "claude", multibotUpdatedAtMs = atMs,
+    )
+
+    private fun TmuxSession.proactive(enabled: Boolean = true) =
+        copy(multibotProactive = MultibotProactiveConfig(enabled = enabled, intervalMins = 60))
+
+    private fun key(name: String) = SessionReadStore.key("h", name)
+
+    private fun names(groups: List<SessionGroup<TmuxSession>>) = groups.map { group -> group.name to group.items.map { it.name } }
+
+    @Test fun startsOffWithEverySectionReady() {
+        assertEquals(SmartSectionsConfig(enabled = false, unread = true, proactive = true, idle = true), SmartSectionsConfig())
+        SmartSection.entries.forEach { assertFalse(it.label, SmartSectionsConfig().shows(it)) }
+        SmartSection.entries.forEach { assertTrue(it.label, all.shows(it)) }
+        assertTrue(SmartSectionsConfig(true, unread = false, proactive = false, idle = false).shows(SmartSection.ACTIVE))
+    }
+
+    @Test fun sectionsKeepDesktopIdsAndOrderAndOnlyIdleStartsCollapsed() {
+        assertEquals(
+            listOf("__smart_unread__", "__smart_active__", "__smart_proactive__", "__smart_idle__"),
+            SmartSection.entries.map { it.id },
+        )
+        assertEquals(listOf("Unread", "Active", "Proactive", "Idle"), SmartSection.entries.map { it.label })
+        assertEquals(listOf(SmartSection.IDLE), SmartSection.entries.filter { it.collapsedByDefault })
+        SmartSection.entries.forEach { assertEquals(it, SmartSection.fromId(it.id)) }
+        assertNull(SmartSection.fromId("Runners"))
+        assertEquals(setOf(SmartSection.IDLE.groupKey), collapsedSmartSectionKeys(emptyMap()))
+        assertEquals(
+            setOf(SmartSection.UNREAD.groupKey),
+            collapsedSmartSectionKeys(mapOf(SmartSection.IDLE.id to false, SmartSection.UNREAD.id to true)),
+        )
+    }
+
+    @Test fun onlyThePlainAllListIsSplit() {
+        assertTrue(all.appliesTo(null, unreadOnly = false, searching = false))
+        assertFalse(SmartSectionsConfig().appliesTo(null, unreadOnly = false, searching = false))
+        listOf("Work", FAVORITES_SPLIT_ID, FREQUENT_SPLIT_ID, PROACTIVE_WORKSPACE_ID).forEach {
+            assertFalse(it, all.appliesTo(it, unreadOnly = false, searching = false))
+        }
+        assertFalse(all.appliesTo(null, unreadOnly = true, searching = false))
+        assertFalse(all.appliesTo(null, unreadOnly = false, searching = true))
+    }
+
+    @Test fun unreadWinsThenProactiveThenIdleThenActive() {
+        assertEquals(SmartSection.UNREAD, all.sectionFor(unread = true, proactive = true, idleSleeping = true))
+        assertEquals(SmartSection.PROACTIVE, all.sectionFor(unread = false, proactive = true, idleSleeping = true))
+        assertEquals(SmartSection.IDLE, all.sectionFor(unread = false, proactive = false, idleSleeping = true))
+        assertEquals(SmartSection.ACTIVE, all.sectionFor(unread = false, proactive = false, idleSleeping = false))
+        assertEquals(SmartSection.PROACTIVE, all.copy(unread = false).sectionFor(unread = true, proactive = true, idleSleeping = false))
+    }
+
+    @Test fun aDisabledSectionSendsItsChatsToActive() {
+        val chats = listOf(chat("fresh", recent), chat("new", recent), chat("auto", old).proactive(), chat("old", old))
+        val unread = setOf(key("new"))
+        assertEquals(
+            listOf("Unread" to listOf("new"), "Active" to listOf("fresh"), "Proactive" to listOf("auto"), "Idle" to listOf("old")),
+            names(smartSectionGroups(chats, all, unread, now)),
+        )
+        assertEquals(
+            listOf("Active" to listOf("fresh", "new"), "Proactive" to listOf("auto"), "Idle" to listOf("old")),
+            names(smartSectionGroups(chats, all.copy(unread = false), unread, now)),
+        )
+        assertEquals(
+            listOf("Unread" to listOf("new"), "Active" to listOf("fresh", "auto"), "Idle" to listOf("old")),
+            names(smartSectionGroups(chats, all.copy(proactive = false), unread, now)),
+        )
+        assertEquals(
+            listOf("Unread" to listOf("new"), "Active" to listOf("fresh", "old"), "Proactive" to listOf("auto")),
+            names(smartSectionGroups(chats, all.copy(idle = false), unread, now)),
+        )
+        assertTrue(smartSectionGroups(emptyList(), all, unread, now).isEmpty())
+    }
+
+    @Test fun showingASectionTurnsSmartSectionsOnAndHidingItLeavesTheRest() {
+        assertEquals(all.copy(idle = true), SmartSectionsConfig().withSection(SmartSection.IDLE, true))
+        assertEquals(all.copy(unread = false), all.withSection(SmartSection.UNREAD, false))
+        assertEquals(all.copy(proactive = false), all.withSection(SmartSection.PROACTIVE, false))
+        assertEquals(all, all.withSection(SmartSection.ACTIVE, false))
+    }
+
+    @Test fun smartHeadersHaveTheirOwnKeysAndCannotBeRenamed() {
+        val groups = smartSectionGroups(listOf(chat("fresh", recent)), all, emptySet(), now)
+        assertEquals("smart:__smart_active__", SessionGroups.key(groups.single()))
+        assertNull(SessionGroups.renameTarget(groups.single()))
+        assertEquals("Active", SessionGroups.renameTarget(SessionGroup("Active", listOf("a"))))
+    }
+
+    @Test fun roomsSitInActiveInBothListDirections() {
+        val room = RoomEntry(id = "r1", name = "Yard", updatedAtMs = recent, members = emptyList(), hostId = "h")
+        val groups = smartSectionGroups(listOf(chat("new", recent), chat("old", old)), all, setOf(key("new")), now)
+        val down = InboxTimeline.interleaveGroups(groups, listOf(room), reversed = false)
+        assertEquals(listOf(SmartSection.UNREAD, SmartSection.ACTIVE, SmartSection.IDLE), down.map { it.smart })
+        assertTrue(down[1].items.single() is InboxRow.Room)
+        val up = InboxTimeline.interleaveGroups(groups.asReversed(), listOf(room), reversed = true)
+        assertEquals(listOf(SmartSection.IDLE, SmartSection.ACTIVE, SmartSection.UNREAD), up.map { it.smart })
+        assertEquals(groups.map { it.smart }, InboxTimeline.interleaveGroups(groups, emptyList(), reversed = false).map { it.smart })
+    }
+
+    @Test fun aReadQuietChatSleepsAtTwentyFourHours() {
+        val session = chat("old", old)
+        assertTrue(isSessionIdleSleeping(session, unread = false, nowMs = now))
+        assertFalse(isSessionIdleSleeping(session, unread = false, nowMs = now - 1L))
+        assertFalse(isSessionIdleSleeping(session, unread = true, nowMs = now))
+        assertFalse(isSessionIdleSleeping(session, unread = false, nowMs = now, dueReminder = true))
+        assertFalse(isSessionIdleSleeping(session, unread = false, nowMs = now, lastUsedMs = old + 1L))
+        assertTrue(isSessionIdleSleeping(session.proactive(enabled = false), unread = false, nowMs = now))
+        listOf(
+            session.copy(multibotWorking = true),
+            session.copy(multibotSubworkers = listOf(SessionWorker(1L, "worker"))),
+            session.copy(multibotWaitingForPermission = true),
+            session.copy(multibotBlockedReason = "Needs login"),
+            session.copy(multibotUpdatedAtMs = old + 1L),
+            session.copy(multibotLastAssistantMs = old + 1L),
+            session.copy(multibotLastHumanInputMs = old + 1L),
+            session.proactive(),
+            chat("unknown", 0L),
+        ).forEachIndexed { index, awake ->
+            assertFalse("case $index", isSessionIdleSleeping(awake, unread = false, nowMs = now))
+        }
+    }
+
+    @Test fun openingOrMessagingAChatWakesIt() {
+        val session = chat("old", old)
+        val state = AppUiState()
+        assertEquals(setOf(key("old")), idleSleepingKeys(listOf(session), state, now))
+        listOf(
+            state.copy(sessionInteractionEpochSeconds = mapOf(key("old") to recent / 1_000L)),
+            state.copy(syncedFrequentActivity = mapOf(key("old") to SyncFrequentActivity(visits = listOf(recent)))),
+            state.copy(syncedFrequentActivity = mapOf(key("old") to SyncFrequentActivity(lastInputMs = recent))),
+            state.copy(reminderDueSessionKeys = setOf(key("old"))),
+            state.copy(unreadSessionKeys = setOf(key("old"))),
+        ).forEach { assertTrue(idleSleepingKeys(listOf(session), it, now).isEmpty()) }
+    }
+
+    @Test fun sleepingRowsFadeAndSelectedRowsStayCrisp() {
+        assertEquals(
+            SessionRowTone(SessionRowTitle.MUTED, 0.65f),
+            sessionRowTone(isSelected = false, isIdleSleeping = true, muted = false, recede = true),
+        )
+        assertEquals(
+            SessionRowTone(SessionRowTitle.PRIMARY, 1f),
+            sessionRowTone(isSelected = true, isIdleSleeping = true, muted = false, recede = false),
+        )
+        assertEquals(
+            SessionRowTone(SessionRowTitle.MUTED, 1f),
+            sessionRowTone(isSelected = false, isIdleSleeping = false, muted = true, recede = true),
+        )
+        assertEquals(
+            SessionRowTone(SessionRowTitle.SECONDARY, 1f),
+            sessionRowTone(isSelected = false, isIdleSleeping = false, muted = false, recede = true),
+        )
+        assertEquals(
+            SessionRowTone(SessionRowTitle.PRIMARY, 1f),
+            sessionRowTone(isSelected = false, isIdleSleeping = false, muted = false, recede = false),
+        )
+    }
+}
