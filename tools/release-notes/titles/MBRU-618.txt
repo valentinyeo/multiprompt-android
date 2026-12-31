@@ -1,0 +1,1 @@
+Trust the blue dot: old chats no longer show as unread, and chats you have read look quieter

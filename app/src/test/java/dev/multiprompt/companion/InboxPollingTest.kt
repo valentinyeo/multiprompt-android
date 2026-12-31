@@ -196,4 +196,18 @@ class InboxPollingTest {
         assertEquals(2, calls)
         assertEquals(before, emitted.size)
     }
+
+    @Test fun firstFullListSeedsOldChatsAndLaterChatsStayUnread() {
+        val old = TmuxSession(
+            host.id, "old", 1, 0, 1_000, multibotSessionId = "old", multibotAgent = "claude",
+            multibotNeedsAttention = true, multibotUpdatedAtMs = 1_000_000L,
+        )
+        sessions = listOf(old)
+        firstPoll()
+        assertEquals(emptySet<String>(), model.state.value.unreadSessionKeys)
+        sessions = listOf(old, old.copy(name = "later", multibotSessionId = "later"))
+        advance(2_000)
+        assertEquals(2, calls)
+        assertEquals(setOf("${host.id}::later"), model.state.value.unreadSessionKeys)
+    }
 }

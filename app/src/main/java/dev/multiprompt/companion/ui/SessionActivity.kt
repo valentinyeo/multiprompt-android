@@ -19,6 +19,16 @@ internal fun sessionActivityLabel(activitySeconds: Long, nowSeconds: Long, zone:
     }
 }
 
+internal fun shouldRecedeSessionRow(
+    isSelected: Boolean,
+    isUnread: Boolean,
+    isWorking: Boolean,
+    needsPermissionOrBlocked: Boolean,
+): Boolean {
+    if (isSelected || needsPermissionOrBlocked || isUnread) return false
+    return isWorking || !isUnread
+}
+
 internal fun lastBatchStart(roles: List<String>): Int? {
     if (roles.isEmpty()) return null
     val lastIsUser = roles.last() == "user"

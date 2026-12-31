@@ -923,6 +923,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             val sessions = MultibotDirectory.sessions(previous, event, host.id)
                             val result = HostRefresh(host.id, sessions)
                             if (_state.value.hosts.none { it.id == host.id }) return@collect
+                            if (event is MultibotProtocol.Event.Sessions) sessionReads.seedHostHistoryRead(host.id, sessions)
                             val latest = lastSessionResults + (host.id to result)
                             lastSessionResults = latest
                             _state.update { current -> applyRefresh(current, current.hosts, emptyMap(), latest, final = true) }
@@ -1059,6 +1060,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onResume() {
         foreground.value = true
+        markOpenSessionReadOnReturn()
         onUserInteraction()
         networkReturn.start()
         if (networkReturn.resumed()) nudgeWarmReaders()
@@ -1071,6 +1073,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun onPause() {
         foreground.value = false
         networkReturn.stop()
+    }
+
+    private fun markOpenSessionReadOnReturn() {
+        val state = _state.value
+        val session = state.terminalSession ?: state.readerSession ?: return
+        if (sessionReads.storedReadState(session).manualUnread || !sessionReads.isUnread(session)) return
+        sessionReads.markRead(session)
+        if (sessionReads.isUnread(session)) return
+        val key = SessionReadStore.key(session.hostId, session.name)
+        ReplyNotifier.cancel(app, key)
+        _state.update { it.copy(unreadSessionKeys = it.unreadSessionKeys - key, unreadCounts = it.unreadCounts - key) }
     }
 
     private fun nudgeWarmReaders() = warmReaders.values.forEach { it.nudge() }
@@ -1797,6 +1810,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                     )
                                 },
                             )
+                        if (result.error == null) sessionReads.seedHostHistoryRead(host.id, result.sessions.filter { it.isMultibot })
                         results[host.id] = result
                         if (!silent && RefreshMerge.publishesWhileWaiting(snapshot.size, results.size)) {
                             _state.update { applyRefresh(it, snapshot, cachedByHost, results, final = false) }

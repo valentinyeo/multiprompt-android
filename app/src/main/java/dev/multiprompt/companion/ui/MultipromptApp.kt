@@ -3514,6 +3514,12 @@ private fun SessionCard(
         val chosen = selection?.keys?.contains(rowKey) == true
         val active = LocalOpenSession.current == rowKey
         val highlighted = chosen || active
+        val recede = shouldRecedeSessionRow(
+            isSelected = highlighted,
+            isUnread = unread,
+            isWorking = session.multibotWorking,
+            needsPermissionOrBlocked = session.multibotWaitingForPermission || session.multibotBlockedReason != null || dueReminder,
+        )
         val rowShape = RoundedCornerShape(14.dp)
         Box(
             Modifier.fillMaxWidth().let { row ->
@@ -3557,7 +3563,11 @@ private fun SessionCard(
                             fontSize = 15.sp,
                             lineHeight = 20.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Kit.Text,
+                            color = when {
+                                muted -> Kit.TextMuted
+                                recede -> Kit.TextSecondary
+                                else -> Kit.Text
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

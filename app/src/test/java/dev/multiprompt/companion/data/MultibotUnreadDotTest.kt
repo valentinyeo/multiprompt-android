@@ -3,6 +3,7 @@ package dev.multiprompt.companion.data
 import android.app.Application
 import android.content.Context
 import dev.multiprompt.companion.model.TmuxSession
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -120,5 +121,64 @@ class MultibotUnreadDotTest {
         assertFalse(store.isUnread(shell))
         store.markUnread(shell)
         assertTrue(store.isUnread(shell))
+    }
+
+    @Test
+    fun firstHostListSeedsOnlyFinishedChatsAndNeverSeedsAgainAfterRestart() {
+        val old = chat(name = "old", needsAttention = true)
+        val working = chat(name = "working", working = true, needsAttention = true)
+        val blocked = chat(name = "blocked", needsAttention = true).copy(multibotBlockedReason = "Sign in again")
+        val permission = chat(name = "permission", needsAttention = true).copy(multibotWaitingForPermission = true)
+        val visited = chat(name = "visited", needsAttention = true)
+        store.markRead(visited)
+        val replied = visited.copy(multibotLastAssistantId = "a2")
+
+        store.seedHostHistoryRead("host", emptyList())
+        assertTrue(store.isUnread(old))
+        store.seedHostHistoryRead("host", listOf(old, working, blocked, permission, replied))
+
+        assertFalse(store.isUnread(old))
+        val seeded = store.storedReadState(old)
+        assertTrue(seeded.seededOnly)
+        assertFalse(seeded.manualUnread)
+        assertEquals("a1", seeded.lastReadAssistantId)
+        assertEquals(now - 120_000, seeded.readAtMs)
+        for (skipped in listOf(working, blocked, permission)) {
+            assertTrue(store.isUnread(skipped))
+            assertEquals(StoredReadState(), store.storedReadState(skipped))
+        }
+        assertTrue(store.isUnread(replied))
+        assertTrue(store.isUnread(old.copy(multibotLastAssistantId = "a2")))
+
+        val later = chat(name = "later", needsAttention = true)
+        store.seedHostHistoryRead("host", listOf(old, later))
+        assertTrue(store.isUnread(later))
+        val relaunched = SessionReadStore(RuntimeEnvironment.getApplication())
+        relaunched.seedHostHistoryRead("host", listOf(old, later))
+        assertFalse(relaunched.isUnread(old))
+        assertTrue(relaunched.isUnread(later))
+
+        relaunched.removeHost("host")
+        relaunched.seedHostHistoryRead("host", listOf(later))
+        assertFalse(relaunched.isUnread(later))
+    }
+
+    @Test
+    fun realReadStateReplacesTheSeed() {
+        val old = chat(name = "old", needsAttention = true)
+        val writes = listOf<() -> Unit>(
+            { store.markRead(old) },
+            { store.markUnread(old) },
+            { store.archiveUntil(old, null) },
+            { store.applyReadStatePlan(old, ReadStatePlan(readAtSeconds = 1_000, lastReadAssistantId = "a0")) },
+        )
+        for (write in writes) {
+            reset()
+            store.seedHostHistoryRead("host", listOf(old))
+            assertTrue(store.storedReadState(old).seededOnly)
+            write()
+            assertFalse(store.storedReadState(old).seededOnly)
+        }
+        assertTrue(store.isUnread(old))
     }
 }
