@@ -214,7 +214,7 @@ internal fun globalPaletteCommands(actions: PaletteActions): List<PaletteCommand
                 label = SMART_SECTIONS_LABEL,
                 category = PaletteCategory.SETTINGS,
                 keywords = listOf("auto sections", "split all sidebar"),
-                detail = if (smart.enabled) "On" else "Off",
+                detail = if (smart.config.enabled) "On" else "Off",
                 onRun = smart.toggleAll,
             ),
         )
@@ -224,6 +224,7 @@ internal fun globalPaletteCommands(actions: PaletteActions): List<PaletteCommand
                 label = "Smart section: Unread",
                 category = PaletteCategory.SETTINGS,
                 keywords = listOf("unread section"),
+                detail = if (smart.config.shows(SmartSection.UNREAD)) "On" else "Off",
                 onRun = { smart.toggleSection(SmartSection.UNREAD) },
             ),
         )
@@ -233,6 +234,7 @@ internal fun globalPaletteCommands(actions: PaletteActions): List<PaletteCommand
                 label = "Smart section: Proactive",
                 category = PaletteCategory.SETTINGS,
                 keywords = listOf("proactive section"),
+                detail = if (smart.config.shows(SmartSection.PROACTIVE)) "On" else "Off",
                 onRun = { smart.toggleSection(SmartSection.PROACTIVE) },
             ),
         )
@@ -242,6 +244,7 @@ internal fun globalPaletteCommands(actions: PaletteActions): List<PaletteCommand
                 label = "Smart section: Idle (24h+)",
                 category = PaletteCategory.SETTINGS,
                 keywords = listOf("idle section", "sleeping chats"),
+                detail = if (smart.config.shows(SmartSection.IDLE)) "On" else "Off",
                 onRun = { smart.toggleSection(SmartSection.IDLE) },
             ),
         )
