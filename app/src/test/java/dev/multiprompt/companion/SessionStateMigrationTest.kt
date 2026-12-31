@@ -2,6 +2,7 @@ package dev.multiprompt.companion
 
 import dev.multiprompt.companion.data.SessionReadStore
 import dev.multiprompt.companion.model.TmuxSession
+import dev.multiprompt.companion.ui.SmartSection
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -18,6 +19,7 @@ class SessionStateMigrationTest {
             sessions = listOf(previous, updated.copy(title = "Spawned"), otherHost, updated),
             readerSession = previous,
             userSelectedSessionKey = from,
+            pinnedSmartSection = from to SmartSection.IDLE,
             unreadSessionKeys = setOf(from),
             unreadCounts = mapOf(from to 3),
             repliedSessionKeys = setOf(from),
@@ -38,6 +40,7 @@ class SessionStateMigrationTest {
         assertEquals(listOf(otherKey, to), migrated.readerSwipeOrder)
         assertEquals(updated, migrated.readerSession)
         assertEquals(to, migrated.userSelectedSessionKey)
+        assertEquals(Pair(to, SmartSection.IDLE), migrated.pinnedSmartSection)
         assertEquals(setOf(to), migrated.unreadSessionKeys)
         assertEquals(mapOf(to to 3), migrated.unreadCounts)
         assertEquals(setOf(to), migrated.repliedSessionKeys)

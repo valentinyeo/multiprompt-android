@@ -31,8 +31,10 @@ data class SmartSectionsConfig(
     val proactive: Boolean = true,
     val idle: Boolean = true,
 ) {
+    private val anySection: Boolean get() = unread || proactive || idle
+
     fun appliesTo(selectedWorkspaceId: String?, unreadOnly: Boolean, searching: Boolean): Boolean =
-        enabled && selectedWorkspaceId == null && !unreadOnly && !searching
+        enabled && anySection && selectedWorkspaceId == null && !unreadOnly && !searching
 
     fun shows(section: SmartSection): Boolean = enabled && when (section) {
         SmartSection.UNREAD -> unread
@@ -48,11 +50,19 @@ data class SmartSectionsConfig(
         else -> SmartSection.ACTIVE
     }
 
-    fun withSection(section: SmartSection, shown: Boolean): SmartSectionsConfig = when (section) {
-        SmartSection.UNREAD -> copy(enabled = enabled || shown, unread = shown)
-        SmartSection.PROACTIVE -> copy(enabled = enabled || shown, proactive = shown)
-        SmartSection.IDLE -> copy(enabled = enabled || shown, idle = shown)
-        SmartSection.ACTIVE -> this
+    fun withEnabled(on: Boolean): SmartSectionsConfig =
+        if (on && !anySection) SmartSectionsConfig(enabled = true) else copy(enabled = on)
+
+    fun withSection(section: SmartSection, shown: Boolean): SmartSectionsConfig {
+        if (section == SmartSection.ACTIVE || (!enabled && !shown)) return this
+        val base = if (enabled) this else SmartSectionsConfig(enabled = true, unread = false, proactive = false, idle = false)
+        val changed = when (section) {
+            SmartSection.UNREAD -> base.copy(unread = shown)
+            SmartSection.PROACTIVE -> base.copy(proactive = shown)
+            SmartSection.IDLE -> base.copy(idle = shown)
+            SmartSection.ACTIVE -> base
+        }
+        return changed.copy(enabled = changed.anySection)
     }
 }
 
@@ -103,21 +113,48 @@ internal fun idleSleepingKeys(sessions: List<TmuxSession>, state: AppUiState, no
         )
     }.mapTo(mutableSetOf()) { SessionReadStore.key(it.hostId, it.name) }
 
+internal fun capturePinnedSmartSection(
+    state: AppUiState,
+    session: TmuxSession,
+    nowMs: Long,
+): Pair<String, SmartSection>? {
+    val config = state.smartSectionsConfig
+    if (!config.appliesTo(state.selectedWorkspaceId, state.unreadOnly, searching = false)) return null
+    val key = SessionReadStore.key(session.hostId, session.name)
+    val section = config.sectionFor(
+        unread = key in state.unreadSessionKeys,
+        proactive = session.activeProactive() != null,
+        idleSleeping = key in idleSleepingKeys(listOf(session), state, nowMs),
+    )
+    val currentPinned = state.pinnedSmartSection
+    if (section != SmartSection.UNREAD && currentPinned?.first == key) return currentPinned
+    val holds = section in setOf(SmartSection.UNREAD, SmartSection.IDLE) &&
+        !isSmartSectionCollapsed(state.smartSectionCollapsed, section)
+    return if (holds) key to section else null
+}
+
 fun smartSectionGroups(
     sessions: List<TmuxSession>,
     config: SmartSectionsConfig,
     unreadKeys: Set<String>,
     nowMs: Long,
+    activeSessionKey: String? = null,
+    pinnedSmartSection: Pair<String, SmartSection>? = null,
     idleSleeping: (TmuxSession) -> Boolean = { session ->
         isSessionIdleSleeping(session, SessionReadStore.key(session.hostId, session.name) in unreadKeys, nowMs)
     },
 ): List<SessionGroup<TmuxSession>> {
     val bySection = sessions.groupBy { session ->
-        config.sectionFor(
-            unread = SessionReadStore.key(session.hostId, session.name) in unreadKeys,
+        val key = SessionReadStore.key(session.hostId, session.name)
+        val naturalSection = config.sectionFor(
+            unread = key in unreadKeys,
             proactive = session.activeProactive() != null,
             idleSleeping = idleSleeping(session),
         )
+        pinnedSmartSection?.takeIf { (pinnedKey, section) ->
+            key == pinnedKey && activeSessionKey == key &&
+                naturalSection != SmartSection.UNREAD && config.shows(section)
+        }?.second ?: naturalSection
     }
     return SmartSection.entries.mapNotNull { section ->
         bySection[section]?.let { SessionGroup(section.label, it, smart = section) }

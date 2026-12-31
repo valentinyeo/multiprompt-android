@@ -122,7 +122,7 @@ class SessionListSettingsTest {
             render(dictation = it)
             openSettings()
             compose.onNodeWithText("Deepgram, not set").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("Voice").performClick()
+            compose.onNodeWithText("Voice").performScrollTo().performClick()
             compose.onNodeWithText("Deepgram key").assertIsDisplayed()
             compose.onNodeWithText("Add key").performClick()
             compose.onNodeWithText("Deepgram dictation").assertIsDisplayed()
@@ -142,7 +142,7 @@ class SessionListSettingsTest {
         }
         openSettings()
         compose.onNodeWithText("Account unavailable; retry").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Switch / renew login").assertIsDisplayed()
+        compose.onNodeWithText("Switch / renew login").performScrollTo().assertIsDisplayed()
         compose.runOnIdle {
             assertTrue(fixture.model.state.value.signedIn)
             assertTrue(fixture.model.syncAuth.hasSession())

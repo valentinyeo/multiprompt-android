@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -183,27 +185,55 @@ class SmartSectionsInboxTest {
     }
 
     @Test
-    fun settingsShowTheSectionSwitchesOnlyWhileSmartSectionsAreOn() {
+    fun anOpenedChatStaysUnderUnreadUntilAnotherChatOpens() {
+        val news = state.value.sessions.single { it.name == "news" }
+        val fresh = state.value.sessions.single { it.name == "fresh" }
+        state.value = state.value.copy(
+            unreadSessionKeys = emptySet(),
+            readerSession = news,
+            pinnedSmartSection = SessionReadStore.key(host.id, "news") to SmartSection.UNREAD,
+        )
+        render()
+        assertDisplayOrder("UNREAD", "news", "ACTIVE", "fresh")
+        update { it.copy(readerSession = fresh, pinnedSmartSection = null) }
+        compose.onNodeWithText("UNREAD").assertDoesNotExist()
+        assertTrue(topY("ACTIVE") < topY("news"))
+    }
+
+    @Test
+    fun settingsAlwaysShowTheSectionSwitchesAndEachWorksOnItsOwn() {
         val config = mutableStateOf(SmartSectionsConfig())
         compose.setContent {
             MaterialTheme {
                 Column {
                     SmartSectionsSetting(
                         config.value,
-                        onSetEnabled = { config.value = config.value.copy(enabled = it) },
+                        onSetEnabled = { config.value = config.value.withEnabled(it) },
                         onSetSectionShown = { section, shown -> config.value = config.value.withSection(section, shown) },
                     )
                 }
             }
         }
-        compose.onNodeWithText("Unread section").assertDoesNotExist()
+        val sections = listOf("Unread section", "Proactive section", "Idle (24h+) section")
+        sections.forEach {
+            compose.onNodeWithText(it).assertIsDisplayed()
+            compose.onNodeWithContentDescription(it).assertIsOff()
+        }
+
+        compose.onNodeWithContentDescription("Unread section").performClick()
+        compose.waitForIdle()
+        assertEquals(SmartSectionsConfig(enabled = true, unread = true, proactive = false, idle = false), config.value)
+        compose.onNodeWithContentDescription("Smart sections in All").assertIsOn()
+        compose.onNodeWithContentDescription("Unread section").assertIsOn()
+        compose.onNodeWithContentDescription("Proactive section").assertIsOff()
+        compose.onNodeWithContentDescription("Idle (24h+) section").assertIsOff()
+
+        compose.onNodeWithContentDescription("Unread section").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Smart sections in All").assertIsOff()
         compose.onNodeWithContentDescription("Smart sections in All").performClick()
         compose.waitForIdle()
-        listOf("Unread section", "Proactive section", "Idle (24h+) section").forEach {
-            compose.onNodeWithText(it).assertIsDisplayed()
-            compose.onNodeWithContentDescription(it).performClick()
-        }
-        compose.waitForIdle()
-        assertEquals(SmartSectionsConfig(enabled = true, unread = false, proactive = false, idle = false), config.value)
+        assertEquals(SmartSectionsConfig(enabled = true), config.value)
+        sections.forEach { compose.onNodeWithContentDescription(it).assertIsOn() }
     }
 }

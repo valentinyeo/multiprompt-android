@@ -52,7 +52,7 @@ class SidebarGroupsPaletteTest {
     }
 
     @Test fun smartSectionCommandsMatchTheirAliasesAndFollowOpenSettings() {
-        val smart = PaletteSmartSections(enabled = false, toggleAll = { ran += "all smart" }, toggleSection = { ran += it.label })
+        val smart = PaletteSmartSections(SmartSectionsConfig(), toggleAll = { ran += "all smart" }, toggleSection = { ran += it.label })
         val from = actions.copy(smartSections = smart)
         val aliases = mapOf(
             "Smart sections in All" to listOf("auto sections", "split all sidebar"),
@@ -69,8 +69,9 @@ class SidebarGroupsPaletteTest {
             command.onRun()
         }
         assertEquals(listOf("all smart", "Unread", "Proactive", "Idle"), ran)
-        assertEquals("Off", command("Smart sections in All", from).detail)
-        val on = PaletteSmartSections(enabled = true, toggleAll = {}, toggleSection = {})
-        assertEquals("On", command("Smart sections in All", from.copy(smartSections = on)).detail)
+        aliases.keys.forEach { assertEquals(it, "Off", command(it, from).detail) }
+        val config = SmartSectionsConfig(enabled = true, unread = true, proactive = false, idle = true)
+        val some = from.copy(smartSections = PaletteSmartSections(config, toggleAll = {}, toggleSection = {}))
+        assertEquals(listOf("On", "On", "Off", "On"), aliases.keys.map { command(it, some).detail })
     }
 }
