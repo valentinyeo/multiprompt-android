@@ -65,7 +65,10 @@ internal object InboxTimeline {
         val home = sessionRows.indexOfFirst { it.name == null && !it.pinned }
             .takeIf { it >= 0 }
             ?: sessionRows.indexOfFirst { !it.pinned }
-        if (home < 0) return sessionRows + SessionGroup<InboxRow>(null, interleave(emptyList(), roomRows))
+        if (home < 0) {
+            val roomGroup = listOf(SessionGroup<InboxRow>(null, interleave(emptyList(), roomRows)))
+            return if (reversed) roomGroup + sessionRows else sessionRows + roomGroup
+        }
         return sessionRows.mapIndexed { index, group ->
             if (index != home) group else {
                 val sessions = group.items.map { it as InboxRow.Session }
@@ -81,7 +84,7 @@ internal object InboxTimeline {
     ): List<SessionGroup<InboxRow>> {
         val sessions = groups.firstOrNull { it.smart == SmartSection.ACTIVE }?.items.orEmpty().filterIsInstance<InboxRow.Session>()
         val active = SessionGroup<InboxRow>(SmartSection.ACTIVE.label, interleave(sessions, rooms), smart = SmartSection.ACTIVE)
-        val ordered = (groups.filterNot { it.smart == SmartSection.ACTIVE } + active).sortedBy { it.smart?.ordinal ?: Int.MAX_VALUE }
+        val ordered = (groups.filterNot { it.smart == SmartSection.ACTIVE } + active).sortedBy { if (it.pinned) -1 else it.smart?.ordinal ?: Int.MAX_VALUE }
         return if (reversed) ordered.asReversed() else ordered
     }
 

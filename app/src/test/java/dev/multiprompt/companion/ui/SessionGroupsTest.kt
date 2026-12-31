@@ -164,4 +164,17 @@ class SessionGroupsTest {
         assertEquals(listOf<String?>("Pinned", "Recents", "Design", "Runners"), shown.map { SessionGroups.heading(it, shown) })
         assertEquals(listOf(listOf("r2"), listOf("lead"), listOf("d1"), listOf("r1")), shown.map { it.items })
     }
+
+    @Test fun aForcedPinnedHeadingShowsWithoutNamedGroups() {
+        fun shown(pinned: List<String>, showGroups: Boolean, atEnd: Boolean = false) = SessionGroups.sections(
+            listOf("a", "b", "c"), pinned, null, showGroups, atEnd, alwaysHeadPinned = true,
+        ) { null }
+        val pinned = SessionGroup("Pinned", listOf("c"), pinned = true)
+        val rest = SessionGroup<String>(null, listOf("a", "b"))
+        listOf(true, false).forEach { showGroups ->
+            assertEquals(listOf(pinned, rest), shown(listOf("c"), showGroups))
+            assertEquals(listOf(rest, pinned), shown(listOf("c"), showGroups, atEnd = true))
+            assertEquals(listOf(SessionGroup<String>(null, listOf("a", "b", "c"))), shown(emptyList(), showGroups))
+        }
+    }
 }

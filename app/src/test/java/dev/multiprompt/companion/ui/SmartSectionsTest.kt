@@ -179,4 +179,52 @@ class SmartSectionsTest {
             sessionRowTone(isSelected = false, isIdleSleeping = false, muted = false, recede = false),
         )
     }
+
+    @Test fun pinnedChatsLeaveTheirSectionsAndSitOnTopInPinOrder() {
+        val news = chat("news", recent)
+        val auto = chat("auto", old).proactive()
+        val sleeper = chat("sleeper", old)
+        val chats = listOf(sleeper, news, auto, chat("fresh", recent), chat("unread", recent), chat("checker", old).proactive(), chat("old", old))
+        val unread = setOf(key("news"), key("unread"))
+        val pinned = listOf(sleeper, news, auto)
+        val expected = listOf(
+            "Pinned" to listOf("sleeper", "news", "auto"),
+            "Unread" to listOf("unread"),
+            "Active" to listOf("fresh"),
+            "Proactive" to listOf("checker"),
+            "Idle" to listOf("old"),
+        )
+        val groups = smartSectionGroups(chats, all, unread, now, pinned)
+        assertEquals(expected, names(groups))
+        assertEquals(SessionGroups.PINNED_KEY, SessionGroups.key(groups.first()))
+        assertEquals(SmartSection.entries.toList(), groups.drop(1).map { it.smart })
+        assertEquals(expected.reversed(), names(smartSectionGroups(chats, all, unread, now, pinned, atEnd = true)))
+        assertEquals(listOf("Pinned" to listOf("news")), names(smartSectionGroups(listOf(news), all, unread, now, listOf(news))))
+    }
+
+    @Test fun roomsKeepPinnedAtTheTopInBothListDirections() {
+        val room = RoomEntry(id = "r1", name = "Yard", updatedAtMs = recent, members = emptyList(), hostId = "h")
+        val pin = chat("pin", old)
+        val chats = listOf(pin, chat("old", old))
+        val down = InboxTimeline.interleaveGroups(smartSectionGroups(chats, all, emptySet(), now, listOf(pin)), listOf(room), reversed = false)
+        assertEquals(listOf("Pinned", "Active", "Idle"), down.map { it.name })
+        val up = InboxTimeline.interleaveGroups(
+            smartSectionGroups(chats, all, emptySet(), now, listOf(pin), atEnd = true), listOf(room), reversed = true,
+        )
+        assertEquals(listOf("Idle", "Active", "Pinned"), up.map { it.name })
+        val onlyPins = listOf(SessionGroup("Pinned", listOf(pin), pinned = true))
+        assertEquals(listOf("Pinned", null), InboxTimeline.interleaveGroups(onlyPins, listOf(room), reversed = false).map { it.name })
+        assertEquals(listOf(null, "Pinned"), InboxTimeline.interleaveGroups(onlyPins, listOf(room), reversed = true).map { it.name })
+    }
+
+    @Test fun aChatPinnedInTheOpenSplitNeverSleeps() {
+        val session = chat("old", old)
+        val inAll = AppUiState(sessions = listOf(session), allPinnedSessionKeys = listOf(key("old")))
+        val inWorkspaces = AppUiState(sessions = listOf(session), pinnedSessionKeys = listOf(key("old")))
+        fun sleeping(state: AppUiState) = idleSleepingKeys(listOf(session), state, now)
+        assertEquals(emptySet<String>(), sleeping(inAll))
+        assertEquals(setOf(key("old")), sleeping(inAll.copy(selectedWorkspaceId = "Work")))
+        assertEquals(setOf(key("old")), sleeping(inWorkspaces))
+        assertEquals(emptySet<String>(), sleeping(inWorkspaces.copy(selectedWorkspaceId = "Work")))
+    }
 }

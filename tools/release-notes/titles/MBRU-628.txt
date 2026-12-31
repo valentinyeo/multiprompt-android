@@ -1,0 +1,1 @@
+Pin chats to the top of All, above every section, without changing your workspace pins

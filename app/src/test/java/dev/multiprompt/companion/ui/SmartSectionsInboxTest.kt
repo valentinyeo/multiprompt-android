@@ -16,6 +16,7 @@ import dev.multiprompt.companion.account.AccountLayout
 import dev.multiprompt.companion.account.AccountTab
 import dev.multiprompt.companion.account.FAVORITES_SPLIT_ID
 import dev.multiprompt.companion.account.FREQUENT_SPLIT_ID
+import dev.multiprompt.companion.data.PinnedChats
 import dev.multiprompt.companion.data.SessionReadStore
 import dev.multiprompt.companion.model.HostProfile
 import dev.multiprompt.companion.model.MultibotProactiveConfig
@@ -107,6 +108,20 @@ class SmartSectionsInboxTest {
                     onMapAccountHost = { _, _ -> },
                     nowMillis = { now },
                     onToggleSection = { savedToggles += it },
+                    onSetPinned = { session, pinned ->
+                        val key = PinnedChats.key(session)
+                        val pins = state.value.pinnedSessionKeys
+                        state.value = state.value.copy(
+                            pinnedSessionKeys = if (pinned) PinnedChats.pin(pins, key) else PinnedChats.unpin(pins, key),
+                        )
+                    },
+                    onSetPinnedInAll = { session, pinned ->
+                        val key = PinnedChats.key(session)
+                        val pins = state.value.allPinnedSessionKeys
+                        state.value = state.value.copy(
+                            allPinnedSessionKeys = if (pinned) PinnedChats.pin(pins, key) else PinnedChats.unpin(pins, key),
+                        )
+                    },
                     onToggleSmartSection = { id ->
                         val section = SmartSection.fromId(id)!!
                         val collapsed = state.value.smartSectionCollapsed
@@ -205,5 +220,81 @@ class SmartSectionsInboxTest {
         }
         compose.waitForIdle()
         assertEquals(SmartSectionsConfig(enabled = true, unread = false, proactive = false, idle = false), config.value)
+    }
+
+    private fun keys(vararg names: String) = names.map { SessionReadStore.key(host.id, it) }
+
+    @Test
+    fun pinsInAllSitAboveEverySectionInBothListDirections() {
+        state.value = state.value.copy(allPinnedSessionKeys = keys("sleeper", "news"))
+        render()
+        assertDisplayOrder("PINNED", "sleeper", "news", "ACTIVE", "fresh", "PROACTIVE", "checker")
+        listOf("UNREAD", "IDLE", "IDLE · 1").forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+
+        update { it.copy(newestSessionsAtBottom = true) }
+        assertDisplayOrder("PINNED", "sleeper", "news", "ACTIVE", "fresh", "PROACTIVE", "checker")
+
+        update { it.copy(collapsedSectionKeys = setOf(SessionGroups.PINNED_KEY)) }
+        compose.onNodeWithText("PINNED · 2").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("sleeper").assertDoesNotExist()
+        assertEquals(listOf(SessionGroups.PINNED_KEY), savedToggles)
+    }
+
+    @Test
+    fun theRowMenuPinsInAllApartFromWorkspacePins() {
+        state.value = state.value.copy(pinnedSessionKeys = keys("fresh"))
+        render()
+        compose.onNodeWithText("PINNED").assertDoesNotExist()
+        compose.onNodeWithText("fresh").performTouchInput { longClick() }
+        compose.onNodeWithText(PinnedChats.PIN_LABEL).performClick()
+        compose.waitForIdle()
+        assertEquals(keys("fresh"), state.value.allPinnedSessionKeys)
+        assertEquals(keys("fresh"), state.value.pinnedSessionKeys)
+        assertDisplayOrder("PINNED", "fresh", "UNREAD", "news")
+
+        compose.onNodeWithText("fresh").performTouchInput { longClick() }
+        compose.onNodeWithText(PinnedChats.UNPIN_LABEL).performClick()
+        compose.waitForIdle()
+        assertEquals(emptyList<String>(), state.value.allPinnedSessionKeys)
+        assertEquals(keys("fresh"), state.value.pinnedSessionKeys)
+        compose.onNodeWithText("PINNED").assertDoesNotExist()
+    }
+
+    @Test
+    fun theRowMenuInFavoritesKeepsUsingWorkspacePins() {
+        state.value = state.value.copy(
+            selectedWorkspaceId = FAVORITES_SPLIT_ID,
+            syncedFavoriteSessionKeys = keys("fresh").toSet(),
+            allPinnedSessionKeys = keys("fresh"),
+        )
+        render()
+        compose.onNodeWithText("fresh").performTouchInput { longClick() }
+        compose.onNodeWithText(PinnedChats.PIN_LABEL).performClick()
+        compose.waitForIdle()
+        assertEquals(keys("fresh"), state.value.pinnedSessionKeys)
+        assertEquals(keys("fresh"), state.value.allPinnedSessionKeys)
+    }
+
+    @Test
+    fun flatAllShowsPinnedOnlyWhileSomethingIsPinnedThere() {
+        state.value = state.value.copy(
+            smartSectionsConfig = SmartSectionsConfig(),
+            showSidebarGroups = false,
+            pinnedSessionKeys = keys("news"),
+        )
+        render()
+        listOf("PINNED", "RECENTS", "RUNNERS").forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+
+        for (showGroups in listOf(false, true)) {
+            update {
+                it.copy(showSidebarGroups = showGroups, accountLayout = null, allPinnedSessionKeys = keys("sleeper", "checker"))
+            }
+            assertDisplayOrder("PINNED", "sleeper", "checker", "RECENTS", "fresh")
+            assertNoSmartHeaders()
+        }
+
+        update { it.copy(allPinnedSessionKeys = emptyList()) }
+        listOf("PINNED", "RECENTS").forEach { compose.onNodeWithText(it).assertDoesNotExist() }
     }
 }

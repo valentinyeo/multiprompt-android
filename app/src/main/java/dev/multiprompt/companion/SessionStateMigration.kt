@@ -25,6 +25,7 @@ internal fun AppUiState.migrateSession(previous: TmuxSession, updated: TmuxSessi
         archivedSessionKeys = archivedSessionKeys.map { if (it == from) to else it }.toSet(),
         syncedHibernatedSessionKeys = syncedHibernatedSessionKeys.map { if (it == from) to else it }.toSet(),
         pinnedSessionKeys = pinnedSessionKeys.map { if (it == from) to else it }.distinct(),
+        allPinnedSessionKeys = allPinnedSessionKeys.map { if (it == from) to else it }.distinct(),
         sessionWorkspaceIds = renameSessionKeys(sessionWorkspaceIds, from, to),
         syncedSessionWorkspaces = renameSessionKeys(syncedSessionWorkspaces, from, to),
         exportedSessionWorkspaces = renameSessionKeys(exportedSessionWorkspaces, from, to),

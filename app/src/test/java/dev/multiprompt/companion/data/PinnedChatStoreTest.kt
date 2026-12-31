@@ -58,4 +58,41 @@ class PinnedChatStoreTest {
         assertEquals(listOf(PinnedChats.key(beta), PinnedChats.key(gamma)), pruned)
         assertEquals(pruned, PinnedChatStore(context).load())
     }
+
+    @Test
+    fun allPinsAppendInOrderAndNeverTouchWorkspacePins() {
+        val store = PinnedChatStore(context)
+        store.pin(beta)
+        store.pinInAll(gamma)
+        store.pinInAll(alpha)
+        store.pinInAll(gamma)
+
+        val reopened = PinnedChatStore(context)
+        assertEquals(listOf(PinnedChats.key(gamma), PinnedChats.key(alpha)), reopened.loadAll())
+        assertEquals(listOf(PinnedChats.key(beta)), reopened.load())
+
+        reopened.applySynced(mapOf(PinnedChats.key(beta) to false, PinnedChats.key(gamma) to false))
+        assertEquals(emptyList<String>(), reopened.load())
+        assertEquals(listOf(PinnedChats.key(gamma), PinnedChats.key(alpha)), reopened.loadAll())
+
+        reopened.pin(alpha)
+        assertEquals(listOf(PinnedChats.key(gamma)), reopened.unpinInAll(alpha))
+        assertEquals(listOf(PinnedChats.key(alpha)), PinnedChatStore(context).load())
+    }
+
+    @Test
+    fun allPinsFollowRenamesPrunesAndRemovedHosts() {
+        val store = PinnedChatStore(context)
+        val renamed = alpha.copy(name = "renamed")
+        listOf(alpha, beta, gamma).forEach { store.pinInAll(it) }
+
+        assertEquals(emptyList<String>(), store.migrateSession(alpha, renamed))
+        assertEquals(listOf(renamed, beta, gamma).map { PinnedChats.key(it) }, PinnedChatStore(context).loadAll())
+
+        assertEquals(emptyList<String>(), store.prune(mapOf("host-1" to listOf("renamed"))))
+        assertEquals(listOf(renamed, gamma).map { PinnedChats.key(it) }, PinnedChatStore(context).loadAll())
+
+        assertEquals(emptyList<String>(), store.removeHost("host-1"))
+        assertEquals(listOf(PinnedChats.key(gamma)), PinnedChatStore(context).loadAll())
+    }
 }

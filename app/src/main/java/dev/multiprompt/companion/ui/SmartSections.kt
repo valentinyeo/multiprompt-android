@@ -7,6 +7,7 @@ import dev.multiprompt.companion.account.AccountHostMap
 import dev.multiprompt.companion.data.SessionReadStore
 import dev.multiprompt.companion.model.TmuxSession
 import dev.multiprompt.companion.model.activeProactive
+import dev.multiprompt.companion.splitPinnedKeys
 
 const val IDLE_SESSION_CUTOFF_MS = 24L * 60L * 60L * 1_000L
 internal const val SLEEPING_ROW_ALPHA = 0.65f
@@ -91,10 +92,11 @@ internal fun sessionLastUsedMs(session: TmuxSession, state: AppUiState): Long {
     )
 }
 
-internal fun idleSleepingKeys(sessions: List<TmuxSession>, state: AppUiState, nowMs: Long): Set<String> =
-    sessions.filter { session ->
+internal fun idleSleepingKeys(sessions: List<TmuxSession>, state: AppUiState, nowMs: Long): Set<String> {
+    val pinnedKeys = state.splitPinnedKeys().toSet()
+    return sessions.filter { session ->
         val key = SessionReadStore.key(session.hostId, session.name)
-        isSessionIdleSleeping(
+        key !in pinnedKeys && isSessionIdleSleeping(
             session = session,
             unread = key in state.unreadSessionKeys,
             nowMs = nowMs,
@@ -102,12 +104,15 @@ internal fun idleSleepingKeys(sessions: List<TmuxSession>, state: AppUiState, no
             dueReminder = key in state.reminderDueSessionKeys,
         )
     }.mapTo(mutableSetOf()) { SessionReadStore.key(it.hostId, it.name) }
+}
 
 fun smartSectionGroups(
     sessions: List<TmuxSession>,
     config: SmartSectionsConfig,
     unreadKeys: Set<String>,
     nowMs: Long,
+    pinned: List<TmuxSession> = emptyList(),
+    atEnd: Boolean = false,
     idleSleeping: (TmuxSession) -> Boolean = { session ->
         isSessionIdleSleeping(session, SessionReadStore.key(session.hostId, session.name) in unreadKeys, nowMs)
     },
@@ -119,9 +124,10 @@ fun smartSectionGroups(
             idleSleeping = idleSleeping(session),
         )
     }
-    return SmartSection.entries.mapNotNull { section ->
+    val sections = SmartSection.entries.mapNotNull { section ->
         bySection[section]?.let { SessionGroup(section.label, it, smart = section) }
     }
+    return SessionGroups.pinnedApart(if (atEnd) sections.asReversed() else sections, pinned, atEnd)
 }
 
 internal enum class SessionRowTitle { PRIMARY, SECONDARY, MUTED }

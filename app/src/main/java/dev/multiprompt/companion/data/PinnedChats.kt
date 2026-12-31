@@ -78,15 +78,19 @@ class PinnedChatStore(context: Context) {
 
     fun unpin(session: TmuxSession): List<String> = save(PinnedChats.unpin(load(), PinnedChats.key(session)))
 
+    fun loadAll(): List<String> = PinnedChats.decode(preferences.getString(ALL_KEY, null))
+
+    fun pinInAll(session: TmuxSession): List<String> = saveAll(PinnedChats.pin(loadAll(), PinnedChats.key(session)))
+
+    fun unpinInAll(session: TmuxSession): List<String> = saveAll(PinnedChats.unpin(loadAll(), PinnedChats.key(session)))
+
     fun migrateSession(previous: TmuxSession, updated: TmuxSession): List<String> {
         val from = PinnedChats.key(previous)
         val to = PinnedChats.key(updated)
-        val current = load()
-        if (from == to || from !in current) return current
-        return save(PinnedChats.rename(current, from, to))
+        return updateBoth { keys -> if (from == to || from !in keys) keys else PinnedChats.rename(keys, from, to) }
     }
 
-    fun removeHost(hostId: String): List<String> = save(PinnedChats.removeHost(load(), hostId))
+    fun removeHost(hostId: String): List<String> = updateBoth { PinnedChats.removeHost(it, hostId) }
 
     fun applySynced(pins: Map<String, Boolean>): List<String> {
         val current = load()
@@ -97,21 +101,30 @@ class PinnedChatStore(context: Context) {
         return if (next == current) current else save(next)
     }
 
-    fun prune(listedNames: Map<String, Collection<String>>): List<String> {
-        val current = load()
-        val pruned = listedNames.entries.fold(current) { keys, (hostId, names) ->
-            PinnedChats.prune(keys, hostId, names)
-        }
-        return if (pruned == current) current else save(pruned)
+    fun prune(listedNames: Map<String, Collection<String>>): List<String> = updateBoth { current ->
+        listedNames.entries.fold(current) { keys, (hostId, names) -> PinnedChats.prune(keys, hostId, names) }
     }
 
-    private fun save(keys: List<String>): List<String> {
-        preferences.edit().putString(KEY, PinnedChats.encode(keys)).apply()
+    private fun updateBoth(change: (List<String>) -> List<String>): List<String> {
+        val all = loadAll()
+        change(all).takeIf { it != all }?.let(::saveAll)
+        val current = load()
+        val next = change(current)
+        return if (next == current) current else save(next)
+    }
+
+    private fun save(keys: List<String>): List<String> = write(KEY, keys)
+
+    private fun saveAll(keys: List<String>): List<String> = write(ALL_KEY, keys)
+
+    private fun write(preferenceKey: String, keys: List<String>): List<String> {
+        preferences.edit().putString(preferenceKey, PinnedChats.encode(keys)).apply()
         return keys
     }
 
     private companion object {
         const val PREFS_NAME = "pinned_chats"
         const val KEY = "pinned_keys_json"
+        const val ALL_KEY = "all_pinned_keys_json"
     }
 }
