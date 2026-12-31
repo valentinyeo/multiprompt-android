@@ -233,7 +233,7 @@ class VoiceCallEngineTest {
     }
 
     @Test
-    fun noiseFloorAndTtsEchoPeakLearnAndHold() {
+    fun noiseFloorRisesSlowlyAndFallsFast() {
         val floor = NoiseFloor()
         repeat(500) { floor.step(200f) }
         assertTrue(floor.value > 160f && floor.value < 200f)
@@ -241,49 +241,6 @@ class VoiceCallEngineTest {
         assertTrue(floor.value < 250f)
         repeat(30) { floor.step(50f) }
         assertTrue(floor.value < 100f)
-
-        val tts = TtsEchoPeak()
-        tts.step(1200f, 500f)
-        assertTrue(tts.value > 700f)
-        for (i in 1 until TTS_ECHO_LEARN_FRAMES) tts.step(1200f, 2.5f * tts.value)
-        val learned = tts.value
-        assertTrue(learned > 1150f && learned < 1250f)
-        tts.step(20_000f, 2.5f * tts.value)
-        assertEquals(learned, tts.value, 0f)
-    }
-
-    @Test
-    fun bargeInThresholdUsesEchoGateAecAndEarlyBoost() {
-        assertEquals(800f, bargeInThreshold(100f, 200f, true, AecState.ON, 0), 0.001f)
-        assertEquals(1250f, bargeInThreshold(100f, 500f, true, AecState.ABSENT, 500), 0.001f)
-        assertEquals(300f, bargeInThreshold(100f, 200f, false, AecState.ON, 0), 0.001f)
-        assertEquals(1250f, bargeInThreshold(100f, 500f, true, AecState.ON, 400), 0.001f)
-
-        assertEquals(900f, bargeInThreshold(300f, 500f, true, AecState.ON, 500), 0.001f)
-        assertEquals(1250f, bargeInThreshold(300f, 500f, true, AecState.UNKNOWN, 500), 0.001f)
-        assertEquals(1440f, bargeInThreshold(300f, 500f, true, AecState.ON, 100), 0.001f)
-        assertEquals(900f, bargeInThreshold(300f, 500f, true, AecState.ON, 400), 0.001f)
-    }
-
-    @Test
-    fun onsetDetectorWaits120msAndIgnoresKeyClicks() {
-        val onset = OnsetDetector()
-        assertFalse(onset.step(3000f, 20, 500f, 100, false))
-        repeat(5) { assertFalse(onset.step(3000f, 20, 500f, 500, false)) }
-        assertFalse(onset.step(0f, 20, 500f, 500, false))
-        assertTrue(onset.step(3000f, 20, 500f, 500, false))
-        assertFalse(onset.step(3000f, 20, 500f, 500, false))
-
-        val gap = OnsetDetector()
-        repeat(5) { assertFalse(gap.step(3000f, 20, 500f, 500, false)) }
-        assertFalse(gap.step(0f, 20, 500f, 500, false))
-        assertFalse(gap.step(0f, 20, 500f, 500, false))
-        assertFalse(gap.step(3000f, 20, 500f, 500, false))
-
-        val continuous = OnsetDetector()
-        repeat(5) { assertFalse(continuous.step(3000f, 20, 500f, 500, true)) }
-        assertFalse(continuous.step(0f, 20, 500f, 500, true))
-        assertFalse(continuous.step(3000f, 20, 500f, 500, true))
     }
 
     @Test
@@ -355,12 +312,12 @@ class VoiceCallEngineTest {
     fun bargeInFiresDuringPlaybackAndKeepsPreroll() {
         val processor = DuplexProcessor()
         processor.setSpeaking(true)
-        val echoSignals = feed(processor, 500, 30)
+        val echoSignals = feed(processor, 500, 30, 4000f)
         assertFalse(echoSignals.any { it is DuplexEvent.BargeIn })
 
         var bargeIn = false
         repeat(12) {
-            val signals = processor.stepFrame(frame(6000))
+            val signals = processor.stepFrame(frame(6000), 4000f)
             if (signals.any { it is DuplexEvent.BargeIn }) bargeIn = true
         }
         assertTrue("loud speech during TTS playback must barge in", bargeIn)
@@ -382,8 +339,8 @@ class VoiceCallEngineTest {
         val processor = DuplexProcessor()
         processor.setSpeaking(true)
         val signals = mutableListOf<DuplexEvent>()
-        signals.addAll(feed(processor, 300, 30))
-        signals.addAll(feed(processor, 120, 30))
+        signals.addAll(feed(processor, 300, 30, 4000f))
+        signals.addAll(feed(processor, 120, 30, 4000f))
         signals.addAll(feed(processor, 0, END_FRAMES + 10))
         assertFalse(signals.any { it is DuplexEvent.BargeIn })
         assertFalse(signals.any { it is DuplexEvent.UtteranceReady })
@@ -545,12 +502,14 @@ class VoiceCallEngineTest {
 
     @Test
     fun speechActivityBracketsEveryTurnEvenDiscardedOnes() {
-        for (loudFrames in listOf(20, 9)) {
+        for ((loudFrames, speaking) in listOf(20 to false, 6 to true)) {
             val processor = DuplexProcessor()
+            processor.setSpeaking(speaking)
             val started = feed(processor, 4000, loudFrames).filterIsInstance<DuplexEvent.SpeechActive>()
             assertEquals(listOf(DuplexEvent.SpeechActive(true)), started)
-            val ended = feed(processor, 0, END_FRAMES).filterIsInstance<DuplexEvent.SpeechActive>()
-            assertEquals(listOf(DuplexEvent.SpeechActive(false)), ended)
+            val silence = feed(processor, 0, END_FRAMES)
+            assertEquals(listOf(DuplexEvent.SpeechActive(false)), silence.filterIsInstance<DuplexEvent.SpeechActive>())
+            assertEquals(!speaking, uttered(silence))
         }
     }
 
@@ -615,10 +574,10 @@ class VoiceCallEngineTest {
         return bytes
     }
 
-    private fun feed(processor: DuplexProcessor, amplitude: Int, frames: Int): List<DuplexEvent> {
+    private fun feed(processor: DuplexProcessor, amplitude: Int, frames: Int, speakerRms: Float = 0f): List<DuplexEvent> {
         val pcm = frame(amplitude)
         val signals = mutableListOf<DuplexEvent>()
-        repeat(frames) { signals.addAll(processor.stepFrame(pcm)) }
+        repeat(frames) { signals.addAll(processor.stepFrame(pcm, speakerRms)) }
         return signals
     }
 

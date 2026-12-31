@@ -4,6 +4,11 @@ import dev.multiprompt.companion.model.TmuxSession
 import dev.multiprompt.companion.reader.MultibotProtocol
 import dev.multiprompt.companion.reader.MultibotVoiceTranscriptEntry
 import dev.multiprompt.companion.reader.MultibotVoiceTurnImage
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -18,7 +23,6 @@ import org.junit.Test
 
 class VoiceCallControllerTest {
     private class FakeRecorder(
-        override val aecState: AecState = AecState.ON,
         private val startResult: Boolean = true,
     ) : VoiceCallRecorder {
         var starts = 0
@@ -45,11 +49,37 @@ class VoiceCallControllerTest {
         }
     }
 
+    private class ScriptedRecorder(private val frames: List<ByteArray>) : VoiceCallRecorder {
+        val go = CountDownLatch(1)
+        val done = CountDownLatch(1)
+        private var next = 0
+
+        override fun start(): Boolean = true
+
+        override fun read(buffer: ByteArray): Int {
+            go.await()
+            if (next == frames.size) {
+                done.countDown()
+                return -1
+            }
+            val frame = frames[next++]
+            frame.copyInto(buffer)
+            return frame.size
+        }
+
+        override fun stop() = Unit
+
+        override fun release() = Unit
+    }
+
     private class FakeSpeaker(private val autoFinish: Boolean = true) : VoiceCallSpeaker {
         val played = mutableListOf<ByteArray>()
         var pending: (() -> Unit)? = null
         var stops = 0
         var releases = 0
+        @Volatile var playbackRms = 0f
+
+        override fun currentPlaybackRms(): Float = playbackRms
 
         override fun playPcm24k(pcm: ByteArray, onFinished: () -> Unit) {
             played.add(pcm.copyOf())
@@ -98,7 +128,7 @@ class VoiceCallControllerTest {
 
     private fun controller(
         sessions: List<TmuxSession>,
-        recorder: FakeRecorder = FakeRecorder(),
+        recorder: VoiceCallRecorder = FakeRecorder(),
         speaker: FakeSpeaker = FakeSpeaker(),
         cohereKey: String? = "cohere-key",
         deepgramKey: String? = "deepgram-key",
@@ -602,11 +632,13 @@ class VoiceCallControllerTest {
         holds: HoldGate = HoldGate(),
         speaker: FakeSpeaker = FakeSpeaker(),
         stt: suspend (ByteArray) -> Result<String> = { Result.success("Hello there") },
+        tts: suspend (String, VoiceSpeed) -> Result<ByteArray> = { _, _ -> Result.success(byteArrayOf(1, 0, 2, 0)) },
     ): VoiceCallController = controller(
         sessions = listOf(session()),
         speaker = speaker,
         voiceTurn = { _, requestId, _, prompt, _, _, _, _ -> turns.ask(requestId, prompt) },
         stt = stt,
+        tts = tts,
         holdWait = holds::await,
     )
 
@@ -812,6 +844,106 @@ class VoiceCallControllerTest {
             assertEquals(VoiceCallPhase.LISTENING, call.state.value.phase)
         } finally {
             call.close()
+        }
+    }
+
+    @Test
+    fun replyArrivingWhileTheUserTalksStaysSilent() {
+        val turns = TurnGate()
+        val speaker = FakeSpeaker()
+        val call = gatedController(turns, speaker = speaker)
+        try {
+            assertTrue(call.start(session()))
+            call.submitUtterance("What should Beta do next")
+            call.handleDuplexEvents(listOf(DuplexEvent.SpeechActive(true)))
+            turns.reply(0, "Beta should run the full test suite.")
+
+            assertEquals(VoiceCallPhase.LISTENING, call.state.value.phase)
+            assertEquals("Beta should run the full test suite.", call.state.value.turns.last().text)
+            assertTrue(speaker.played.isEmpty())
+
+            call.submitUtterance("Beta should run the full test suite")
+            assertEquals(listOf("What should Beta do next", "Beta should run the full test suite"), userTurns(call))
+        } finally {
+            call.close()
+        }
+    }
+
+    @Test
+    fun speechDownloadedWhileTheUserTalksStaysSilent() {
+        val turns = TurnGate()
+        val speaker = FakeSpeaker()
+        val audio = CompletableDeferred<Result<ByteArray>>()
+        val call = gatedController(turns, speaker = speaker, tts = { _, _ -> audio.await() })
+        try {
+            assertTrue(call.start(session()))
+            call.submitUtterance("What should Beta do next")
+            turns.reply(0, "Beta should run the full test suite.")
+            assertEquals(VoiceCallPhase.THINKING, call.state.value.phase)
+
+            call.handleDuplexEvents(listOf(DuplexEvent.SpeechActive(true)))
+            audio.complete(Result.success(byteArrayOf(1, 0, 2, 0)))
+
+            assertEquals(VoiceCallPhase.LISTENING, call.state.value.phase)
+            assertNull(call.state.value.error)
+            assertTrue(speaker.played.isEmpty())
+
+            call.submitUtterance("Beta should run the full test suite")
+            assertEquals(listOf("What should Beta do next", "Beta should run the full test suite"), userTurns(call))
+        } finally {
+            call.close()
+        }
+    }
+
+    @Test
+    fun cancelledReplyDiscardsADownloadThatStillCompletes() {
+        val turns = TurnGate()
+        val speaker = FakeSpeaker()
+        val downloads = mutableListOf<Continuation<Result<ByteArray>>>()
+        val call = gatedController(
+            turns,
+            speaker = speaker,
+            tts = { _, _ -> suspendCoroutine<Result<ByteArray>> { downloads += it } },
+        )
+        try {
+            assertTrue(call.start(session()))
+            call.submitUtterance("What should Beta do next")
+            turns.reply(0, "Beta should run the full test suite.")
+            assertEquals(1, downloads.size)
+
+            call.handleBargeIn()
+            assertEquals(VoiceCallPhase.LISTENING, call.state.value.phase)
+            call.submitUtterance("Tell Gamma to stop")
+            assertEquals(VoiceCallPhase.THINKING, call.state.value.phase)
+
+            downloads.single().resume(Result.success(byteArrayOf(1, 0, 2, 0)))
+            assertTrue(speaker.played.isEmpty())
+            assertEquals(VoiceCallPhase.THINKING, call.state.value.phase)
+        } finally {
+            call.close()
+        }
+    }
+
+    @Test
+    fun livePlaybackLoudnessKeepsEchoFromInterruptingTheReply() {
+        val echo = ByteArray(FRAME_BYTES) { index -> (if (index % 2 == 0) 900 else 900 shr 8).toByte() }
+        val cases = listOf(4000f to VoiceCallPhase.SPEAKING, 0f to VoiceCallPhase.LISTENING)
+        for ((playbackRms, phase) in cases) {
+            val recorder = ScriptedRecorder(List(12) { echo })
+            val speaker = FakeSpeaker(autoFinish = false)
+            speaker.playbackRms = playbackRms
+            val call = controller(listOf(session()), recorder = recorder, speaker = speaker)
+            try {
+                assertTrue(call.start(session()))
+                call.submitUtterance("Tell me a story")
+                assertEquals(VoiceCallPhase.SPEAKING, call.state.value.phase)
+                recorder.go.countDown()
+                assertTrue(recorder.done.await(5, TimeUnit.SECONDS))
+                assertEquals(phase, call.state.value.phase)
+            } finally {
+                recorder.go.countDown()
+                call.close()
+            }
         }
     }
 

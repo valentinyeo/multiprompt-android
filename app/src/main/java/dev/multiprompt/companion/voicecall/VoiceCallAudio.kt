@@ -21,12 +21,12 @@ import kotlinx.coroutines.launch
 
 interface VoiceCallSpeaker {
     fun playPcm24k(pcm: ByteArray, onFinished: () -> Unit)
+    fun currentPlaybackRms(): Float
     fun stop()
     fun release()
 }
 
 interface VoiceCallRecorder {
-    val aecState: AecState
     fun start(): Boolean
     fun read(buffer: ByteArray): Int
     fun stop()
@@ -99,7 +99,6 @@ internal class AndroidVoiceCallAudioRouter(private val audioManager: AudioManage
 internal class AndroidVoiceCallRecorder private constructor(
     private val recorder: AudioRecord,
     private val echoCanceler: AcousticEchoCanceler?,
-    override val aecState: AecState,
 ) : VoiceCallRecorder {
     @SuppressLint("MissingPermission")
     override fun start(): Boolean {
@@ -148,15 +147,32 @@ internal class AndroidVoiceCallRecorder private constructor(
                 canceler.getEnabled()
             }.getOrDefault(false)
             if (!enabled) runCatching { canceler?.release() }
-            return AndroidVoiceCallRecorder(recorder, if (enabled) canceler else null, if (enabled) AecState.ON else AecState.ABSENT)
+            return AndroidVoiceCallRecorder(recorder, if (enabled) canceler else null)
         }
     }
 }
+
+internal class PlaybackLevels(pcm: ByteArray) {
+    private val levels = FloatArray((pcm.size + LEVEL_BYTES - 1) / LEVEL_BYTES) { index ->
+        val start = index * LEVEL_BYTES
+        pcmRms(pcm, start, minOf(start + LEVEL_BYTES, pcm.size))
+    }
+
+    fun rmsAt(playedFrames: Int): Float = levels.getOrElse(playedFrames / LEVEL_FRAMES) { 0f }
+
+    private companion object {
+        const val LEVEL_FRAMES = DEEPGRAM_TTS_SAMPLE_RATE * FRAME_MS / 1000
+        const val LEVEL_BYTES = LEVEL_FRAMES * 2
+    }
+}
+
+private class PlaybackMeter(val track: AudioTrack, val levels: PlaybackLevels)
 
 internal class AndroidVoiceCallSpeaker : VoiceCallSpeaker {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var playback: Job? = null
     @Volatile private var track: AudioTrack? = null
+    @Volatile private var meter: PlaybackMeter? = null
     @Volatile private var cancelled = false
 
     override fun playPcm24k(pcm: ByteArray, onFinished: () -> Unit) {
@@ -173,9 +189,15 @@ internal class AndroidVoiceCallSpeaker : VoiceCallSpeaker {
                 if (!cancelled) onFinished()
                 return@launch
             }
+            if (!isActive) {
+                runCatching { output.release() }
+                return@launch
+            }
             track = output
+            val playing = PlaybackMeter(output, PlaybackLevels(audio))
             try {
                 output.play()
+                meter = playing
                 var offset = 0
                 while (isActive && offset < audio.size) {
                     if (cancelled) break
@@ -208,20 +230,28 @@ internal class AndroidVoiceCallSpeaker : VoiceCallSpeaker {
                             delay(15)
                         }
                     }
+                    if (meter === playing) meter = null
                     output.stop()
                     onFinished()
                 }
             } catch (_: Throwable) {
                 if (!cancelled && isActive) onFinished()
             } finally {
+                if (meter === playing) meter = null
                 runCatching { output.release() }
                 if (track === output) track = null
             }
         }
     }
 
+    override fun currentPlaybackRms(): Float {
+        val playing = meter ?: return 0f
+        return runCatching { playing.levels.rmsAt(playing.track.playbackHeadPosition) }.getOrDefault(0f)
+    }
+
     override fun stop() {
         cancelled = true
+        meter = null
         playback?.cancel()
         playback = null
         val output = track
