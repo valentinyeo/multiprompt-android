@@ -1,0 +1,209 @@
+package dev.multiprompt.companion.ui
+
+import android.app.Application
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import dev.multiprompt.companion.AppUiState
+import dev.multiprompt.companion.account.AccountLayout
+import dev.multiprompt.companion.account.AccountTab
+import dev.multiprompt.companion.account.FAVORITES_SPLIT_ID
+import dev.multiprompt.companion.account.FREQUENT_SPLIT_ID
+import dev.multiprompt.companion.data.SessionReadStore
+import dev.multiprompt.companion.model.HostProfile
+import dev.multiprompt.companion.model.MultibotProactiveConfig
+import dev.multiprompt.companion.model.TmuxSession
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class, qualifiers = "w411dp-h891dp-mdpi")
+class SmartSectionsInboxTest {
+    @get:Rule val compose = createComposeRule()
+    private val host = HostProfile("host-1", "Hetzner", "vps", username = "valentin", keySecretId = "key")
+    private val now = System.currentTimeMillis()
+    private val recent = now - 60L * 60L * 1_000L
+    private val old = now - 2L * IDLE_SESSION_CUTOFF_MS
+    private val savedToggles = mutableListOf<String>()
+    private val state = mutableStateOf(
+        AppUiState(
+            hosts = listOf(host),
+            sessions = listOf(
+                chat("fresh", recent),
+                chat("news", recent),
+                chat("checker", recent).copy(multibotProactive = MultibotProactiveConfig(enabled = true, intervalMins = 60)),
+                chat("sleeper", old),
+            ),
+            unreadSessionKeys = setOf(SessionReadStore.key(host.id, "news")),
+            newestSessionsAtBottom = false,
+            signedIn = true,
+            smartSectionsConfig = SmartSectionsConfig(enabled = true),
+            accountLayout = AccountLayout(
+                revision = 1,
+                workspaces = listOf("Other"),
+                tabs = listOf(AccountTab("fresh", "fresh", 0, "Other", group = "Runners")),
+            ),
+            accountHosts = mapOf(0 to host),
+        ),
+    )
+
+    private fun chat(name: String, atMs: Long) = TmuxSession(
+        host.id, name, 1, 0, atMs / 1_000L, title = name,
+        multibotSessionId = name, multibotAgent = "claude", multibotUpdatedAtMs = atMs,
+    )
+
+    private fun render() {
+        compose.setContent {
+            MaterialTheme {
+                SessionsScreen(
+                    state = state.value,
+                    signedIn = false,
+                    onSignIn = {},
+                    onSignOut = {},
+                    onOpen = {},
+                    onOpenTerminal = {},
+                    onArchive = {},
+                                        onRestore = {},
+                    onDissolve = {},
+                    onEnd = {},
+                    onRestoreDissolved = {},
+                    onForgetDissolved = {},
+                    onMarkUnread = {},
+                    onToggleArchived = {},
+                    onSelectSessionBucket = {},
+                    onSelectWorkspace = {},
+                    onSwitchWorkspace = {},
+                    onMoveWorkspaceSplit = { _, _ -> },
+                    onResetWorkspaceSplitOrder = {},
+                    onCreateWorkspace = { null },
+                    onMoveSession = { _, _ -> },
+                    onRenameSession = { _, _ -> null },
+                    onSetFavorite = { _, _, _ -> },
+                    onRefresh = {},
+                    onSelectSection = {},
+                    onForgetSession = {},
+                    onStartNewSession = {},
+                    onSetNewestSessionsAtBottom = {},
+                    onSetAllSplitOnRight = {},
+                    appTheme = AppTheme.SYSTEM,
+                    onSetAppTheme = {},
+                    onClearSessionActionError = {},
+                    readerDefaultFontScale = 1f,
+                    onSetReaderDefaultFontScale = {},
+                    crashReport = null,
+                    onClearCrashReport = {},
+                    onMapAccountHost = { _, _ -> },
+                    nowMillis = { now },
+                    onToggleSection = { savedToggles += it },
+                    onToggleSmartSection = { id ->
+                        val section = SmartSection.fromId(id)!!
+                        val collapsed = state.value.smartSectionCollapsed
+                        state.value = state.value.copy(
+                            smartSectionCollapsed = collapsed + (id to !isSmartSectionCollapsed(collapsed, section)),
+                        )
+                    },
+                )
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    private fun topY(label: String): Float = compose.onNodeWithText(label).fetchSemanticsNode().boundsInRoot.top
+
+    private fun update(change: (AppUiState) -> AppUiState) {
+        compose.runOnIdle { state.value = change(state.value) }
+        compose.waitForIdle()
+    }
+
+    private fun assertNoSmartHeaders() {
+        listOf("UNREAD", "ACTIVE", "PROACTIVE", "IDLE", "IDLE · 1").forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+    }
+
+    private fun assertDisplayOrder(vararg labels: String) {
+        labels.toList().zipWithNext().forEach { (above, below) -> assertTrue("$above above $below", topY(above) < topY(below)) }
+    }
+
+    @Test
+    fun allSplitsIntoSectionsWithIdleCollapsed() {
+        render()
+        assertDisplayOrder("UNREAD", "news", "ACTIVE", "fresh", "PROACTIVE", "checker", "IDLE · 1")
+        compose.onNodeWithText("sleeper").assertDoesNotExist()
+        compose.onNodeWithText("RUNNERS").assertDoesNotExist()
+    }
+
+    @Test
+    fun newestAtBottomKeepsTheSameSectionOrder() {
+        state.value = state.value.copy(newestSessionsAtBottom = true)
+        render()
+        assertDisplayOrder("UNREAD", "news", "ACTIVE", "fresh", "PROACTIVE", "checker", "IDLE · 1")
+    }
+
+    @Test
+    fun tappingIdleShowsItsChatsAndNeverTouchesSavedSections() {
+        render()
+        compose.onNodeWithText("IDLE · 1").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("IDLE").assertIsDisplayed()
+        compose.onNodeWithText("sleeper").assertIsDisplayed()
+        assertEquals(mapOf(SmartSection.IDLE.id to false), state.value.smartSectionCollapsed)
+        assertEquals(emptyList<String>(), savedToggles)
+
+        compose.onNodeWithText("ACTIVE").performTouchInput { longClick() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Rename group").assertDoesNotExist()
+    }
+
+    @Test
+    fun otherListsStayAsTheyWere() {
+        render()
+        for (split in listOf(FAVORITES_SPLIT_ID, FREQUENT_SPLIT_ID)) {
+            update { it.copy(selectedWorkspaceId = split) }
+            assertNoSmartHeaders()
+        }
+        update { it.copy(selectedWorkspaceId = null, unreadOnly = true) }
+        assertNoSmartHeaders()
+        compose.onNodeWithText("news").assertIsDisplayed()
+
+        update { it.copy(unreadOnly = false, smartSectionsConfig = SmartSectionsConfig()) }
+        assertNoSmartHeaders()
+        compose.onNodeWithText("RUNNERS").assertIsDisplayed()
+        compose.onNodeWithText("sleeper").assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsShowTheSectionSwitchesOnlyWhileSmartSectionsAreOn() {
+        val config = mutableStateOf(SmartSectionsConfig())
+        compose.setContent {
+            MaterialTheme {
+                Column {
+                    SmartSectionsSetting(
+                        config.value,
+                        onSetEnabled = { config.value = config.value.copy(enabled = it) },
+                        onSetSectionShown = { section, shown -> config.value = config.value.withSection(section, shown) },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Unread section").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Smart sections in All").performClick()
+        compose.waitForIdle()
+        listOf("Unread section", "Proactive section", "Idle (24h+) section").forEach {
+            compose.onNodeWithText(it).assertIsDisplayed()
+            compose.onNodeWithContentDescription(it).performClick()
+        }
+        compose.waitForIdle()
+        assertEquals(SmartSectionsConfig(enabled = true, unread = false, proactive = false, idle = false), config.value)
+    }
+}

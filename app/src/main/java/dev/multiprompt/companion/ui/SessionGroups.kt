@@ -1,6 +1,11 @@
 package dev.multiprompt.companion.ui
 
-data class SessionGroup<T>(val name: String?, val items: List<T>, val pinned: Boolean = false)
+data class SessionGroup<T>(
+    val name: String?,
+    val items: List<T>,
+    val pinned: Boolean = false,
+    val smart: SmartSection? = null,
+)
 
 object SessionGroups {
     const val RECENTS = "Recents"
@@ -12,6 +17,7 @@ object SessionGroups {
         group.name ?: RECENTS.takeIf { all.any { it.name != null } }
 
     fun <T> key(group: SessionGroup<T>): String = when {
+        group.smart != null -> group.smart.groupKey
         group.pinned -> PINNED_KEY
         group.name != null -> "group:${group.name}"
         else -> RECENTS_KEY
@@ -22,7 +28,7 @@ object SessionGroups {
 
     fun toggle(keys: Set<String>, key: String): Set<String> = if (key in keys) keys - key else keys + key
 
-    fun <T> renameTarget(group: SessionGroup<T>): String? = group.name?.takeUnless { group.pinned }
+    fun <T> renameTarget(group: SessionGroup<T>): String? = group.name?.takeUnless { group.pinned || group.smart != null }
 
     fun <T> sections(
         items: List<T>,

@@ -6,6 +6,8 @@ import dev.multiprompt.companion.model.TmuxSession
 import dev.multiprompt.companion.reader.storableComposerDraft
 import dev.multiprompt.companion.ui.AppTheme
 import dev.multiprompt.companion.ssh.TmuxText
+import dev.multiprompt.companion.ui.SmartSection
+import dev.multiprompt.companion.ui.SmartSectionsConfig
 import org.json.JSONObject
 
 data class BotLook(val picture: String?, val face: Int?, val color: Int?)
@@ -369,6 +371,41 @@ class SessionReadStore(context: Context) {
         preferences.edit().putBoolean(SHOW_SIDEBAR_GROUPS, show).apply()
     }
 
+    fun allSmartSections(): Boolean = preferences.getBoolean(ALL_SMART_SECTIONS, false)
+
+    fun allSmartSectionUnread(): Boolean = preferences.getBoolean(ALL_SMART_SECTION_UNREAD, true)
+
+    fun allSmartSectionProactive(): Boolean = preferences.getBoolean(ALL_SMART_SECTION_PROACTIVE, true)
+
+    fun allSmartSectionIdle(): Boolean = preferences.getBoolean(ALL_SMART_SECTION_IDLE, true)
+
+    fun smartSectionsConfig(): SmartSectionsConfig = SmartSectionsConfig(
+        enabled = allSmartSections(),
+        unread = allSmartSectionUnread(),
+        proactive = allSmartSectionProactive(),
+        idle = allSmartSectionIdle(),
+    )
+
+    fun setSmartSectionsConfig(config: SmartSectionsConfig) {
+        preferences.edit()
+            .putBoolean(ALL_SMART_SECTIONS, config.enabled)
+            .putBoolean(ALL_SMART_SECTION_UNREAD, config.unread)
+            .putBoolean(ALL_SMART_SECTION_PROACTIVE, config.proactive)
+            .putBoolean(ALL_SMART_SECTION_IDLE, config.idle)
+            .apply()
+    }
+
+    fun smartSectionCollapsed(): Map<String, Boolean> = SmartSection.entries
+        .filter { preferences.contains("$SMART_SECTION_COLLAPSED_PREFIX${it.id}") }
+        .associate { it.id to preferences.getBoolean("$SMART_SECTION_COLLAPSED_PREFIX${it.id}", it.collapsedByDefault) }
+
+    fun isSmartSectionCollapsed(section: SmartSection): Boolean =
+        preferences.getBoolean("$SMART_SECTION_COLLAPSED_PREFIX${section.id}", section.collapsedByDefault)
+
+    fun setSmartSectionCollapsed(section: SmartSection, collapsed: Boolean) {
+        preferences.edit().putBoolean("$SMART_SECTION_COLLAPSED_PREFIX${section.id}", collapsed).apply()
+    }
+
     fun shellFontSize(): Float? = preferences.getFloat(SHELL_FONT_SIZE, 0f)
         .takeIf { it.isFinite() && it > 0f }
         ?.coerceIn(8f, 28f)
@@ -676,6 +713,11 @@ class SessionReadStore(context: Context) {
         private const val READER_TECHNICAL_MODE = "reader_technical_mode"
         private const val FOLD_OLD_BACKGROUND_UPDATES = "fold_old_background_updates"
         private const val SHOW_SIDEBAR_GROUPS = "show_sidebar_groups"
+        private const val ALL_SMART_SECTIONS = "all_smart_sections"
+        private const val ALL_SMART_SECTION_UNREAD = "all_smart_section_unread"
+        private const val ALL_SMART_SECTION_PROACTIVE = "all_smart_section_proactive"
+        private const val ALL_SMART_SECTION_IDLE = "all_smart_section_idle"
+        private const val SMART_SECTION_COLLAPSED_PREFIX = "smart_section_collapsed_"
         private const val SHELL_FONT_SIZE = "shell_font_size"
         private const val APP_THEME = "app_theme"
         private const val SUNLIGHT_MODE = "sunlight_mode"

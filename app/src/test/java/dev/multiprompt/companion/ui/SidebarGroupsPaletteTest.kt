@@ -2,6 +2,7 @@ package dev.multiprompt.companion.ui
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SidebarGroupsPaletteTest {
@@ -48,5 +49,28 @@ class SidebarGroupsPaletteTest {
         }
         command.onRun()
         assertEquals(listOf("proactive"), ran)
+    }
+
+    @Test fun smartSectionCommandsMatchTheirAliasesAndFollowOpenSettings() {
+        val smart = PaletteSmartSections(enabled = false, toggleAll = { ran += "all smart" }, toggleSection = { ran += it.label })
+        val from = actions.copy(smartSections = smart)
+        val aliases = mapOf(
+            "Smart sections in All" to listOf("auto sections", "split all sidebar"),
+            "Smart section: Unread" to listOf("unread section"),
+            "Smart section: Proactive" to listOf("proactive section"),
+            "Smart section: Idle (24h+)" to listOf("idle section", "sleeping chats"),
+        )
+        val ids = globalPaletteCommands(from).map { it.id }
+        aliases.forEach { (label, words) ->
+            val command = command(label, from)
+            assertEquals(PaletteCategory.SETTINGS, command.category)
+            words.forEach { assertNotNull(it, CommandPaletteRanking.score(command, it)) }
+            assertTrue(ids.indexOf(command.id) > ids.indexOf(PaletteIds.OPEN_SETTINGS))
+            command.onRun()
+        }
+        assertEquals(listOf("all smart", "Unread", "Proactive", "Idle"), ran)
+        assertEquals("Off", command("Smart sections in All", from).detail)
+        val on = PaletteSmartSections(enabled = true, toggleAll = {}, toggleSection = {})
+        assertEquals("On", command("Smart sections in All", from.copy(smartSections = on)).detail)
     }
 }
