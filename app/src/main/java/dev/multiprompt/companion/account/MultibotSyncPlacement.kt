@@ -9,8 +9,6 @@ internal const val GROUP_ID = "group_id"
 internal const val WORKSPACE_UPDATED_AT_MS = "workspace_updated_at_ms"
 internal const val MANUAL_SOURCE = "manual"
 
-private const val STARRED_WORKSPACE_ID = "__starred__"
-
 internal data class SyncPlacement(val workspaceId: String?, val groupId: String?)
 
 internal class SyncPlacements(

@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelStore
 import dev.multiprompt.companion.AppUiState
 import dev.multiprompt.companion.MainViewModel
@@ -117,7 +118,7 @@ class SignInGateTest {
     fun signedInShowsApp() {
         render(signedIn = true)
         compose.onNodeWithText("Inbox").assertIsDisplayed()
-        compose.onNodeWithText("All").assertIsDisplayed().performClick()
+        compose.onNodeWithText("All").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText("Private session").assertIsDisplayed()
         compose.onNodeWithContentDescription("Session list actions").assertIsDisplayed()
         compose.onNodeWithText("Sign in").assertDoesNotExist()

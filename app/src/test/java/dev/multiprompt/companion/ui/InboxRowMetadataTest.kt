@@ -13,7 +13,9 @@ import dev.multiprompt.companion.AppUiState
 import dev.multiprompt.companion.account.AccountLayout
 import dev.multiprompt.companion.account.AccountTab
 import dev.multiprompt.companion.data.SessionReadStore
+import dev.multiprompt.companion.account.PROACTIVE_WORKSPACE_ID
 import dev.multiprompt.companion.model.HostProfile
+import dev.multiprompt.companion.model.MultibotProactiveConfig
 import dev.multiprompt.companion.model.TmuxSession
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -144,5 +146,32 @@ class InboxRowMetadataTest {
         compose.onNodeWithContentDescription("Switch session bucket").assertIsDisplayed()
         compose.onNodeWithText("Inbox").assertIsDisplayed()
         compose.onNodeWithTag("inbox-bucket-count", useUnmergedTree = true).assertIsDisplayed().assertTextEquals("1")
+    }
+
+    @Test
+    fun theProactiveClockShowsOnlyWhileProactiveModeIsOn() {
+        fun show(proactive: MultibotProactiveConfig?) {
+            state.value = baseState().copy(sessions = listOf(session.copy(multibotSessionId = "mb-1", multibotAgent = "claude", multibotProactive = proactive)))
+            compose.waitForIdle()
+        }
+        show(MultibotProactiveConfig(true, 30, "Watch CI"))
+        render()
+        compose.onNodeWithTag("session-proactive-marker", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Proactive · every 30m\nGoal: Watch CI", useUnmergedTree = true).assertIsDisplayed()
+        show(MultibotProactiveConfig(false, 30))
+        compose.onNodeWithTag("session-proactive-marker", useUnmergedTree = true).assertDoesNotExist()
+        show(null)
+        compose.onNodeWithTag("session-proactive-marker", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun theProactiveSplitListsOnlyProactiveChats() {
+        val proactive = session.copy(name = "scheduled", multibotSessionId = "mb-1", multibotAgent = "claude", multibotProactive = MultibotProactiveConfig(true, 1440))
+        state.value = baseState().copy(sessions = listOf(session, proactive), selectedWorkspaceId = PROACTIVE_WORKSPACE_ID)
+        render()
+        compose.onNodeWithContentDescription("Session row scheduled").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Session row claude-reader").assertDoesNotExist()
+        state.value = state.value.copy(sessions = listOf(session))
+        compose.onNodeWithText("No proactive chats").assertIsDisplayed()
     }
 }

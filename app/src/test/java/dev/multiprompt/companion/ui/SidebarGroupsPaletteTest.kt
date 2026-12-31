@@ -12,6 +12,7 @@ class SidebarGroupsPaletteTest {
         releaseNotes = {}, account = PaletteAccount(true, {}, {}), theme = AppTheme.DARK,
         toggleSidebarGroups = { ran += "groups" },
         switchToAll = { ran += "all" },
+        switchToProactive = { ran += "proactive" },
     )
 
     private fun command(label: String, from: PaletteActions = actions) =
@@ -37,5 +38,15 @@ class SidebarGroupsPaletteTest {
         }
         command.onRun()
         assertEquals(listOf("all"), ran)
+    }
+
+    @Test fun switchToProactiveWorkspaceMatchesItsAliases() {
+        val command = command("Switch to Proactive workspace")
+        assertEquals(PaletteCategory.WORKSPACES, command.category)
+        listOf("proactive", "proactive chats", "scheduled", "autopilot", "heartbeat").forEach {
+            assertNotNull(it, CommandPaletteRanking.score(command, it))
+        }
+        command.onRun()
+        assertEquals(listOf("proactive"), ran)
     }
 }

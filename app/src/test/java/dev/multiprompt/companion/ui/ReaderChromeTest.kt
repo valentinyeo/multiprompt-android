@@ -30,6 +30,8 @@ import androidx.compose.ui.test.performTextInput
 import dev.multiprompt.companion.dictation.DictationState
 import dev.multiprompt.companion.dictation.DictationStatus
 import dev.multiprompt.companion.model.AgentKind
+import dev.multiprompt.companion.model.MultibotProactiveConfig
+import dev.multiprompt.companion.model.TmuxSession
 import dev.multiprompt.companion.reader.ChatHistory
 import dev.multiprompt.companion.reader.ChatHistoryCache
 import dev.multiprompt.companion.reader.ChatHistoryConnection
@@ -104,13 +106,13 @@ class ReaderChromeTest {
 
     @After fun cleanup() { connection.close(); f.close() }
 
-    private fun render() {
+    private fun render(session: TmuxSession = f.session.copy(paneCommand = "claude")) {
         compose.setContent {
             ReaderScreen(
                 connection = connection, dictation = f.app.deepgramDictation,
                 screencast = f.app.screencastUploader,
                 signedIn = true, onSignIn = {}, onSignOut = {},
-                session = f.session.copy(paneCommand = "claude"),
+                session = session,
                 unread = false, archived = false, initialFontScale = 1f,
                 onBack = {}, onMarkRead = {}, onArchiveToggle = {},                 onOpenTerminal = {}, onFontScaleChanged = {},
                 onRename = { null }, onDissolve = {}, onEnd = {}, onSessionInteraction = {},
@@ -310,5 +312,16 @@ class ReaderChromeTest {
         checkNotNull(output.parentFile).mkdirs()
         output.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         assertTrue(output.isFile && output.length() > 0)
+    }
+
+    @Test fun proactiveChipShowsTheCadenceAndOpensTheProactiveSheet() {
+        render(f.session.copy(multibotSessionId = "mb-1", multibotAgent = "claude", multibotProactive = MultibotProactiveConfig(true, 30, "Watch CI")))
+        compose.onNodeWithTag("header-proactive-chip").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Proactive · every 30m\nGoal: Watch CI").assertIsDisplayed()
+        compose.onNodeWithText("30m", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("proactive-save").assertDoesNotExist()
+        compose.onNodeWithTag("header-proactive-chip").performClick()
+        compose.onNodeWithTag("proactive-save").assertIsDisplayed()
+        compose.onNodeWithTag("proactive-turn-off").assertExists()
     }
 }

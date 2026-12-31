@@ -29,6 +29,7 @@ internal data class PaletteActions(
     val showSidebarGroups: Boolean = true,
     val toggleSidebarGroups: (() -> Unit)? = null,
     val switchToAll: (() -> Unit)? = null,
+    val switchToProactive: (() -> Unit)? = null,
 )
 
 internal data class PaletteAccount(
@@ -48,6 +49,7 @@ internal object PaletteIds {
     const val FOLD_UPDATES = "fold-updates"
     const val SIDEBAR_GROUPS = "sidebar-groups"
     const val WORKSPACE_ALL = "workspace-all"
+    const val WORKSPACE_PROACTIVE = "workspace-proactive"
     const val VIEW_INBOX = "view-inbox"
     const val VIEW_DONE = "view-done"
     const val VIEW_HIBERNATE = "view-hibernate"
@@ -112,6 +114,17 @@ internal fun globalPaletteCommands(actions: PaletteActions): List<PaletteCommand
                 category = PaletteCategory.WORKSPACES,
                 keywords = listOf("all sessions", "all chats", "all workspace", "flat list"),
                 onRun = switchToAll,
+            ),
+        )
+    }
+    actions.switchToProactive?.let { switchToProactive ->
+        add(
+            PaletteCommand(
+                id = PaletteIds.WORKSPACE_PROACTIVE,
+                label = "Switch to Proactive workspace",
+                category = PaletteCategory.WORKSPACES,
+                keywords = listOf("proactive", "proactive chats", "scheduled", "autopilot", "heartbeat"),
+                onRun = switchToProactive,
             ),
         )
     }

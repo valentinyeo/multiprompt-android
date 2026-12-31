@@ -240,6 +240,9 @@ import dev.multiprompt.companion.account.AccountHostMap
 import dev.multiprompt.companion.account.FREQUENT_SPLIT_ID
 import dev.multiprompt.companion.account.frequentSessions
 import dev.multiprompt.companion.account.FAVORITES_SPLIT_ID
+import dev.multiprompt.companion.account.PROACTIVE_SPLIT_SETTING
+import dev.multiprompt.companion.account.PROACTIVE_WORKSPACE_ID
+import dev.multiprompt.companion.account.VIEW_SPLIT_IDS
 import dev.multiprompt.companion.account.isFavoriteSession
 import dev.multiprompt.companion.account.isHiddenAsMuted
 import dev.multiprompt.companion.account.isHiddenFromInbox
@@ -271,6 +274,7 @@ import dev.multiprompt.companion.model.HostDraft
 import dev.multiprompt.companion.model.HostProfile
 import dev.multiprompt.companion.model.MultibotProactiveConfig
 import dev.multiprompt.companion.model.TmuxSession
+import dev.multiprompt.companion.model.activeProactive
 import dev.multiprompt.companion.model.DissolvedSession
 import dev.multiprompt.companion.data.CrashReport
 import dev.multiprompt.companion.model.Workspace
@@ -625,6 +629,14 @@ private fun AppScreens(
             },
             switchToAll = {
                 switchToAllWorkspace(context, state) { split ->
+                    viewModel.closeReader()
+                    viewModel.selectWorkspace(split)
+                    viewModel.select(AppSection.SESSIONS)
+                    inboxRequest = InboxRequest.CLEAR_SEARCH
+                }
+            },
+            switchToProactive = {
+                switchToProactiveWorkspace(context, state) { split ->
                     viewModel.closeReader()
                     viewModel.selectWorkspace(split)
                     viewModel.select(AppSection.SESSIONS)
@@ -1831,7 +1843,7 @@ internal fun SessionsScreen(
         }.toInt().coerceIn(0, splitScrollState.maxValue)
         if (target != scroll) splitScrollState.animateScrollTo(target)
     }
-    val arrangedWorkspaceSplitIds = displayedWorkspaceSplitIds.filterNot { it == FAVORITES_SPLIT_ID || it == FREQUENT_SPLIT_ID }
+    val arrangedWorkspaceSplitIds = displayedWorkspaceSplitIds.filterNot { it in VIEW_SPLIT_IDS }
     LaunchedEffect(searchVisible) {
         if (searchVisible) searchFocusRequester.requestFocus()
     }
@@ -2012,8 +2024,9 @@ internal fun SessionsScreen(
                             Triple("frequent_first", "Frequent as first tab", state.frequentFirst),
                             Triple("favorites", "Show Favorites split", state.showFavoritesSplit),
                             Triple("all", "Show All split", state.showAllSplit),
+                            Triple(PROACTIVE_SPLIT_SETTING, "Show Proactive split", state.showProactiveSplit),
                         ).forEach { (key, label, checked) ->
-                            val enabled = key != "frequent_first" || state.showFrequentSplit
+                            val enabled = if (key == "frequent_first") state.showFrequentSplit else !checked || !state.isLastVisibleSplit(key)
                             Row(
                                 Modifier.fillMaxWidth().heightIn(min = Kit.RowHeight).padding(horizontal = Kit.SideChange, vertical = Kit.ControlGap),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -2302,6 +2315,15 @@ internal fun SessionsScreen(
                                 onSelectWorkspace(split)
                             }
                         },
+                        switchToProactive = {
+                            switchToProactiveWorkspace(context, state) { split ->
+                                openRoom = null
+                                onCloseRoom()
+                                searchQuery = ""
+                                searchVisible = false
+                                onSelectWorkspace(split)
+                            }
+                        },
                     ),
                     onRefresh = {
                         onRefresh()
@@ -2502,6 +2524,7 @@ internal fun SessionsScreen(
                 workspaceId = state.sessionWorkspaceIds[SessionReadStore.key(session.hostId, session.name)],
                 searching = false,
                 favorite = isFavoriteSession(session, state),
+                proactive = session.activeProactive() != null,
             )
         }
     val multibotKeys = matchingSessions.filter { it.isMultibot }.mapTo(mutableSetOf()) { SessionReadStore.key(it.hostId, it.name) }
@@ -2575,7 +2598,7 @@ internal fun SessionsScreen(
     LaunchedEffect(state.sessionBucket, state.selectedWorkspaceId, state.readerSession != null, state.terminalSession != null, inboxVisible) {
         movedToDone = null
     }
-    val visibleDissolvedSessions = if (state.sessionBucket == SessionBucket.DISSOLVED && state.selectedWorkspaceId != FAVORITES_SPLIT_ID && state.selectedWorkspaceId != FREQUENT_SPLIT_ID) {
+    val visibleDissolvedSessions = if (state.sessionBucket == SessionBucket.DISSOLVED && state.selectedWorkspaceId !in VIEW_SPLIT_IDS) {
         state.dissolvedSessions.filter { session ->
             normalizedQuery.isBlank() ||
                 session.displayName.contains(normalizedQuery, ignoreCase = true) ||
@@ -2684,6 +2707,7 @@ internal fun SessionsScreen(
         searching -> "No sessions match “$normalizedQuery”"
         listFavorites -> "No starred sessions"
         state.selectedWorkspaceId == FREQUENT_SPLIT_ID -> "No frequent sessions"
+        state.selectedWorkspaceId == PROACTIVE_WORKSPACE_ID -> "No proactive chats"
         listBucket == SessionBucket.ARCHIVE -> "Nothing hibernated yet"
         listBucket == SessionBucket.WAITING -> "Nothing done yet"
         listBucket == SessionBucket.DISSOLVED -> "Nothing dissolved yet"
@@ -2823,6 +2847,14 @@ internal fun SessionsScreen(
                                         onSelectWorkspace(split)
                                     }
                                 },
+                                switchToProactive = {
+                                    switchToProactiveWorkspace(context, state) { split ->
+                                        searchQuery = ""
+                                        searchVisible = false
+                                        focusManager.clearFocus()
+                                        onSelectWorkspace(split)
+                                    }
+                                },
                             ),
                         )
                     }
@@ -2887,6 +2919,7 @@ internal fun SessionsScreen(
                                                 null -> "All"
                                                 FAVORITES_SPLIT_ID -> "Favorites"
                                                 FREQUENT_SPLIT_ID -> "Frequent"
+                                                PROACTIVE_WORKSPACE_ID -> "Proactive"
                                                 else -> state.workspaces.firstOrNull { it.id == id }?.name.orEmpty()
                                             },
                                             fontSize = 14.sp,
@@ -2966,6 +2999,7 @@ internal fun SessionsScreen(
                                     null -> "All"
                                     FAVORITES_SPLIT_ID -> "Favorites"
                                     FREQUENT_SPLIT_ID -> "Frequent"
+                                    PROACTIVE_WORKSPACE_ID -> "Proactive"
                                     else -> state.workspaces.firstOrNull { it.id == id }?.name.orEmpty()
                                 }
                                 key(id, displayedWorkspaceSplitIds) {
@@ -3596,6 +3630,7 @@ private fun SessionCard(
                                 )
                             }
                         }
+                        session.activeProactive()?.let { SessionProactiveMarker(it) }
                         if (RowDotRule.showsBookmark(starred, inFavoritesView)) {
                             FavoriteBookmark(Modifier.semantics { contentDescription = "Session favorite dot" })
                         }
@@ -3926,8 +3961,10 @@ internal fun ReaderTopBar(
     onBack: () -> Unit = {},
     onWorkers: (() -> Unit)? = null,
     onBoardPulse: (() -> Unit)? = null,
+    onProactive: () -> Unit = {},
 ) {
     var modelMenuExpanded by remember(session.hostId, session.name) { mutableStateOf(false) }
+    val proactive = session.activeProactive().takeIf { session.multibotAgent != "shell" }
     if (LocalReaderStyle.current) {
         val workerCount = session.multibotSubworkers.size
         TopFade {
@@ -3984,13 +4021,17 @@ internal fun ReaderTopBar(
                 }
             }
             val boardPulse = session.multibotBoardPulse
-            if (boardPulse != null) {
-                val warning = boardPulseIsWarning(boardPulse)
-                val warningTint = Kit.AccentQueued
-                val openSheet = onBoardPulse
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            if (boardPulse != null || proactive != null) Row(
+                Modifier.fillMaxWidth().padding(start = ReaderScreenPadding, end = ReaderScreenPadding, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(Kit.ControlGap, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (boardPulse != null) {
+                    val warning = boardPulseIsWarning(boardPulse)
+                    val warningTint = Kit.AccentQueued
+                    val openSheet = onBoardPulse
                     Row(
-                        Modifier.padding(start = ReaderScreenPadding, end = ReaderScreenPadding, bottom = 8.dp)
+                        Modifier.weight(1f, fill = false)
                             .testTag("reader-board-pulse-pill")
                             .kitSurface(Kit.PillShape, border = if (warning) warningTint else null)
                             .let { surface -> if (openSheet != null) surface.clickable(role = Role.Button, onClick = openSheet) else surface }
@@ -4006,6 +4047,7 @@ internal fun ReaderTopBar(
                         )
                     }
                 }
+                proactive?.let { HeaderProactiveChip(it, onProactive) }
             }
         }
         return
@@ -4099,6 +4141,7 @@ internal fun ReaderTopBar(
             }
         },
         actions = {
+            proactive?.let { HeaderProactiveChip(it, onProactive) }
             Box {
                 KitRoundButton(onClick = onMenuClick, modifier = Modifier.minimumInteractiveComponentSize().size(ReaderControlSize), icon = Icons.Default.MoreVert, description = "Session actions")
                 menuContent()
@@ -5268,6 +5311,7 @@ internal fun ReaderScreen(
             ) else if (!pageOpen && !computerOpen) ReaderTopBar(
                 onWorkers = { workersOpen = true },
                 onBoardPulse = { boardPulseOpen = true },
+                onProactive = { proactiveOpen = true },
                 onBack = onBack,
                 session = session,
                 modelLabel = menuRuntimeLabel ?: runtimeDetails.label,

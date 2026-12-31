@@ -37,6 +37,7 @@ fun inboxSplitIds(
     favorites: Boolean = true,
     all: Boolean = true,
     frequentFirst: Boolean = false,
+    proactive: Boolean = true,
 ): List<String?> = buildList {
     if (frequent && frequentFirst) add(FREQUENT_SPLIT_ID)
     (if (allOnRight) workspaceSplitIds.asReversed() else workspaceSplitIds).forEach {
@@ -45,6 +46,7 @@ fun inboxSplitIds(
                 if (all) add(null)
                 if (favorites) add(FAVORITES_SPLIT_ID)
                 if (frequent && !frequentFirst) add(FREQUENT_SPLIT_ID)
+                if (proactive) add(PROACTIVE_WORKSPACE_ID)
             }
             addAll(if (allOnRight) builtIns.asReversed() else builtIns)
         } else add(it)

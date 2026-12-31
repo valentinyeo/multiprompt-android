@@ -111,13 +111,13 @@ class FavoriteSplitTest {
             val displayed = inboxSplitIds(splits, allOnRight)
             assertEquals(FAVORITES_SPLIT_ID, displayed[displayed.indexOf(null) + if (allOnRight) -1 else 1])
             assertEquals(1, displayed.count { it == FAVORITES_SPLIT_ID })
-            assertEquals(if (allOnRight) splits.asReversed() else splits, displayed.filterNot { it == FAVORITES_SPLIT_ID || it == FREQUENT_SPLIT_ID })
+            assertEquals(if (allOnRight) splits.asReversed() else splits, displayed.filterNot { it in VIEW_SPLIT_IDS })
             assertEquals(displayed.size, displayed.distinct().size)
         }
-        assertEquals(listOf(null, FAVORITES_SPLIT_ID, FREQUENT_SPLIT_ID), inboxSplitIds(listOf(null), false))
-        assertEquals(listOf(FREQUENT_SPLIT_ID, FAVORITES_SPLIT_ID, null), inboxSplitIds(listOf(null), true))
-        assertEquals(listOf(FREQUENT_SPLIT_ID, null, FAVORITES_SPLIT_ID), inboxSplitIds(listOf(null), false, frequentFirst = true))
-        assertEquals(listOf(FREQUENT_SPLIT_ID, FAVORITES_SPLIT_ID, null), inboxSplitIds(listOf(null), true, frequentFirst = true))
+        assertEquals(listOf(null, FAVORITES_SPLIT_ID, FREQUENT_SPLIT_ID, PROACTIVE_WORKSPACE_ID), inboxSplitIds(listOf(null), false))
+        assertEquals(listOf(PROACTIVE_WORKSPACE_ID, FREQUENT_SPLIT_ID, FAVORITES_SPLIT_ID, null), inboxSplitIds(listOf(null), true))
+        assertEquals(listOf(FREQUENT_SPLIT_ID, null, FAVORITES_SPLIT_ID, PROACTIVE_WORKSPACE_ID), inboxSplitIds(listOf(null), false, frequentFirst = true))
+        assertEquals(listOf(FREQUENT_SPLIT_ID, PROACTIVE_WORKSPACE_ID, FAVORITES_SPLIT_ID, null), inboxSplitIds(listOf(null), true, frequentFirst = true))
         assertThrows(IllegalArgumentException::class.java) { layout.copy(workspaces = listOf(FAVORITES_SPLIT_ID)).validate() }
     }
 

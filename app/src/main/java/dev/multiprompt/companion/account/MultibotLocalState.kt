@@ -141,6 +141,7 @@ object MultibotLocalState {
                     favorites = settings["favorites"] ?: true,
                     all = settings["all"] ?: true,
                     frequentFirst = settings["frequent_first"] ?: true,
+                    proactive = settings[PROACTIVE_SPLIT_SETTING] ?: true,
                 )
             },
             sectionCollapse = collapsedSections?.let(SyncSectionCollapse::of),

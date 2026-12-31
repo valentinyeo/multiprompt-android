@@ -171,7 +171,7 @@ class SyncedInboxSplitsRegressionTest {
         assertFalse(state.showFavoritesSplit)
         assertTrue(state.showAllSplit)
         assertFalse(state.frequentFirst)
-        assertEquals(listOf(null), state.visibleWorkspaceSplitIds)
+        assertEquals(listOf(PROACTIVE_WORKSPACE_ID, null), state.visibleWorkspaceSplitIds)
     }
 
     @Test
@@ -391,5 +391,32 @@ class SyncedInboxSplitsRegressionTest {
         val older = frequentSessions(sessions, layout, mapping, now, mapOf(key("work") to SyncFrequentActivity(now - 100_000)))
         assertEquals(listOf("work"), older.map { it.name })
         assertTrue(frequentSessions(sessions, layout, mapping, now + 3 * INPUT_WINDOW, activity).isEmpty())
+    }
+
+    @Test
+    fun proactiveDefaultsOnForOlderPayloadsAndKeepsEveryOtherFlag() {
+        val older = entity(SyncInboxValue.ID, JSONObject().put("frequent", false).put("favorites", true).put("all", true).put("frequent_first", false))
+        val value = requireNotNull(SyncInboxValue.read(older))
+        assertEquals(SyncInboxValue(frequent = false, favorites = true, all = true, frequentFirst = false, proactive = true), value)
+        assertFalse(value.json().has("proactive"))
+        assertTrue(AppUiState().showProactiveSplit)
+        val off = value.with(PROACTIVE_SPLIT_SETTING, false)
+        assertEquals(false, off.json().get("proactive"))
+        assertEquals(off, SyncInboxValue.read(entity(SyncInboxValue.ID, off.json())))
+        val result = applied(SyncSnapshot(inboxSplits = entity(SyncInboxValue.ID, off.json())), listOf(chat("work")))
+        val state = AppUiState(syncedInboxSplits = result.inboxSplits)
+        assertFalse(state.showProactiveSplit)
+        assertFalse(PROACTIVE_WORKSPACE_ID in state.visibleWorkspaceSplitIds)
+    }
+
+    @Test
+    fun theLastVisibleSplitIsKnownSoItCannotBeTurnedOff() {
+        val onlyProactive = AppUiState(syncedInboxSplits = SyncInboxValue(false, false, false, false, true))
+        assertTrue(onlyProactive.isLastVisibleSplit(PROACTIVE_SPLIT_SETTING))
+        assertFalse(onlyProactive.isLastVisibleSplit("frequent_first"))
+        assertEquals(PROACTIVE_WORKSPACE_ID, onlyProactive.fallbackSplitId)
+        val withAll = AppUiState(syncedInboxSplits = SyncInboxValue(false, false, true, false, true))
+        assertFalse(withAll.isLastVisibleSplit("all"))
+        assertEquals(null, withAll.fallbackSplitId)
     }
 }

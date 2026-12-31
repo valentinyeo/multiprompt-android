@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import dev.multiprompt.companion.AppUiState
 import dev.multiprompt.companion.account.AccountLayout
 import dev.multiprompt.companion.account.FAVORITES_SPLIT_ID
@@ -111,7 +112,7 @@ class FrequentInboxTest {
     @Test fun selectingAllOrFavoritesStillSelectsSameIdAfterSplitReorder() {
         render()
         for ((label, id) in listOf("All" to null, "Favorites" to FAVORITES_SPLIT_ID, "Frequent" to FREQUENT_SPLIT_ID)) {
-            compose.onNodeWithText(label).performClick()
+            compose.onNodeWithText(label).performScrollTo().performClick()
             compose.runOnIdle { assertEquals(id, state.value.selectedWorkspaceId) }
         }
         val workspaces = listOf(null, "Other", "Product")

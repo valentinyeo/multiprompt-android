@@ -186,9 +186,24 @@ data class SyncInboxValue(
     val favorites: Boolean,
     val all: Boolean,
     val frequentFirst: Boolean,
+    val proactive: Boolean = true,
 ) {
-    fun json(): JSONObject = JSONObject().put("frequent", frequent).put("favorites", favorites)
-        .put("all", all).put("frequent_first", frequentFirst)
+    fun json(): JSONObject = JSONObject().also { writeTo(it) }
+
+    fun writeTo(target: JSONObject) {
+        target.put("frequent", frequent).put("favorites", favorites)
+            .put("all", all).put("frequent_first", frequentFirst)
+        if (proactive) target.remove(PROACTIVE_SPLIT_SETTING) else target.put(PROACTIVE_SPLIT_SETTING, false)
+    }
+
+    fun with(setting: String, enabled: Boolean): SyncInboxValue = when (setting) {
+        "frequent" -> copy(frequent = enabled)
+        "favorites" -> copy(favorites = enabled)
+        "all" -> copy(all = enabled)
+        "frequent_first" -> copy(frequentFirst = enabled)
+        PROACTIVE_SPLIT_SETTING -> copy(proactive = enabled)
+        else -> throw IllegalArgumentException("Unknown split setting: $setting")
+    }
 
     companion object {
         const val ID = "inbox_splits"
@@ -200,6 +215,7 @@ data class SyncInboxValue(
                 favorites = value.opt("favorites") != false,
                 all = value.opt("all") != false,
                 frequentFirst = value.opt("frequent_first") != false,
+                proactive = value.opt(PROACTIVE_SPLIT_SETTING) != false,
             )
         }
     }

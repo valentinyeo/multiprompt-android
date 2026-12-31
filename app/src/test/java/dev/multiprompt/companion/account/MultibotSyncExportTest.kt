@@ -1,5 +1,6 @@
 package dev.multiprompt.companion.account
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -356,5 +357,48 @@ class MultibotSyncExportTest {
         val previous = placed("workspace_id" to "ws-hypertask-1", "workspace_source" to "folder")
         assertEquals("manual", exportedChat(previous, chatIn("General")).getString("workspace_source"))
         assertEquals("folder", exportedChat(previous, chatIn("Hypertask")).getString("workspace_source"))
+    }
+
+    private fun exportedInbox(previous: JSONObject, value: SyncInboxValue): SyncEntity = requireNotNull(
+        MultibotSyncExport.snapshot(
+            SyncSnapshot(inboxSplits = SyncEntity(SyncInboxValue.ID, 10, null, previous)),
+            local.copy(inbox = value),
+            2_000L,
+        ).inboxSplits,
+    )
+
+    private fun order(entity: SyncEntity): List<String> = entity.liveObject()!!.getJSONArray("split_order").let { ids ->
+        (0 until ids.length()).map(ids::getString)
+    }
+
+    @Test
+    fun proactiveChoiceRoundTripsThroughExport() {
+        val before = JSONObject().put("frequent", false).put("favorites", true).put("all", true)
+            .put("frequent_first", false).put("general", false)
+        val off = exportedInbox(before, SyncInboxValue(false, true, true, false, proactive = false))
+        assertEquals(false, SyncInboxValue.read(off)!!.proactive)
+        assertEquals(false, off.liveObject()!!.getBoolean("general"))
+        assertEquals(2_000L, off.updatedAtMs)
+        val on = exportedInbox(off.liveObject()!!, SyncInboxValue(false, true, true, false, proactive = true))
+        assertEquals(true, SyncInboxValue.read(on)!!.proactive)
+        assertFalse(on.liveObject()!!.has("proactive"))
+    }
+
+    @Test
+    fun splitOrderKeepsProactiveWhereDesktopPutItAndAddsItAfterFavoritesWhenMissing() {
+        val value = SyncInboxValue(true, true, true, false, proactive = false)
+        val chosen = listOf("__proactive__", "__all__", "__starred__", "general")
+        assertEquals(chosen, order(exportedInbox(JSONObject().put("split_order", JSONArray(chosen)), value)))
+        val older = JSONObject().put("split_order", JSONArray(listOf("__all__", "__starred__", "ws-1", "general")))
+        assertEquals(listOf("__all__", "__starred__", "__proactive__", "ws-1", "general"), order(exportedInbox(older, value)))
+        assertFalse(exportedInbox(JSONObject().put("frequent", true), value).liveObject()!!.has("split_order"))
+    }
+
+    @Test
+    fun anUnchangedInboxNeverRewritesAnOlderSplitOrder() {
+        val older = JSONObject().put("split_order", JSONArray(listOf("__all__", "general")))
+        val exported = exportedInbox(older, SyncInboxValue(true, true, true, true))
+        assertEquals(10L, exported.updatedAtMs)
+        assertEquals(listOf("__all__", "general"), order(exported))
     }
 }

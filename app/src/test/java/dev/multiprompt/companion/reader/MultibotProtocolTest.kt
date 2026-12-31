@@ -4,6 +4,7 @@ import dev.multiprompt.companion.model.AgentKind
 import dev.multiprompt.companion.model.BoardPulse
 import dev.multiprompt.companion.model.MultibotHarness
 import dev.multiprompt.companion.model.MultibotProactiveConfig
+import dev.multiprompt.companion.model.proactiveDescription
 import dev.multiprompt.companion.model.proactiveNotice
 import dev.multiprompt.companion.model.AgentHarness
 import org.json.JSONObject
@@ -828,5 +829,11 @@ class MultibotProtocolTest {
         assertEquals("source", forked.sourceId)
         assertEquals("fork", forked.session.id)
         assertEquals("Plan (fork)", forked.session.title)
+    }
+
+    @Test fun proactiveDescriptionMatchesDesktop() {
+        assertEquals("Proactive · daily", proactiveDescription(MultibotProactiveConfig(true, 1440)))
+        assertEquals("Proactive · every 30m", proactiveDescription(MultibotProactiveConfig(true, 30, "  ")))
+        assertEquals("Proactive · every 1h\nGoal: Watch CI", proactiveDescription(MultibotProactiveConfig(true, 60, " Watch CI ")))
     }
 }

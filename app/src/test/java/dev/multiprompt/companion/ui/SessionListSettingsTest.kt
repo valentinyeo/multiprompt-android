@@ -27,6 +27,7 @@ import dev.multiprompt.companion.account.AccountLayout
 import dev.multiprompt.companion.account.AccountLayoutStore
 import dev.multiprompt.companion.account.FAVORITES_SPLIT_ID
 import dev.multiprompt.companion.account.FREQUENT_SPLIT_ID
+import dev.multiprompt.companion.account.PROACTIVE_WORKSPACE_ID
 import java.io.File
 import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
@@ -276,7 +277,7 @@ class SessionListSettingsTest {
 
     private fun toggleSplit(key: String, label: String, split: String, id: String?) {
         render()
-        compose.onNodeWithText(split).performClick()
+        compose.onNodeWithText(split).performScrollTo().performClick()
         openSettings()
         compose.onNodeWithContentDescription(label).performClick()
         compose.runOnIdle {
@@ -342,17 +343,23 @@ class SessionListSettingsTest {
         assertTrue(compose.onNodeWithText("Frequent").fetchSemanticsNode().boundsInRoot.right <= all.left)
     }
 
-    @Test fun hidingAllBuiltInSplitsKeepsAllWhenNoWorkspaceRemainsAndNavigationSkipsHiddenSplits() {
+    @Test fun theLastVisibleSplitCannotBeTurnedOffAndNavigationSkipsHiddenSplits() {
         render()
         compose.runOnIdle { fixture.model.editAccountLayout { AccountLayout(it.revision, settings = it.settings) } }
         openSettings()
-        for (label in listOf("Show Frequent split", "Show Favorites split", "Show All split")) {
-            compose.onNodeWithContentDescription(label).performClick()
+        for (label in listOf("Show Frequent split", "Show Favorites split", "Show Proactive split")) {
+            compose.onNodeWithContentDescription(label).performScrollTo().performClick()
+        }
+        compose.onNodeWithContentDescription("Show All split").assertIsNotEnabled().assert(!hasClickAction())
+        compose.runOnIdle {
+            fixture.model.setSessionListSetting("all", false)
+            assertTrue(fixture.model.state.value.showAllSplit)
         }
         closeSettings()
         compose.onNodeWithText("All").assertIsDisplayed()
         compose.onNodeWithText("Frequent").assertDoesNotExist()
         compose.onNodeWithText("Favorites").assertDoesNotExist()
+        compose.onNodeWithText("Proactive").assertDoesNotExist()
         compose.runOnIdle {
             assertEquals(listOf<String?>(null), fixture.model.state.value.visibleWorkspaceSplitIds)
             fixture.model.openAdjacentWorkspace(1)
@@ -360,5 +367,27 @@ class SessionListSettingsTest {
             fixture.model.selectWorkspace(FREQUENT_SPLIT_ID)
             assertNull(fixture.model.state.value.selectedWorkspaceId)
         }
+    }
+
+    @Test fun proactiveSwitchHidesAndRestoresProactiveWithoutTouchingTheAccountLayout() {
+        render()
+        compose.runOnIdle { fixture.model.selectWorkspace(PROACTIVE_WORKSPACE_ID) }
+        compose.onNodeWithText("Proactive").performScrollTo().assertIsDisplayed()
+        openSettings()
+        compose.onNodeWithContentDescription("Show Proactive split").performScrollTo().performClick()
+        compose.runOnIdle {
+            val state = fixture.model.state.value
+            assertFalse(state.showProactiveSplit)
+            assertEquals(false, state.syncedInboxSplits!!.proactive)
+            assertFalse(PROACTIVE_WORKSPACE_ID in state.visibleWorkspaceSplitIds)
+            assertEquals(state.fallbackSplitId, state.selectedWorkspaceId)
+            assertNull(state.accountLayout!!.settings)
+        }
+        closeSettings()
+        compose.onNodeWithText("Proactive").assertDoesNotExist()
+        openSettings()
+        compose.onNodeWithContentDescription("Show Proactive split").performScrollTo().performClick()
+        closeSettings()
+        compose.onNodeWithText("Proactive").performScrollTo().assertIsDisplayed()
     }
 }

@@ -42,7 +42,7 @@ class Material3LookTest(private val screen: M3Screen, private val sunlight: Bool
         assertTrue(clickable.isNotEmpty())
         clickable.forEach { node ->
             val target = compose.onNode(SemanticsMatcher("node ${node.id}") { it.id == node.id }, useUnmergedTree = true)
-            if (generateSequence(node.parent) { it.parent }.any { SemanticsProperties.IsPopup in it.config || SemanticsProperties.VerticalScrollAxisRange in it.config }) {
+            if (generateSequence(node.parent) { it.parent }.any { SemanticsProperties.IsPopup in it.config || SemanticsProperties.VerticalScrollAxisRange in it.config || SemanticsProperties.HorizontalScrollAxisRange in it.config }) {
                 target.performScrollTo()
             }
             val bounds = target.fetchSemanticsNode().touchBoundsInRoot
@@ -79,7 +79,7 @@ class Material3LookTest(private val screen: M3Screen, private val sunlight: Bool
                 assertEquals("circle=$circle field=$field", field.center.y, circle.center.y, 0.01f)
             }
         } else {
-            val tab = compose.onNodeWithText("All").fetchSemanticsNode()
+            val tab = compose.onNodeWithText("All").performScrollTo().fetchSemanticsNode()
             val row = compose.onNodeWithText("claude-reader").fetchSemanticsNode()
             assertTrue("tab=${tab.boundsInRoot} row=${row.boundsInRoot}", tab.boundsInRoot.bottom <= row.boundsInRoot.top)
             val title = compose.onNodeWithText("claude-reader", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot

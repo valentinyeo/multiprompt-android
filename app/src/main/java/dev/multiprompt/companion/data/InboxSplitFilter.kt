@@ -3,7 +3,9 @@ package dev.multiprompt.companion.data
 import dev.multiprompt.companion.SessionBucket
 import dev.multiprompt.companion.account.FAVORITES_SPLIT_ID
 import dev.multiprompt.companion.account.FREQUENT_SPLIT_ID
+import dev.multiprompt.companion.account.PROACTIVE_WORKSPACE_ID
 import dev.multiprompt.companion.model.TmuxSession
+import dev.multiprompt.companion.model.activeProactive
 
 object InboxSplitFilter {
     fun accepts(
@@ -11,9 +13,11 @@ object InboxSplitFilter {
         workspaceId: String?,
         searching: Boolean,
         favorite: Boolean,
+        proactive: Boolean = false,
     ): Boolean = when (selectedWorkspaceId) {
         FAVORITES_SPLIT_ID -> searching || favorite
         FREQUENT_SPLIT_ID -> true
+        PROACTIVE_WORKSPACE_ID -> searching || proactive
         else -> searching || selectedWorkspaceId == null || workspaceId == selectedWorkspaceId
     }
 
@@ -39,6 +43,7 @@ object InboxSplitFilter {
                 workspaceId = sessionWorkspaceIds[SessionReadStore.key(session.hostId, session.name)],
                 searching = false,
                 favorite = false,
+                proactive = session.activeProactive() != null,
             )
     }
 }
