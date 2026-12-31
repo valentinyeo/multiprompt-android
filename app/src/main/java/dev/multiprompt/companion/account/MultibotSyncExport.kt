@@ -199,6 +199,7 @@ object MultibotSyncExport {
         previous?.liveObject()?.opt("auto_deploy") as? Boolean ?: true
 
     private fun boundary(read: SyncLocalRead, previous: SyncEntity?, now: Long): SyncEntity? {
+        if (read.stored.seededOnly) return null
         val seconds = read.stored.readAtSeconds.coerceAtLeast(0L)
         val readMs = maxOf(read.stored.readAtMs, seconds * 1000L)
         val manual = read.stored.manualUnread

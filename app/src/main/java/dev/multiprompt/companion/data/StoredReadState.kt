@@ -14,6 +14,7 @@ data class StoredReadState(
     val waitingLeftAtMs: Long? = null,
     val readAtMs: Long = readAtSeconds * 1000L,
     val lastReadAssistantId: String? = null,
+    val seededOnly: Boolean = false,
 )
 
 data class ReadStatePlan(

@@ -381,4 +381,29 @@ class MultibotSyncSidebarTest {
         assertNull(unread.reads.single().readAssistantId)
         assertNull(MultibotLocalState.build(null, listOf(profile), mapOf(0 to profile), listOf(session), emptyList()).sectionCollapse)
     }
+
+    @Test
+    fun aLocalSeedNeverOutvotesAnotherDeviceUntilTheChatIsReallyVisited() {
+        val seed = StoredReadState(
+            readAtSeconds = 1_730_000_100, lastReadAssistantId = "m2", seededOnly = true,
+        )
+        val seeded = SyncLocalState(reads = listOf(read(seed, "m2")))
+        assertTrue(MultibotSyncExport.snapshot(SyncSnapshot.EMPTY, seeded, 9_999L).unreadBoundaries.isEmpty())
+
+        val remote = desktop.unreadBoundaries.getValue(key)
+        assertTrue(MultibotSyncExport.snapshot(desktop, seeded, 9_999L).unreadBoundaries.getValue(key).sameContent(remote))
+
+        val adopted = MultibotSyncReads.plan(seed, remote, null)
+        assertEquals(1_730_000_000L, adopted.readAtSeconds)
+        assertEquals(1_730_000_000_123L, adopted.readAtMs)
+        assertEquals("m1", adopted.lastReadAssistantId)
+        assertEquals(true, MultibotSyncReads.plan(seed, boundary(60, 1_730_000_000_123L, manual = true), null).manualUnread)
+
+        for (visit in listOf(seed.copy(seededOnly = false), seed.copy(seededOnly = false, manualUnread = true))) {
+            val local = SyncLocalState(reads = listOf(read(visit, "m2")))
+            val exported = MultibotSyncExport.snapshot(SyncSnapshot.EMPTY, local, 9_999L).unreadBoundaries.getValue(key)
+            assertEquals(1_730_000_100_000L, exported.liveObject()!!.getLong("last_read_ms"))
+            assertEquals(visit.manualUnread, exported.liveObject()!!.opt("manual_unread") == true)
+        }
+    }
 }

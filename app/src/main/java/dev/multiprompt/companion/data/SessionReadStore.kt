@@ -54,6 +54,29 @@ class SessionReadStore(context: Context) {
 
     fun readAt(session: TmuxSession): Long = preferences.getLong(key(session.hostId, session.name), 0L)
 
+    fun seedHostHistoryRead(hostId: String, sessions: List<TmuxSession>) {
+        if (sessions.isEmpty()) return
+        val seededHosts = preferences.getStringSet(UNREAD_SEEDED_HOSTS, null).orEmpty()
+        if (hostId in seededHosts) return
+        val editor = preferences.edit().putStringSet(UNREAD_SEEDED_HOSTS, seededHosts + hostId)
+        sessions.filter { it.hostId == hostId && it.isMultibot }.forEach { session ->
+            val sessionKey = key(hostId, session.name)
+            if (session.multibotWorking || session.multibotBlockedReason != null || session.multibotWaitingForPermission) return@forEach
+            if (hasReadBoundary(sessionKey) || !isUnread(session)) return@forEach
+            val readAtMs = maxOf(session.multibotLastAssistantMs ?: 0L, session.multibotUpdatedAtMs)
+            editor.putLong(sessionKey, readAtMs / 1000)
+                .putLong("$READ_MS_PREFIX$sessionKey", readAtMs)
+                .putBoolean("$SEEDED_ONLY_PREFIX$sessionKey", true)
+            session.multibotLastAssistantId?.let { editor.putString("$READ_ASSISTANT_ID_PREFIX$sessionKey", it) }
+        }
+        editor.apply()
+    }
+
+    private fun hasReadBoundary(sessionKey: String): Boolean =
+        preferences.contains(sessionKey) || preferences.contains("$READ_MS_PREFIX$sessionKey") ||
+            preferences.contains("$READ_ASSISTANT_ID_PREFIX$sessionKey") ||
+            preferences.getBoolean("$MANUAL_UNREAD_PREFIX$sessionKey", false)
+
     fun unreadCountState(session: TmuxSession): UnreadCount.State = runCatching {
         val stored = preferences.getString("$UNREAD_COUNT_PREFIX${key(session.hostId, session.name)}", null)
             ?: return UnreadCount.State()
@@ -103,6 +126,7 @@ class SessionReadStore(context: Context) {
         val editor = preferences.edit()
             .putLong(sessionKey, readAt)
             .putLong("$READ_MS_PREFIX$sessionKey", readAtMs)
+            .remove("$SEEDED_ONLY_PREFIX$sessionKey")
         if (session.multibotLastAssistantId != null) {
             editor.putString("$READ_ASSISTANT_ID_PREFIX$sessionKey", session.multibotLastAssistantId)
         } else {
@@ -120,6 +144,7 @@ class SessionReadStore(context: Context) {
         if (preserveReadBoundary) editor.putBoolean("$WAKE_UNREAD_PREFIX${key(session.hostId, session.name)}", true)
         else editor.putLong(key(session.hostId, session.name), session.replyActivityEpochSeconds - 1)
             .putBoolean("$MANUAL_UNREAD_PREFIX${key(session.hostId, session.name)}", true)
+            .remove("$SEEDED_ONLY_PREFIX${key(session.hostId, session.name)}")
         editor.apply()
     }
 
@@ -253,6 +278,7 @@ class SessionReadStore(context: Context) {
             waitingLeftAtMs = preferences.getLong("$WAITING_LEFT_PREFIX$sessionKey", -1L).takeIf { it >= 0 },
             readAtMs = maxOf(preferences.getLong("$READ_MS_PREFIX$sessionKey", 0L), seconds * 1000L),
             lastReadAssistantId = preferences.getString("$READ_ASSISTANT_ID_PREFIX$sessionKey", null),
+            seededOnly = preferences.getBoolean("$SEEDED_ONLY_PREFIX$sessionKey", false),
         )
     }
 
@@ -261,6 +287,9 @@ class SessionReadStore(context: Context) {
         val sessionKey = key(session.hostId, session.name)
         val editor = preferences.edit()
         plan.readAtSeconds?.let { editor.putLong(sessionKey, it) }
+        if (plan.readAtSeconds != null || plan.readAtMs > 0L || plan.manualUnread != null) {
+            editor.remove("$SEEDED_ONLY_PREFIX$sessionKey")
+        }
         if (plan.readAtSeconds != null || plan.readAtMs > 0L) {
             editor.putLong("$READ_MS_PREFIX$sessionKey", maxOf(plan.readAtMs, (plan.readAtSeconds ?: 0L) * 1000L))
             if (plan.lastReadAssistantId != null) {
@@ -599,6 +628,7 @@ class SessionReadStore(context: Context) {
                 it.startsWith(prefix) ||
                     it.startsWith("$WAKE_UNREAD_PREFIX$prefix") ||
                     it.startsWith("$READ_MS_PREFIX$prefix") ||
+                    it.startsWith("$SEEDED_ONLY_PREFIX$prefix") ||
                     it.startsWith("$READ_ASSISTANT_ID_PREFIX$prefix") ||
                     it.startsWith("$ARCHIVE_MS_PREFIX$prefix") ||
                     it.startsWith("$ARCHIVE_ACTIVITY_PREFIX$prefix") ||
@@ -618,6 +648,7 @@ class SessionReadStore(context: Context) {
                     || it.startsWith("$INTERACTION_PREFIX$prefix")
             }
             .forEach(editor::remove)
+        editor.putStringSet(UNREAD_SEEDED_HOSTS, preferences.getStringSet(UNREAD_SEEDED_HOSTS, null).orEmpty() - hostId)
         editor.apply()
     }
 
@@ -628,6 +659,8 @@ class SessionReadStore(context: Context) {
         private const val UNREAD_COUNT_PREFIX = "unread_count::"
         private const val WAKE_UNREAD_PREFIX = "wake_unread::"
         private const val READ_MS_PREFIX = "read_ms::"
+        private const val SEEDED_ONLY_PREFIX = "seeded_only::"
+        private const val UNREAD_SEEDED_HOSTS = "unread_seeded_hosts"
         private const val READ_ASSISTANT_ID_PREFIX = "read_assistant_id::"
         private const val ARCHIVE_MS_PREFIX = "archive_ms::"
         private const val ARCHIVE_ACTIVITY_PREFIX = "archive_activity::"
@@ -681,7 +714,7 @@ class SessionReadStore(context: Context) {
         private val SESSION_KEYED_PREFIXES = listOf(
             UNREAD_MESSAGE_PREFIX, MANUAL_UNREAD_PREFIX, WAITING_LEFT_PREFIX, UNREAD_COUNT_PREFIX, ARCHIVE_PREFIX, ARCHIVE_UNTIL_PREFIX, REMINDER_PREFIX,
             LIFECYCLE_PREFIX,
-            WAKE_UNREAD_PREFIX, READ_MS_PREFIX, READ_ASSISTANT_ID_PREFIX, ARCHIVE_MS_PREFIX, ARCHIVE_ACTIVITY_PREFIX, ARCHIVE_ASSISTANT_ID_PREFIX, ARCHIVE_ASSISTANT_MS_PREFIX,
+            WAKE_UNREAD_PREFIX, READ_MS_PREFIX, SEEDED_ONLY_PREFIX, READ_ASSISTANT_ID_PREFIX, ARCHIVE_MS_PREFIX, ARCHIVE_ACTIVITY_PREFIX, ARCHIVE_ASSISTANT_ID_PREFIX, ARCHIVE_ASSISTANT_MS_PREFIX,
             MANUAL_FONT_SCALE_PREFIX, DRAFT_PREFIX, BOT_FACE_PREFIX, BOT_COLOR_PREFIX,
             BOT_PICTURE_PREFIX, BOT_SYNCED_PHOTO_PREFIX, FAVICON_PREFIX, PINNED_PAGE_PREFIX, DISPLAY_NAME_PREFIX,
             INTERACTION_PREFIX,

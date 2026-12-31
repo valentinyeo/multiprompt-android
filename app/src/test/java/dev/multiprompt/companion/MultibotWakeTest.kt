@@ -328,4 +328,35 @@ class MultibotWakeTest {
         assertEquals(emptyList<String>(), visibleKeys(state, SessionBucket.OPEN))
         assertEquals(emptyList<String>(), visibleKeys(state, SessionBucket.DISSOLVED))
     }
+
+    @Test
+    fun aSingleChatUpdateDoesNotUseUpTheHostSeed() {
+        val old = multibot(now, working = false, needsAttention = true, waiting = true)
+        val state = refresh(AppUiState(hosts = listOf(host)), old)
+        assertTrue(key in state.unreadSessionKeys)
+        application.sessionReadStore.seedHostHistoryRead(host.id, listOf(old))
+        assertFalse(key in refresh(state, old).unreadSessionKeys)
+    }
+
+    @Test
+    fun returningToTheAppReadsTheOpenChatButKeepsAManualUnreadMark() {
+        val read = multibot(now, working = false, needsAttention = false, waiting = true)
+        application.sessionReadStore.markRead(read)
+        val reply = read.copy(multibotLastAssistantId = "reply", multibotLastAssistantMs = (now + 5) * 1000L)
+        val opened = AppUiState(hosts = listOf(host), sessions = listOf(read), readerSession = read)
+        val background = refresh(opened, reply)
+        assertTrue(key in background.unreadSessionKeys)
+
+        val mutable = ReflectionHelpers.getField<MutableStateFlow<AppUiState>>(model, "_state")
+        mutable.value = background.copy(hosts = emptyList())
+        model.onResume()
+        assertFalse(key in model.state.value.unreadSessionKeys)
+        assertFalse(application.sessionReadStore.isUnread(reply))
+
+        model.onPause()
+        model.markSessionUnread(reply)
+        model.onResume()
+        assertTrue(key in model.state.value.unreadSessionKeys)
+        model.onPause()
+    }
 }

@@ -3,6 +3,8 @@ package dev.multiprompt.companion.ui
 import java.time.Instant
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SessionActivityLabelTest {
@@ -34,5 +36,14 @@ class SessionActivityLabelTest {
         assertEquals("4m", sessionActivityLabel(now - 4 * 60, now, zone))
         assertEquals("Now", sessionActivityLabel(now, now, zone))
         assertEquals("Yesterday", sessionActivityLabel(now - 86_400, now, zone))
+    }
+
+    @Test fun onlyReadRowsThatNeedNothingRecede() {
+        for (working in listOf(false, true)) {
+            assertTrue(shouldRecedeSessionRow(false, false, working, false))
+            assertFalse(shouldRecedeSessionRow(true, false, working, false))
+            assertFalse(shouldRecedeSessionRow(false, true, working, false))
+            assertFalse(shouldRecedeSessionRow(false, false, working, true))
+        }
     }
 }

@@ -16,7 +16,7 @@ object MultibotSyncReads {
         val manual = value.opt("manual_unread") == true
         val assistantId = value.opt("last_read_assistant_id") as? String
         val newAssistant = assistantId != null && assistantId != stored.lastReadAssistantId
-        val forward = !manual && (lastReadMs > stored.readAtMs || (lastReadMs >= stored.readAtMs && newAssistant))
+        val forward = stored.seededOnly || !manual && (lastReadMs > stored.readAtMs || (lastReadMs >= stored.readAtMs && newAssistant))
         return plan.copy(
             readAtSeconds = seconds.takeIf { forward },
             readAtMs = lastReadMs.takeIf { forward } ?: 0L,
