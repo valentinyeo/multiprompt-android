@@ -2662,7 +2662,7 @@ internal fun SessionsScreen(
             tab?.groupIn(state.selectedWorkspaceId == FAVORITES_SPLIT_ID)
         }
     }
-    val sessionGroups = remember(savedGroups, smartSectionsShown, state.smartSectionsConfig, state.unreadSessionKeys, sleepingKeys, reversedSessions) {
+    val sessionGroups = remember(visibleSessions, savedGroups, smartSectionsShown, state.smartSectionsConfig, state.unreadSessionKeys, sleepingKeys, reversedSessions) {
         if (!smartSectionsShown) savedGroups else smartSectionGroups(
             visibleSessions, state.smartSectionsConfig, state.unreadSessionKeys, idleNowMs,
         ) { SessionReadStore.key(it.hostId, it.name) in sleepingKeys }.let { if (reversedSessions) it.asReversed() else it }
