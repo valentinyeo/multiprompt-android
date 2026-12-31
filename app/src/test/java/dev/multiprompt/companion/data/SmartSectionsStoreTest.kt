@@ -30,6 +30,16 @@ class SmartSectionsStoreTest {
         }
     }
 
+    @Test fun turningOnOneSectionAndHidingItAgainSurviveANewStore() {
+        val alone = store().smartSectionsConfig().withSection(SmartSection.UNREAD, true)
+        store().setSmartSectionsConfig(alone)
+        assertEquals(SmartSectionsConfig(enabled = true, unread = true, proactive = false, idle = false), store().smartSectionsConfig())
+        store().setSmartSectionsConfig(store().smartSectionsConfig().withSection(SmartSection.UNREAD, false))
+        assertEquals(SmartSectionsConfig(enabled = false, unread = false, proactive = false, idle = false), store().smartSectionsConfig())
+        store().setSmartSectionsConfig(store().smartSectionsConfig().withEnabled(true))
+        assertEquals(SmartSectionsConfig(enabled = true), store().smartSectionsConfig())
+    }
+
     @Test fun idleStartsCollapsedAndEveryChoiceSurvivesANewStore() {
         assertEquals(emptyMap<String, Boolean>(), store().smartSectionCollapsed())
         assertTrue(store().isSmartSectionCollapsed(SmartSection.IDLE))

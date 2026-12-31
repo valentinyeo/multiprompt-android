@@ -9,6 +9,8 @@ import dev.multiprompt.companion.model.HostProfile
 import dev.multiprompt.companion.model.TmuxSession
 import dev.multiprompt.companion.ssh.PresentedHostKey
 import kotlinx.coroutines.flow.MutableStateFlow
+import dev.multiprompt.companion.ui.SmartSection
+import dev.multiprompt.companion.ui.SmartSectionsConfig
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -88,6 +90,22 @@ class UnreadCountViewModelTest {
         model.archiveSession(session)
         assertFalse(key in model.state.value.unreadSessionKeys)
         assertEquals(0, application.sessionReadStore.unreadCountState(session).count)
+    }
+
+    @Test
+    fun aReplyToTheOpenChatMovesItsHeldSectionToUnread() {
+        ReflectionHelpers.getField<MutableStateFlow<Boolean>>(model, "foreground").value = true
+        var state = refresh(AppUiState(hosts = listOf(host)), now, waiting = false)
+        state = state.copy(
+            smartSectionsConfig = SmartSectionsConfig(enabled = true),
+            readerSession = state.sessions.single(),
+            pinnedSmartSection = key to SmartSection.IDLE,
+        )
+        state = refresh(state, now, waiting = false)
+        assertEquals(key to SmartSection.IDLE, state.pinnedSmartSection)
+        state = refresh(state, now + 1, waiting = true)
+        assertFalse(key in state.unreadSessionKeys)
+        assertEquals(key to SmartSection.UNREAD, state.pinnedSmartSection)
     }
 
     @Test

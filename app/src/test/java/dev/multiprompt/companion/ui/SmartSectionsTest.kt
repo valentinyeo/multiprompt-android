@@ -96,11 +96,114 @@ class SmartSectionsTest {
         assertTrue(smartSectionGroups(emptyList(), all, unread, now).isEmpty())
     }
 
-    @Test fun showingASectionTurnsSmartSectionsOnAndHidingItLeavesTheRest() {
-        assertEquals(all.copy(idle = true), SmartSectionsConfig().withSection(SmartSection.IDLE, true))
+    @Test fun showingASectionWhileOffTurnsOnThatSectionAlone() {
+        val none = SmartSectionsConfig(enabled = true, unread = false, proactive = false, idle = false)
+        val alone = mapOf(
+            SmartSection.UNREAD to none.copy(unread = true),
+            SmartSection.PROACTIVE to none.copy(proactive = true),
+            SmartSection.IDLE to none.copy(idle = true),
+        )
+        alone.forEach { (section, expected) ->
+            val config = SmartSectionsConfig().withSection(section, true)
+            assertEquals(expected, config)
+            assertEquals(setOf(section, SmartSection.ACTIVE), SmartSection.entries.filter { config.shows(it) }.toSet())
+            assertTrue(config.appliesTo(null, unreadOnly = false, searching = false))
+            assertEquals(SmartSectionsConfig(), SmartSectionsConfig().withSection(section, false))
+        }
+        assertEquals(SmartSectionsConfig(), SmartSectionsConfig().withSection(SmartSection.ACTIVE, true))
+    }
+
+    @Test fun hidingTheLastSectionReturnsToTheFlatListAndTurningOnRestoresAll() {
+        val off = listOf(SmartSection.UNREAD, SmartSection.PROACTIVE, SmartSection.IDLE)
+            .fold(all) { config, section -> config.withSection(section, false) }
+        assertEquals(SmartSectionsConfig(enabled = false, unread = false, proactive = false, idle = false), off)
+        assertFalse(off.appliesTo(null, unreadOnly = false, searching = false))
+        assertFalse(off.copy(enabled = true).appliesTo(null, unreadOnly = false, searching = false))
+        assertEquals(all, off.withEnabled(true))
+    }
+
+    @Test fun turningSmartSectionsOffAndOnKeepsTheChosenSections() {
+        val chosen = all.copy(proactive = false)
+        assertEquals(chosen.copy(enabled = false), chosen.withEnabled(false))
+        assertEquals(chosen, chosen.withEnabled(false).withEnabled(true))
+    }
+
+    @Test fun hidingASectionLeavesTheRest() {
         assertEquals(all.copy(unread = false), all.withSection(SmartSection.UNREAD, false))
         assertEquals(all.copy(proactive = false), all.withSection(SmartSection.PROACTIVE, false))
         assertEquals(all, all.withSection(SmartSection.ACTIVE, false))
+    }
+
+    private fun held(
+        chats: List<TmuxSession>,
+        pinned: Pair<String, SmartSection>?,
+        active: String?,
+        unread: Set<String> = emptySet(),
+        config: SmartSectionsConfig = all,
+    ) = names(smartSectionGroups(chats, config, unread, now, activeSessionKey = active, pinnedSmartSection = pinned))
+
+    @Test fun anOpenChatStaysInItsSectionUntilTheUserSwitchesAway() {
+        val chats = listOf(chat("fresh", recent), chat("open", recent))
+        for (section in listOf(SmartSection.UNREAD, SmartSection.IDLE)) {
+            val pinned = key("open") to section
+            assertEquals(
+                setOf(section.label to listOf("open"), "Active" to listOf("fresh")),
+                held(chats, pinned, key("open")).toSet(),
+            )
+            val released = listOf("Active" to listOf("fresh", "open"))
+            assertEquals(released, held(chats, pinned, key("fresh")))
+            assertEquals(released, held(chats, pinned, null))
+            assertEquals(released, held(chats, null, key("open")))
+        }
+        assertEquals(
+            listOf("Active" to listOf("fresh", "open")),
+            held(chats, key("open") to SmartSection.IDLE, key("open"), config = all.copy(idle = false)),
+        )
+    }
+
+    @Test fun aFreshAlertMovesAHeldChatUpToUnread() {
+        val chats = listOf(chat("open", recent))
+        assertEquals(
+            listOf("Unread" to listOf("open")),
+            held(chats, key("open") to SmartSection.IDLE, key("open"), unread = setOf(key("open"))),
+        )
+    }
+
+    @Test fun openingAnUnreadOrIdleChatCapturesItsSection() {
+        val open = AppUiState(smartSectionsConfig = all, smartSectionCollapsed = mapOf(SmartSection.IDLE.id to false))
+        val unread = open.copy(unreadSessionKeys = setOf(key("c")))
+        assertEquals(key("c") to SmartSection.UNREAD, capturePinnedSmartSection(unread, chat("c", recent), now))
+        assertEquals(key("c") to SmartSection.IDLE, capturePinnedSmartSection(open, chat("c", old), now))
+        assertNull(capturePinnedSmartSection(open, chat("c", recent), now))
+        assertNull(capturePinnedSmartSection(open, chat("c", old).proactive(), now))
+        listOf(
+            unread.copy(smartSectionsConfig = SmartSectionsConfig()),
+            unread.copy(selectedWorkspaceId = "Work"),
+            unread.copy(unreadOnly = true),
+        ).forEach {
+            assertNull(capturePinnedSmartSection(it.copy(pinnedSmartSection = key("c") to SmartSection.UNREAD), chat("c", recent), now))
+        }
+    }
+
+    @Test fun aCollapsedSectionNeverHoldsAChat() {
+        val state = AppUiState(smartSectionsConfig = all)
+        assertNull(capturePinnedSmartSection(state, chat("c", old), now))
+        val unread = state.copy(
+            unreadSessionKeys = setOf(key("c")),
+            smartSectionCollapsed = mapOf(SmartSection.UNREAD.id to true),
+            pinnedSmartSection = key("c") to SmartSection.IDLE,
+        )
+        assertNull(capturePinnedSmartSection(unread, chat("c", old), now))
+    }
+
+    @Test fun reselectingAHeldChatKeepsItsSectionUnlessItIsUnreadAgain() {
+        val held = AppUiState(smartSectionsConfig = all, pinnedSmartSection = key("c") to SmartSection.IDLE)
+        assertEquals(key("c") to SmartSection.IDLE, capturePinnedSmartSection(held, chat("c", recent), now))
+        assertEquals(
+            key("c") to SmartSection.UNREAD,
+            capturePinnedSmartSection(held.copy(unreadSessionKeys = setOf(key("c"))), chat("c", recent), now),
+        )
+        assertNull(capturePinnedSmartSection(held, chat("other", recent), now))
     }
 
     @Test fun smartHeadersHaveTheirOwnKeysAndCannotBeRenamed() {

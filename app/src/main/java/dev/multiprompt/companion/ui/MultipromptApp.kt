@@ -2672,9 +2672,17 @@ internal fun SessionsScreen(
             tab?.groupIn(state.selectedWorkspaceId == FAVORITES_SPLIT_ID)
         }
     }
-    val sessionGroups = remember(visibleSessions, savedGroups, smartSectionsShown, state.smartSectionsConfig, state.unreadSessionKeys, sleepingKeys, pinnedSessions, reversedSessions) {
+    val listOpenSession = state.readerSession?.let { SessionReadStore.key(it.hostId, it.name) }
+    val sessionGroups = remember(
+        visibleSessions, savedGroups, smartSectionsShown, state.smartSectionsConfig, state.unreadSessionKeys, sleepingKeys, pinnedSessions, reversedSessions,
+        listOpenSession, state.pinnedSmartSection,
+    ) {
         if (!smartSectionsShown) savedGroups else smartSectionGroups(
-            visibleSessions, state.smartSectionsConfig, state.unreadSessionKeys, idleNowMs, pinnedSessions, reversedSessions,
+            visibleSessions, state.smartSectionsConfig, state.unreadSessionKeys, idleNowMs,
+            pinned = pinnedSessions,
+            atEnd = reversedSessions,
+            activeSessionKey = listOpenSession,
+            pinnedSmartSection = state.pinnedSmartSection,
         ) { SessionReadStore.key(it.hostId, it.name) in sleepingKeys }
     }
     val inboxGroups = remember(sessionGroups, rooms, reversedSessions) {
@@ -2738,7 +2746,6 @@ internal fun SessionsScreen(
         searchVisible = false
         focusManager.clearFocus()
     }
-    val listOpenSession = state.readerSession?.let { SessionReadStore.key(it.hostId, it.name) }
     val listSignedIn = state.signedIn
     val listBucket = state.sessionBucket
     val listShowGroups = state.showSidebarGroups

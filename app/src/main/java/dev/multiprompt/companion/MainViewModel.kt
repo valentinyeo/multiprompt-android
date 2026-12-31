@@ -162,6 +162,7 @@ import dev.multiprompt.companion.ui.isWorking
 import dev.multiprompt.companion.ui.SessionGroups
 import dev.multiprompt.companion.ui.SmartSection
 import dev.multiprompt.companion.ui.SmartSectionsConfig
+import dev.multiprompt.companion.ui.capturePinnedSmartSection
 import dev.multiprompt.companion.ui.isSmartSectionCollapsed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -285,6 +286,7 @@ data class AppUiState(
     val showSidebarGroups: Boolean = true,
     val smartSectionsConfig: SmartSectionsConfig = SmartSectionsConfig(),
     val smartSectionCollapsed: Map<String, Boolean> = emptyMap(),
+    val pinnedSmartSection: Pair<String, SmartSection>? = null,
     val shellFontSize: Float? = null,
     val appTheme: AppTheme = AppTheme.SYSTEM,
     val waitingIdleObservations: Map<String, Int> = emptyMap(),
@@ -1061,6 +1063,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             ),
             reader = if (readerGone) null else state.reader,
             readerSession = if (readerGone) null else state.readerSession,
+            pinnedSmartSection = if (readerGone) null else state.pinnedSmartSection,
             readerNotice = if (readerGone) null else state.readerNotice,
             terminal = if (terminalGone) null else state.terminal,
             terminalSession = if (terminalGone) null else state.terminalSession,
@@ -1110,11 +1113,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val state = _state.value
         val session = state.terminalSession ?: state.readerSession ?: return
         if (sessionReads.storedReadState(session).manualUnread || !sessionReads.isUnread(session)) return
+        val pinned = pinnedSectionBeforeRead(state, session, state.archivedSessionKeys, state.accountHosts)
         sessionReads.markRead(session)
         if (sessionReads.isUnread(session)) return
         val key = SessionReadStore.key(session.hostId, session.name)
         ReplyNotifier.cancel(app, key)
-        _state.update { it.copy(unreadSessionKeys = it.unreadSessionKeys - key, unreadCounts = it.unreadCounts - key) }
+        _state.update { it.copy(pinnedSmartSection = pinned, unreadSessionKeys = it.unreadSessionKeys - key, unreadCounts = it.unreadCounts - key) }
+    }
+
+    private fun pinnedSectionBeforeRead(
+        state: AppUiState,
+        session: TmuxSession,
+        archivedKeys: Set<String>,
+        mapping: Map<Int, HostProfile>,
+    ): Pair<String, SmartSection>? {
+        val key = SessionReadStore.key(session.hostId, session.name)
+        val openKey = state.readerSession?.let { SessionReadStore.key(it.hostId, it.name) }
+        val unread = computeUnreadSessionKeys(listOf(session), archivedKeys, state, mapping)
+        if (key != openKey || unread.isEmpty()) return state.pinnedSmartSection
+        return capturePinnedSmartSection(
+            state.copy(unreadSessionKeys = state.unreadSessionKeys + unread), session, System.currentTimeMillis(),
+        )
     }
 
     private fun nudgeWarmReaders() = warmReaders.values.forEach { it.nudge() }
@@ -1323,12 +1342,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(showSidebarGroups = show) }
     }
 
-    fun setSmartSectionsEnabled(enabled: Boolean) = updateSmartSections { it.copy(enabled = enabled) }
+    fun setSmartSectionsEnabled(enabled: Boolean) = updateSmartSections { it.withEnabled(enabled) }
 
     fun setSmartSectionShown(section: SmartSection, shown: Boolean) = updateSmartSections { it.withSection(section, shown) }
 
     private fun updateSmartSections(change: (SmartSectionsConfig) -> SmartSectionsConfig) {
-        val config = _state.updateAndGet { it.copy(smartSectionsConfig = change(it.smartSectionsConfig)) }.smartSectionsConfig
+        val config = _state.updateAndGet {
+            it.copy(smartSectionsConfig = change(it.smartSectionsConfig), pinnedSmartSection = null)
+        }.smartSectionsConfig
         sessionReads.setSmartSectionsConfig(config)
     }
 
@@ -1417,7 +1438,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (existing?.backend != profile.backend) {
                 sessionCache.removeHost(id)
                 lastSessionResults = lastSessionResults - id
-                _state.update { it.copy(sessions = it.sessions.filterNot { session -> session.hostId == id }, reader = null, readerSession = null) }
+                _state.update { it.copy(sessions = it.sessions.filterNot { session -> session.hostId == id }, reader = null, readerSession = null, pinnedSmartSection = null) }
             }
         }
         hosts.upsert(profile)
@@ -1503,6 +1524,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 newSession = it.newSession?.takeUnless { picker -> picker.hostId == host.id },
                 reader = it.reader.takeUnless { _ -> it.readerSession?.hostId == host.id },
                 readerSession = it.readerSession?.takeUnless { session -> session.hostId == host.id },
+                pinnedSmartSection = it.pinnedSmartSection.takeUnless { _ -> it.readerSession?.hostId == host.id },
                 terminal = it.terminal.takeUnless { _ -> it.terminalSession?.hostId == host.id },
                 terminalSession = it.terminalSession?.takeUnless { session -> session.hostId == host.id },
                 terminalFromReader = it.terminalFromReader && it.terminalSession?.hostId != host.id,
@@ -1611,6 +1633,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update {
             it.copy(
                 roomId = roomId,
+                pinnedSmartSection = null,
                 roomHostId = roomHost(roomId)?.id,
                 roomEvents = emptyList(),
                 roomEventsNextAfter = 0L,
@@ -2157,8 +2180,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val frontKey = if (foreground.value) (current.terminalSession ?: current.readerSession)?.let {
             SessionReadStore.key(it.hostId, it.name)
         } else null
-        sessions.filter { SessionReadStore.key(it.hostId, it.name) == frontKey && sessionReads.isUnread(it) }
-            .forEach(sessionReads::markRead)
+        val frontUnread = sessions.filter { SessionReadStore.key(it.hostId, it.name) == frontKey && sessionReads.isUnread(it) }
+        val front = frontUnread.firstOrNull()
+        val pinnedSmartSection = if (front == null) current.pinnedSmartSection
+        else pinnedSectionBeforeRead(current, front, archivedKeys, mapping)
+        frontUnread.forEach(sessionReads::markRead)
         val unreadKeys = computeUnreadSessionKeys(sessions, archivedKeys, current, mapping)
         val replied = mutableSetOf<String>()
         val unreadCounts = sessions.associate { session ->
@@ -2192,6 +2218,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 tab?.let { AccountHostMap.sessionFor(it, sessions, mapping, current.accountLayout) }
                     ?: sessions.firstOrNull { it.hostId == open.hostId && it.name == open.name } ?: open
             },
+            pinnedSmartSection = pinnedSmartSection,
             hostErrors = results.mapNotNull { result ->
                 result.error?.let { result.hostId to it }
             }.toMap(),
@@ -2309,6 +2336,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val swipeOrder = _state.value.readerSwipeOrder.ifEmpty {
             inboxTopToBottom(_state.value).map { SessionReadStore.key(it.hostId, it.name) }
         }
+        val pinned = capturePinnedSmartSection(_state.value, session, System.currentTimeMillis())
         noteSessionInteraction(session)
         val unreadMessageKey = sessionReads.unreadMessageKey(session)
         val unreadSince = if (unreadMessageKey == null && sessionReads.isUnread(session)) sessionReads.readAt(session).takeIf { it > 0L } else null
@@ -2347,6 +2375,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 terminalSession = null,
                 reader = reader,
                 readerSession = session,
+                pinnedSmartSection = pinned,
                 readerUnreadMessageKey = unreadMessageKey,
                 readerUnreadSince = unreadSince,
                 readerNotice = null,
@@ -2567,7 +2596,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setUnreadOnly(enabled: Boolean) {
         sessionReads.setUnreadOnly(enabled)
-        _state.update { it.copy(unreadOnly = enabled) }
+        _state.update { it.copy(unreadOnly = enabled, pinnedSmartSection = null) }
     }
 
     fun selectSessionBucket(bucket: SessionBucket) {
@@ -2577,7 +2606,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectWorkspace(workspaceId: String?) {
         _state.update {
-            it.copy(selectedWorkspaceId = if (workspaceId in it.visibleWorkspaceSplitIds) workspaceId else it.fallbackSplitId, workspaceSelectionInitialized = true)
+            it.copy(selectedWorkspaceId = if (workspaceId in it.visibleWorkspaceSplitIds) workspaceId else it.fallbackSplitId, workspaceSelectionInitialized = true, pinnedSmartSection = null)
         }
         workspaceStore.saveSelectedSplitId(_state.value.selectedWorkspaceId)
     }
@@ -3029,6 +3058,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 sessionInteractionEpochSeconds = it.sessionInteractionEpochSeconds - key,
                 reader = if (readerWasOpen) null else it.reader,
                 readerSession = if (readerWasOpen) null else it.readerSession,
+                pinnedSmartSection = if (readerWasOpen) null else it.pinnedSmartSection,
                 terminal = if (terminalWasOpen) null else it.terminal,
                 terminalSession = if (terminalWasOpen) null else it.terminalSession,
                 sessionActionError = null,
@@ -3073,6 +3103,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             },
                             reader = if (readerWasOpen) null else it.reader,
                             readerSession = if (readerWasOpen) null else it.readerSession,
+                            pinnedSmartSection = if (readerWasOpen) null else it.pinnedSmartSection,
                             terminal = if (terminalWasOpen) null else it.terminal,
                             terminalSession = if (terminalWasOpen) null else it.terminalSession,
                             unreadSessionKeys = it.unreadSessionKeys - key,
@@ -3528,7 +3559,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun closeReader() {
-        _state.update { it.copy(reader = null, readerSession = null, readerSwipeOrder = emptyList(), readerNotice = null) }
+        _state.update { it.copy(reader = null, readerSession = null, pinnedSmartSection = null, readerSwipeOrder = emptyList(), readerNotice = null) }
         sweepWarmReaders()
     }
 
@@ -4032,6 +4063,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 terminalFromReader = fromReader,
                 reader = null,
                 readerSession = null,
+                pinnedSmartSection = null,
             )
         }
     }

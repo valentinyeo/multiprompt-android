@@ -20,7 +20,7 @@ internal const val SMART_SECTIONS_DETAIL =
     "Split the All list into Unread, Active, Proactive, and Idle. Idle chats, untouched for 24 hours, start collapsed."
 
 internal class PaletteSmartSections(
-    val enabled: Boolean,
+    val config: SmartSectionsConfig,
     val toggleAll: () -> Unit,
     val toggleSection: (SmartSection) -> Unit,
 )
@@ -31,7 +31,7 @@ internal fun paletteSmartSections(
     onSetEnabled: (Boolean) -> Unit,
     onSetSectionShown: (SmartSection, Boolean) -> Unit,
 ) = PaletteSmartSections(
-    enabled = config.enabled,
+    config = config,
     toggleAll = {
         onSetEnabled(!config.enabled)
         announce(context, "$SMART_SECTIONS_LABEL is ${onOff(!config.enabled)}.")
@@ -56,11 +56,9 @@ internal fun SmartSectionsSetting(
     onSetSectionShown: (SmartSection, Boolean) -> Unit,
 ) {
     SmartSectionToggle(SMART_SECTIONS_LABEL, config.enabled, onSetEnabled, detail = SMART_SECTIONS_DETAIL)
-    if (config.enabled) {
-        SmartSectionToggle("Unread section", config.unread, { onSetSectionShown(SmartSection.UNREAD, it) }, Modifier.padding(start = Kit.ScreenEdge))
-        SmartSectionToggle("Proactive section", config.proactive, { onSetSectionShown(SmartSection.PROACTIVE, it) }, Modifier.padding(start = Kit.ScreenEdge))
-        SmartSectionToggle("Idle (24h+) section", config.idle, { onSetSectionShown(SmartSection.IDLE, it) }, Modifier.padding(start = Kit.ScreenEdge))
-    }
+    SmartSectionToggle("Unread section", config.shows(SmartSection.UNREAD), { onSetSectionShown(SmartSection.UNREAD, it) }, Modifier.padding(start = Kit.ScreenEdge))
+    SmartSectionToggle("Proactive section", config.shows(SmartSection.PROACTIVE), { onSetSectionShown(SmartSection.PROACTIVE, it) }, Modifier.padding(start = Kit.ScreenEdge))
+    SmartSectionToggle("Idle (24h+) section", config.shows(SmartSection.IDLE), { onSetSectionShown(SmartSection.IDLE, it) }, Modifier.padding(start = Kit.ScreenEdge))
 }
 
 @Composable

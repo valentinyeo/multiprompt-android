@@ -19,6 +19,7 @@ internal fun AppUiState.migrateSession(previous: TmuxSession, updated: TmuxSessi
             it.hostId == previous.hostId && it.name == previous.name
         }?.let { updated } ?: readerSession,
         userSelectedSessionKey = if (sameKey) userSelectedSessionKey else renameSessionKey(userSelectedSessionKey, from, to),
+        pinnedSmartSection = pinnedSmartSection?.let { (key, section) -> Pair(if (key == from) to else key, section) },
         unreadSessionKeys = unreadSessionKeys.map { if (it == from) to else it }.toSet(),
         unreadCounts = renameSessionKeys(unreadCounts, from, to),
         repliedSessionKeys = repliedSessionKeys.map { if (it == from) to else it }.toSet(),
