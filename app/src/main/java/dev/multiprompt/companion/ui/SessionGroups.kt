@@ -36,23 +36,24 @@ object SessionGroups {
         order: List<String>?,
         showGroups: Boolean,
         atEnd: Boolean,
+        alwaysHeadPinned: Boolean = false,
         groupOf: (T) -> String?,
     ): List<SessionGroup<T>> {
-        if (showGroups) return withPinned(split(items, order, groupOf), pinned, atEnd)
-        val flat = split(items) { null }
-        return if (pinned.isEmpty()) flat else pinnedApart(flat, pinned, atEnd)
+        val groups = if (showGroups) split(items, order, groupOf) else split(items) { null }
+        return if (showGroups && !alwaysHeadPinned) withPinned(groups, pinned, atEnd) else pinnedApart(groups, pinned, atEnd)
     }
 
     fun <T> withPinned(groups: List<SessionGroup<T>>, pinned: List<T>, atEnd: Boolean): List<SessionGroup<T>> {
-        if (pinned.isEmpty() || groups.none { it.name != null }) return groups
+        if (groups.none { it.name != null }) return groups
         return pinnedApart(groups, pinned, atEnd)
     }
 
-    private fun <T> pinnedApart(groups: List<SessionGroup<T>>, pinned: List<T>, atEnd: Boolean): List<SessionGroup<T>> {
+    fun <T> pinnedApart(groups: List<SessionGroup<T>>, pinned: List<T>, atEnd: Boolean): List<SessionGroup<T>> {
+        if (pinned.isEmpty()) return groups
         val pinnedItems = pinned.toSet()
         val rest = groups.mapNotNull { group ->
             val items = group.items.filterNot { it in pinnedItems }
-            items.takeIf { it.isNotEmpty() }?.let { SessionGroup(group.name, it) }
+            items.takeIf { it.isNotEmpty() }?.let { group.copy(items = it) }
         }
         val pinnedGroup = SessionGroup(PINNED, pinned, pinned = true)
         return if (atEnd) rest + pinnedGroup else listOf(pinnedGroup) + rest

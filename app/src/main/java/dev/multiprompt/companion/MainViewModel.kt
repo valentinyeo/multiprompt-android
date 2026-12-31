@@ -216,6 +216,7 @@ data class AppUiState(
     val sessionLifecycles: Map<String, SessionLifecycle> = emptyMap(),
     val reminderDueSessionKeys: Set<String> = emptySet(),
     val pinnedSessionKeys: List<String> = emptyList(),
+    val allPinnedSessionKeys: List<String> = emptyList(),
     val sessionBucket: SessionBucket = SessionBucket.OPEN,
     val unreadOnly: Boolean = false,
     val dissolvedSessions: List<DissolvedSession> = emptyList(),
@@ -502,6 +503,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             accountHosts = AccountHostMap.resolve(hosts.load(), accountStore.hostOverrides()),
             newestSessionsAtBottom = sessionReads.newestSessionsAtBottom(),
             pinnedSessionKeys = pinnedChats.load(),
+            allPinnedSessionKeys = pinnedChats.loadAll(),
             allSplitOnRight = sessionReads.allSplitOnRight(),
             allowAgentUsageLimits = sessionReads.allowAgentUsageLimits(),
             collapsedSectionKeys = sessionReads.collapsedInboxSections(),
@@ -1501,6 +1503,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         sessionReads.removeHost(host.id)
         val remainingPins = pinnedChats.removeHost(host.id)
+        val remainingAllPins = pinnedChats.loadAll()
         dissolvedStore.removeHost(host.id)
         workspaceStore.removeHost(host.id)
         sessionCache.removeHost(host.id)
@@ -1532,6 +1535,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 syncedHibernatedSessionKeys = it.syncedHibernatedSessionKeys.filterNot { key -> key.startsWith(sessionPrefix) }.toSet(),
                 sessionLifecycles = it.sessionLifecycles.filterKeys { key -> !key.startsWith(sessionPrefix) },
                 pinnedSessionKeys = remainingPins,
+                allPinnedSessionKeys = remainingAllPins,
                 sessionWorkspaceIds = it.sessionWorkspaceIds.filterKeys { key -> !key.startsWith(sessionPrefix) },
                 syncedSessionWorkspaces = it.syncedSessionWorkspaces.filterKeys { key -> !key.startsWith(sessionPrefix) },
                 exportedSessionWorkspaces = it.exportedSessionWorkspaces.filterKeys { key -> !key.startsWith(sessionPrefix) },
@@ -2244,6 +2248,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             pinnedSessionKeys = if (final) pinnedChats.prune(
                 results.filter { it.error == null }.associate { result -> result.hostId to result.sessions.map { it.name } },
             ) else current.pinnedSessionKeys,
+            allPinnedSessionKeys = if (final) pinnedChats.loadAll() else current.allPinnedSessionKeys,
             waitingIdleObservations = if (final) idleObservations.filterKeys { it in archivedKeys }
                 else current.waitingIdleObservations,
             refreshing = !final,
@@ -2569,6 +2574,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setSessionPinned(session: TmuxSession, pinned: Boolean) {
         val updated = if (pinned) pinnedChats.pin(session) else pinnedChats.unpin(session)
         _state.update { it.copy(pinnedSessionKeys = updated) }
+    }
+
+    fun setSessionPinnedInAll(session: TmuxSession, pinned: Boolean) {
+        val updated = if (pinned) pinnedChats.pinInAll(session) else pinnedChats.unpinInAll(session)
+        _state.update { it.copy(allPinnedSessionKeys = updated) }
     }
 
     fun toggleArchivedSessions() {
@@ -4763,9 +4773,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         .let { sessions ->
-            val multibotKeys = sessions.filter { it.isMultibot }.mapTo(mutableSetOf()) { SessionReadStore.key(it.hostId, it.name) }
-            val inboxPinned = state.pinnedSessionKeys.filterNot { it in multibotKeys }
-            InboxOrder.topToBottom(sessions, inboxPinned, state.newestSessionsAtBottom)
+            InboxOrder.topToBottom(sessions, state.inboxPinnedKeys(), state.newestSessionsAtBottom)
         }
 
     private companion object {

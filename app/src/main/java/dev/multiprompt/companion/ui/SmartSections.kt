@@ -7,6 +7,7 @@ import dev.multiprompt.companion.account.AccountHostMap
 import dev.multiprompt.companion.data.SessionReadStore
 import dev.multiprompt.companion.model.TmuxSession
 import dev.multiprompt.companion.model.activeProactive
+import dev.multiprompt.companion.splitPinnedKeys
 
 const val IDLE_SESSION_CUTOFF_MS = 24L * 60L * 60L * 1_000L
 internal const val SLEEPING_ROW_ALPHA = 0.65f
@@ -101,10 +102,11 @@ internal fun sessionLastUsedMs(session: TmuxSession, state: AppUiState): Long {
     )
 }
 
-internal fun idleSleepingKeys(sessions: List<TmuxSession>, state: AppUiState, nowMs: Long): Set<String> =
-    sessions.filter { session ->
+internal fun idleSleepingKeys(sessions: List<TmuxSession>, state: AppUiState, nowMs: Long): Set<String> {
+    val pinnedKeys = state.splitPinnedKeys().toSet()
+    return sessions.filter { session ->
         val key = SessionReadStore.key(session.hostId, session.name)
-        isSessionIdleSleeping(
+        key !in pinnedKeys && isSessionIdleSleeping(
             session = session,
             unread = key in state.unreadSessionKeys,
             nowMs = nowMs,
@@ -112,6 +114,7 @@ internal fun idleSleepingKeys(sessions: List<TmuxSession>, state: AppUiState, no
             dueReminder = key in state.reminderDueSessionKeys,
         )
     }.mapTo(mutableSetOf()) { SessionReadStore.key(it.hostId, it.name) }
+}
 
 internal fun capturePinnedSmartSection(
     state: AppUiState,
@@ -121,6 +124,7 @@ internal fun capturePinnedSmartSection(
     val config = state.smartSectionsConfig
     if (!config.appliesTo(state.selectedWorkspaceId, state.unreadOnly, searching = false)) return null
     val key = SessionReadStore.key(session.hostId, session.name)
+    if (key in state.splitPinnedKeys()) return null
     val section = config.sectionFor(
         unread = key in state.unreadSessionKeys,
         proactive = session.activeProactive() != null,
@@ -138,6 +142,8 @@ fun smartSectionGroups(
     config: SmartSectionsConfig,
     unreadKeys: Set<String>,
     nowMs: Long,
+    pinned: List<TmuxSession> = emptyList(),
+    atEnd: Boolean = false,
     activeSessionKey: String? = null,
     pinnedSmartSection: Pair<String, SmartSection>? = null,
     idleSleeping: (TmuxSession) -> Boolean = { session ->
@@ -156,9 +162,10 @@ fun smartSectionGroups(
                 naturalSection != SmartSection.UNREAD && config.shows(section)
         }?.second ?: naturalSection
     }
-    return SmartSection.entries.mapNotNull { section ->
+    val sections = SmartSection.entries.mapNotNull { section ->
         bySection[section]?.let { SessionGroup(section.label, it, smart = section) }
     }
+    return SessionGroups.pinnedApart(if (atEnd) sections.asReversed() else sections, pinned, atEnd)
 }
 
 internal enum class SessionRowTitle { PRIMARY, SECONDARY, MUTED }

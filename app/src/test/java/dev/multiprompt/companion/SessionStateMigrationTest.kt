@@ -25,6 +25,7 @@ class SessionStateMigrationTest {
             repliedSessionKeys = setOf(from),
             archivedSessionKeys = setOf(from),
             pinnedSessionKeys = listOf(from, otherKey, to, from),
+            allPinnedSessionKeys = listOf(otherKey, from, to),
             sessionWorkspaceIds = mapOf(from to "workspace"),
             exportedSessionWorkspaces = mapOf(from to "workspace"),
             sessionInteractionEpochSeconds = mapOf(from to 42L),
@@ -37,6 +38,7 @@ class SessionStateMigrationTest {
         assertEquals(listOf(updated, otherHost), migrated.sessions)
         assertEquals(listOf(to, otherKey), migrated.sessions.map { SessionReadStore.key(it.hostId, it.name) })
         assertEquals(listOf(to, otherKey), migrated.pinnedSessionKeys)
+        assertEquals(listOf(otherKey, to), migrated.allPinnedSessionKeys)
         assertEquals(listOf(otherKey, to), migrated.readerSwipeOrder)
         assertEquals(updated, migrated.readerSession)
         assertEquals(to, migrated.userSelectedSessionKey)

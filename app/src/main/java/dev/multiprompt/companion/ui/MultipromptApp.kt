@@ -263,6 +263,10 @@ import dev.multiprompt.companion.NewSessionMode
 import dev.multiprompt.companion.NewSessionPicker
 import dev.multiprompt.companion.NewSessionStep
 import dev.multiprompt.companion.R
+import dev.multiprompt.companion.inboxPinnedKeys
+import dev.multiprompt.companion.isPinnedInSplit
+import dev.multiprompt.companion.pinsInAll
+import dev.multiprompt.companion.splitPinnedKeys
 import dev.multiprompt.companion.model.AgentKind
 import dev.multiprompt.companion.model.DirectoryRanking
 import dev.multiprompt.companion.model.RecentFolder
@@ -667,8 +671,8 @@ private fun AppScreens(
             onOpenMentionedSession = viewModel::openMentionedSession,
             unread = SessionReadStore.key(readerSession.hostId, readerSession.name) in state.unreadSessionKeys,
             archived = SessionReadStore.key(readerSession.hostId, readerSession.name) in state.archivedSessionKeys,
-            pinned = PinnedChats.isPinned(state.pinnedSessionKeys, readerSession),
-            pinEnabled = PinnedChats.isPinned(state.pinnedSessionKeys, readerSession) ||
+            pinned = state.isPinnedInSplit(readerSession),
+            pinEnabled = state.isPinnedInSplit(readerSession) ||
                 state.sessionBucket != SessionBucket.ARCHIVE,
             inboxExcluded = SessionReadStore.key(readerSession.hostId, readerSession.name) in
                 state.syncedInboxExcludedSessionKeys,
@@ -677,7 +681,9 @@ private fun AppScreens(
                 viewModel.setSessionInboxExcluded(readerSession, key !in state.syncedInboxExcludedSessionKeys)
             },
             onTogglePin = {
-                viewModel.setSessionPinned(readerSession, !PinnedChats.isPinned(state.pinnedSessionKeys, readerSession))
+                val pin = !state.isPinnedInSplit(readerSession)
+                if (state.pinsInAll(readerSession)) viewModel.setSessionPinnedInAll(readerSession, pin)
+                else viewModel.setSessionPinned(readerSession, pin)
             },
             initialFontScale = viewModel.readerFontScale(readerSession),
             onBack = viewModel::closeReader,
@@ -879,6 +885,7 @@ private fun AppScreens(
                     onRenameSession = viewModel::renameSession,
                     onSetFavorite = { session, _, value -> viewModel.setSessionFavorite(session, value) },
                     onSetPinned = viewModel::setSessionPinned,
+                    onSetPinnedInAll = viewModel::setSessionPinnedInAll,
                     onSetMuted = { session, _, value -> viewModel.setSessionMuted(session, value) },
                     onSetInboxExcluded = viewModel::setSessionInboxExcluded,
                     onRefresh = viewModel::refresh,
@@ -1740,6 +1747,7 @@ internal fun SessionsScreen(
     onShowUsageLimits: () -> Unit = {},
     onRestartIdleChats: () -> Unit = {},
     onSetPinned: (TmuxSession, Boolean) -> Unit = { _, _ -> },
+    onSetPinnedInAll: (TmuxSession, Boolean) -> Unit = { _, _ -> },
     sessionListState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
     onToggleSection: (String) -> Unit = {},
     inboxRequest: InboxRequest? = null,
@@ -2537,8 +2545,8 @@ internal fun SessionsScreen(
                 proactive = session.activeProactive() != null,
             )
         }
-    val multibotKeys = matchingSessions.filter { it.isMultibot }.mapTo(mutableSetOf()) { SessionReadStore.key(it.hostId, it.name) }
-    val inboxPinnedKeys = state.pinnedSessionKeys.filterNot { it in multibotKeys }
+    val inboxPinnedKeys = state.inboxPinnedKeys()
+    val splitPinnedKeys = state.splitPinnedKeys()
     val reversedSessions = !searching && state.newestSessionsAtBottom
     val sortedSessions = when {
         searching -> SessionSearch.rankPalette(
@@ -2644,19 +2652,21 @@ internal fun SessionsScreen(
     val pinnedSessions = if (inboxPinnedKeys.isEmpty()) emptyList() else visibleSessions.filter {
         SessionReadStore.key(it.hostId, it.name) in inboxPinnedKeys
     }
+    val pinnedInAll = pinnedSessions.any(state::pinsInAll)
     val sleepingKeys = remember(
         visibleSessions, state.unreadSessionKeys, state.reminderDueSessionKeys, state.sessionInteractionEpochSeconds,
-        state.syncedFrequentActivity, state.accountLayout, state.accountHosts, idleNowMs,
+        state.syncedFrequentActivity, state.accountLayout, state.accountHosts, idleNowMs, splitPinnedKeys,
     ) { idleSleepingKeys(visibleSessions, state, idleNowMs) }
     val smartSectionsShown = state.sessionBucket == SessionBucket.OPEN &&
         state.smartSectionsConfig.appliesTo(state.selectedWorkspaceId, state.unreadOnly, searching)
     val savedGroups = remember(visibleSessions, state.accountLayout, state.accountHosts, state.selectedWorkspaceId, pinnedSessions, reversedSessions, searching, state.showSidebarGroups) {
         if (searching) listOfNotNull(SessionGroup(null, visibleSessions).takeIf { visibleSessions.isNotEmpty() }) else SessionGroups.sections(
             items = visibleSessions,
-            pinned = if (state.showSidebarGroups || state.selectedWorkspaceId != null) pinnedSessions else emptyList(),
+            pinned = if (state.showSidebarGroups || state.selectedWorkspaceId != null || pinnedInAll) pinnedSessions else emptyList(),
             order = state.accountLayout?.groupOrder?.let { if (reversedSessions) it.asReversed() else it },
             showGroups = state.showSidebarGroups,
             atEnd = reversedSessions,
+            alwaysHeadPinned = pinnedInAll,
         ) { session ->
             val tab = state.accountLayout?.let { AccountHostMap.tabFor(session, it, state.accountHosts) }
             tab?.groupIn(state.selectedWorkspaceId == FAVORITES_SPLIT_ID)
@@ -2664,14 +2674,16 @@ internal fun SessionsScreen(
     }
     val listOpenSession = state.readerSession?.let { SessionReadStore.key(it.hostId, it.name) }
     val sessionGroups = remember(
-        visibleSessions, savedGroups, smartSectionsShown, state.smartSectionsConfig, state.unreadSessionKeys, sleepingKeys, reversedSessions,
+        visibleSessions, savedGroups, smartSectionsShown, state.smartSectionsConfig, state.unreadSessionKeys, sleepingKeys, pinnedSessions, reversedSessions,
         listOpenSession, state.pinnedSmartSection,
     ) {
         if (!smartSectionsShown) savedGroups else smartSectionGroups(
             visibleSessions, state.smartSectionsConfig, state.unreadSessionKeys, idleNowMs,
+            pinned = pinnedSessions,
+            atEnd = reversedSessions,
             activeSessionKey = listOpenSession,
             pinnedSmartSection = state.pinnedSmartSection,
-        ) { SessionReadStore.key(it.hostId, it.name) in sleepingKeys }.let { if (reversedSessions) it.asReversed() else it }
+        ) { SessionReadStore.key(it.hostId, it.name) in sleepingKeys }
     }
     val inboxGroups = remember(sessionGroups, rooms, reversedSessions) {
         InboxTimeline.interleaveGroups(sessionGroups, rooms, reversedSessions)
@@ -2679,7 +2691,8 @@ internal fun SessionsScreen(
     val collapsedKeys = remember(state.collapsedSectionKeys, state.smartSectionCollapsed, smartSectionsShown, normalizedQuery) {
         when {
             normalizedQuery.isNotBlank() -> emptySet()
-            smartSectionsShown -> collapsedSmartSectionKeys(state.smartSectionCollapsed)
+            smartSectionsShown -> collapsedSmartSectionKeys(state.smartSectionCollapsed) +
+                state.collapsedSectionKeys.filter { it == SessionGroups.PINNED_KEY }
             else -> state.collapsedSectionKeys
         }
     }
@@ -2719,7 +2732,8 @@ internal fun SessionsScreen(
     val listDissolvedKeys = remember(dissolvedKeys) { dissolvedKeys }
     val listLifecycles = remember(state.sessionLifecycles) { state.sessionLifecycles }
     val listReminderDueKeys = remember(state.reminderDueSessionKeys) { state.reminderDueSessionKeys }
-    val listPinnedKeys = remember(state.pinnedSessionKeys) { state.pinnedSessionKeys }
+    val listPinnedKeys = remember(splitPinnedKeys) { splitPinnedKeys }
+    val listInAll = state.selectedWorkspaceId == null
     val listWorkspaceNames = remember(state.workspaces) { state.workspaces.associate { it.id to it.name } }
     val listSessionWorkspaceIds = remember(state.sessionWorkspaceIds) { state.sessionWorkspaceIds }
     val listSearching = searching
@@ -2749,11 +2763,12 @@ internal fun SessionsScreen(
         state.unreadOnly -> "No unread sessions"
         else -> "This split is clear"
     }
-    var lastPinnedKeys by remember { mutableStateOf(state.pinnedSessionKeys) }
-    LaunchedEffect(state.pinnedSessionKeys, reversedSessions, sessionListEntries) {
-        val added = state.pinnedSessionKeys - lastPinnedKeys.toSet()
-        lastPinnedKeys = state.pinnedSessionKeys
-        if (added.isNotEmpty() && sessionListEntries > 0) {
+    val storedPins = (if (listInAll) state.allPinnedSessionKeys.map { it to true } else emptyList()) + state.pinnedSessionKeys.map { it to false }
+    var lastStoredPins by remember(listInAll) { mutableStateOf(storedPins) }
+    LaunchedEffect(storedPins, reversedSessions, sessionListEntries) {
+        val added = storedPins - lastStoredPins.toSet()
+        lastStoredPins = storedPins
+        if (added.any { it.first in splitPinnedKeys } && sessionListEntries > 0) {
             sessionListState.scrollToItem(if (reversedSessions) sessionListEntries - 1 else 0)
         }
     }
@@ -3159,7 +3174,9 @@ internal fun SessionsScreen(
                                 hibernated = hibernated,
                                 pinned = pinned,
                                 pinEnabled = pinned || listBucket != SessionBucket.ARCHIVE,
-                                onTogglePin = { onSetPinned(session, !pinned) },
+                                onTogglePin = {
+                                    if (listInAll && session.isMultibot) onSetPinnedInAll(session, !pinned) else onSetPinned(session, !pinned)
+                                },
                                 starred = starred,
                                 hasDraft = key in draftKeys,
                                 dueReminder = key in listReminderDueKeys,
