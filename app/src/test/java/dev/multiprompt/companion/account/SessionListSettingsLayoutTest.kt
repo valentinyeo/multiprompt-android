@@ -83,26 +83,28 @@ class SessionListSettingsLayoutTest {
 
     @Test fun splitVisibilityAndOrderingCoverEveryFlagCombinationInBothOrientations() {
         for (workspaces in listOf(listOf(null), listOf(null, "Other", "Work"))) {
-            for (right in listOf(false, true)) for (mask in 0..15) {
+            for (right in listOf(false, true)) for (mask in 0..31) {
                 val frequent = mask and 1 != 0
                 val favorites = mask and 2 != 0
                 val all = mask and 4 != 0
                 val first = mask and 8 != 0
-                val actual = inboxSplitIds(workspaces, right, frequent, favorites, all, first)
+                val proactive = mask and 16 != 0
+                val actual = inboxSplitIds(workspaces, right, frequent, favorites, all, first, proactive)
                 assertTrue(actual.isNotEmpty())
                 assertEquals(actual.size, actual.distinct().size)
                 assertEquals(frequent, FREQUENT_SPLIT_ID in actual)
                 assertEquals(favorites, FAVORITES_SPLIT_ID in actual)
-                assertEquals(all || (!frequent && !favorites && workspaces.size == 1), null in actual)
+                assertEquals(proactive, PROACTIVE_WORKSPACE_ID in actual)
+                assertEquals(all || (!frequent && !favorites && !proactive && workspaces.size == 1), null in actual)
                 assertEquals((if (right) workspaces.asReversed() else workspaces).filterNotNull(),
-                    actual.filterNotNull().filterNot { it == FREQUENT_SPLIT_ID || it == FAVORITES_SPLIT_ID })
+                    actual.filterNotNull().filterNot { it in VIEW_SPLIT_IDS })
                 if (frequent && first) assertEquals(FREQUENT_SPLIT_ID, actual.first())
                 val outward = if (right) -1 else 1
                 if (frequent && !first && favorites) assertEquals(actual.indexOf(FAVORITES_SPLIT_ID) + outward, actual.indexOf(FREQUENT_SPLIT_ID))
                 if (frequent && !first && !favorites && all) assertEquals(actual.indexOf(null) + outward, actual.indexOf(FREQUENT_SPLIT_ID))
             }
         }
-        assertEquals(listOf("Other", FREQUENT_SPLIT_ID), inboxSplitIds(listOf(null, "Other"), true, true, false, false, false))
-        assertEquals(listOf(FREQUENT_SPLIT_ID, "Other"), inboxSplitIds(listOf(null, "Other"), false, true, false, false, false))
+        assertEquals(listOf("Other", FREQUENT_SPLIT_ID), inboxSplitIds(listOf(null, "Other"), true, true, false, false, false, false))
+        assertEquals(listOf(FREQUENT_SPLIT_ID, "Other"), inboxSplitIds(listOf(null, "Other"), false, true, false, false, false, false))
     }
 }

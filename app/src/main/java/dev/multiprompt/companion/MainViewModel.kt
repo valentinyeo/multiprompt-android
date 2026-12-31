@@ -23,6 +23,7 @@ import dev.multiprompt.companion.model.LauncherScope
 import dev.multiprompt.companion.model.launcherFolderSignals
 import dev.multiprompt.companion.model.MultibotHarness
 import dev.multiprompt.companion.model.MultibotProactiveConfig
+import dev.multiprompt.companion.model.activeProactive
 import dev.multiprompt.companion.model.proactiveNotice
 import dev.multiprompt.companion.model.AgentHarness
 import dev.multiprompt.companion.model.AgentKind
@@ -107,6 +108,9 @@ import dev.multiprompt.companion.account.BotPhotoCache
 import dev.multiprompt.companion.account.AccountHostMap
 import dev.multiprompt.companion.account.AccountLayout
 import dev.multiprompt.companion.account.FREQUENT_SPLIT_ID
+import dev.multiprompt.companion.account.PROACTIVE_SPLIT_SETTING
+import dev.multiprompt.companion.account.PROACTIVE_WORKSPACE_ID
+import dev.multiprompt.companion.account.VIEW_SPLIT_IDS
 import dev.multiprompt.companion.account.frequentSessions
 import dev.multiprompt.companion.account.UsedStampThrottle
 import dev.multiprompt.companion.account.FAVORITES_SPLIT_ID
@@ -296,16 +300,34 @@ data class AppUiState(
     val showFavoritesSplit: Boolean get() = syncedInboxSplits?.favorites ?: accountLayout?.settings?.get("favorites") ?: true
     val showAllSplit: Boolean get() = syncedInboxSplits?.all ?: accountLayout?.settings?.get("all") ?: true
     val frequentFirst: Boolean get() = syncedInboxSplits?.frequentFirst ?: accountLayout?.settings?.get("frequent_first") ?: false
+    val showProactiveSplit: Boolean get() = syncedInboxSplits?.proactive ?: accountLayout?.settings?.get(PROACTIVE_SPLIT_SETTING) ?: true
+    val inboxSplits: SyncInboxValue get() = syncedInboxSplits
+        ?: SyncInboxValue(showFrequentSplit, showFavoritesSplit, showAllSplit, frequentFirst, showProactiveSplit)
     val activeWorkspaces: List<Workspace> get() = workspaces.filterNot { it.id in archivedWorkspaceIds }
     val archivedWorkspaces: List<Workspace> get() = workspaces.filter { it.id in archivedWorkspaceIds }
     val visibleWorkspaceSplitIds: List<String?> get() = inboxSplitIds(
-        workspaceSplitIds.filter { it == null || it !in archivedWorkspaceIds }, allSplitOnRight, showFrequentSplit, showFavoritesSplit, showAllSplit, frequentFirst,
+        workspaceSplitIds.filter { it == null || it !in archivedWorkspaceIds }, allSplitOnRight, showFrequentSplit, showFavoritesSplit, showAllSplit, frequentFirst, showProactiveSplit,
     )
-
-    fun withArchivedWorkspaceIds(ids: Set<String>): AppUiState = copy(archivedWorkspaceIds = ids).let { next ->
-        val visible = next.visibleWorkspaceSplitIds
-        next.copy(selectedWorkspaceId = if (next.selectedWorkspaceId in visible) next.selectedWorkspaceId else visible.first())
+    val fallbackSplitId: String? get() = visibleWorkspaceSplitIds.let { visible ->
+        visible.filterNot { it == PROACTIVE_WORKSPACE_ID }.ifEmpty { visible }.first()
     }
+
+    fun isLastVisibleSplit(setting: String): Boolean {
+        val split = when (setting) {
+            "frequent" -> FREQUENT_SPLIT_ID
+            "favorites" -> FAVORITES_SPLIT_ID
+            "all" -> null
+            PROACTIVE_SPLIT_SETTING -> PROACTIVE_WORKSPACE_ID
+            else -> return false
+        }
+        return visibleWorkspaceSplitIds == listOf(split)
+    }
+
+    fun withVisibleSelection(): AppUiState =
+        if (selectedWorkspaceId in visibleWorkspaceSplitIds) this else copy(selectedWorkspaceId = fallbackSplitId)
+
+    fun withArchivedWorkspaceIds(ids: Set<String>): AppUiState =
+        copy(archivedWorkspaceIds = ids).withVisibleSelection()
 }
 
 data class AiUsageState(
@@ -495,7 +517,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             initial.copy(selectedWorkspaceId = when {
                 saved in visible -> saved
                 FAVORITES_SPLIT_ID in visible -> FAVORITES_SPLIT_ID
-                else -> visible.first()
+                else -> initial.fallbackSplitId
             })
         },
     )
@@ -1261,7 +1283,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setSessionListSetting(key: String, enabled: Boolean) {
-        editAccountLayout { it.setSetting(key, enabled) }?.let { error -> _state.update { it.copy(accountError = error) } }
+        val current = _state.value
+        if (!enabled && current.isLastVisibleSplit(key)) return
+        if (!current.signedIn || (current.syncedInboxSplits == null && key != PROACTIVE_SPLIT_SETTING)) {
+            editAccountLayout { it.setSetting(key, enabled) }?.let { error -> _state.update { it.copy(accountError = error) } }
+            return
+        }
+        _state.update { it.copy(syncedInboxSplits = it.inboxSplits.with(key, enabled)).withVisibleSelection() }
+        stageSyncedLocalChanges()
+        syncMultibot(accountGeneration)
     }
 
     fun setReaderDefaultFontScale(scale: Float) {
@@ -1472,7 +1502,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 rooms = it.rooms.filterNot { room -> room.hostId == host.id },
                 pendingHostKeys = it.pendingHostKeys - host.id,
             ).withoutUsageLimits(setOf(host.id)).let { next ->
-                next.copy(selectedWorkspaceId = if (it.selectedWorkspaceId in next.visibleWorkspaceSplitIds) it.selectedWorkspaceId else next.visibleWorkspaceSplitIds.first())
+                next.copy(selectedWorkspaceId = if (it.selectedWorkspaceId in next.visibleWorkspaceSplitIds) it.selectedWorkspaceId else next.fallbackSplitId)
             }
         }
     }
@@ -2085,8 +2115,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         val orderedWorkspaces = workspaceModels(current, current.workspaces.map { it.name })
         val workspaceSplitIds = listOf(null) + orderedWorkspaces.map { it.id }
-        val visibleSplitIds = current.copy(workspaceSplitIds = workspaceSplitIds).visibleWorkspaceSplitIds
-        val selectedWorkspaceId = if (current.selectedWorkspaceId in visibleSplitIds) current.selectedWorkspaceId else visibleSplitIds.first()
+        val selectedWorkspaceId = current.copy(workspaceSplitIds = workspaceSplitIds).withVisibleSelection().selectedWorkspaceId
         val etaNow = System.currentTimeMillis()
         val sessionEtas = results
             .filter { it.error == null }
@@ -2513,7 +2542,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectWorkspace(workspaceId: String?) {
         _state.update {
-            it.copy(selectedWorkspaceId = if (workspaceId in it.visibleWorkspaceSplitIds) workspaceId else it.visibleWorkspaceSplitIds.first(), workspaceSelectionInitialized = true)
+            it.copy(selectedWorkspaceId = if (workspaceId in it.visibleWorkspaceSplitIds) workspaceId else it.fallbackSplitId, workspaceSelectionInitialized = true)
         }
         workspaceStore.saveSelectedSplitId(_state.value.selectedWorkspaceId)
     }
@@ -2666,7 +2695,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun moveWorkspaceSplit(workspaceId: String?, delta: Int) {
-        if (workspaceId == null || workspaceId == FAVORITES_SPLIT_ID || workspaceId == FREQUENT_SPLIT_ID) return
+        if (workspaceId == null || workspaceId in VIEW_SPLIT_IDS) return
         val syncedIndex = _state.value.syncedWorkspaces.indexOf(workspaceId)
         if (syncedIndex >= 0) moveSyncedWorkspaceSplit(syncedIndex, delta)
         if (syncedIndex < 0 || pendingLayout?.edited?.workspaces.orEmpty().contains(workspaceId)) {
@@ -3484,7 +3513,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val signals = currentFolderSignals(_state.value)
         if (_state.value.reader != null) closeReader()
         _state.update {
-            val workspace = it.selectedWorkspaceId?.takeUnless { id -> id == FAVORITES_SPLIT_ID || id == FREQUENT_SPLIT_ID }
+            val workspace = it.selectedWorkspaceId?.takeUnless { id -> id in VIEW_SPLIT_IDS }
             it.copy(newSession = launcherPicker(workspace, recent, signals), sessionActionError = null)
         }
         val hosts = _state.value.hosts
@@ -4094,7 +4123,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     layout?.let { AccountHostMap.tabFor(open, it, mapping) }?.let { AccountHostMap.sessionFor(it, current.sessions, mapping, layout) } ?: open
                 },
             ).let { next ->
-                next.copy(selectedWorkspaceId = if (current.selectedWorkspaceId in next.visibleWorkspaceSplitIds) current.selectedWorkspaceId else next.visibleWorkspaceSplitIds.first())
+                next.copy(selectedWorkspaceId = if (current.selectedWorkspaceId in next.visibleWorkspaceSplitIds) current.selectedWorkspaceId else next.fallbackSplitId)
             }
         }
     }
@@ -4628,11 +4657,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return syncJournal.hasJournal(account).also { syncJournalPresent = it }
     }
 
-    private fun AppUiState.withVisibleSelection(): AppUiState {
-        val visible = visibleWorkspaceSplitIds
-        return copy(selectedWorkspaceId = if (selectedWorkspaceId in visible) selectedWorkspaceId else visible.first())
-    }
-
     override fun onCleared() {
         voiceCall.close()
         networkReturn.stop()
@@ -4669,6 +4693,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 null -> true
                 FAVORITES_SPLIT_ID -> isFavoriteSession(session, state)
                 FREQUENT_SPLIT_ID -> true
+                PROACTIVE_WORKSPACE_ID -> session.activeProactive() != null
                 else -> state.sessionWorkspaceIds[key] == state.selectedWorkspaceId
             }
         }

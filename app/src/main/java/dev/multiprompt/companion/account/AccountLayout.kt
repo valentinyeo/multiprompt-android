@@ -46,7 +46,7 @@ data class AccountLayout(
         require(hosts == null || AccountHosts.parse(JSONArray(hosts.map { it.json() })) == hosts) { "Invalid layout hosts" }
         require(removedHosts.size <= 3 && removedHosts.distinct().size == removedHosts.size && removedHosts.all { it in 0..2 }) { "Invalid removed hosts" }
         require(groupOrder == null || groupOrder.size <= MAX_GROUPS && groupOrder.distinct().size == groupOrder.size && groupOrder.all { validText(it, 64) }) { "Invalid group order" }
-        require(settings == null || settings.keys.all { it in setOf("frequent", "favorites", "all", "frequent_first") }) { "Invalid layout settings" }
+        require(settings == null || settings.keys.all { it in setOf("frequent", "favorites", "all", "frequent_first", PROACTIVE_SPLIT_SETTING) }) { "Invalid layout settings" }
         require(revision >= 0 && workspaces.size <= 9 && tabs.size <= 256) { "Invalid layout capacity or revision" }
         require(workspaces.distinct().size == workspaces.size && workspaces.all {
             validText(it, 32) && it.toByteArray(Charsets.UTF_8).size <= 31

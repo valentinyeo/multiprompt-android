@@ -64,6 +64,12 @@ private fun String.takeUtf8Bytes(limit: Int): String {
 
 fun TmuxSession.activeProactive(): MultibotProactiveConfig? = multibotProactive?.takeIf { it.enabled }
 
+fun proactiveDescription(config: MultibotProactiveConfig): String {
+    val cadence = config.cadenceLabel().let { if (it == "Daily") "daily" else "every $it" }
+    val goal = config.goal.trim()
+    return if (goal.isEmpty()) "Proactive · $cadence" else "Proactive · $cadence\nGoal: $goal"
+}
+
 fun proactiveNotice(session: TmuxSession, proactive: MultibotProactiveConfig?, runNow: Boolean): String {
     if (proactive == null || !proactive.enabled) return "Proactive mode off."
     val status = "Proactive mode on (${proactive.scheduleLabel().lowercase()})."

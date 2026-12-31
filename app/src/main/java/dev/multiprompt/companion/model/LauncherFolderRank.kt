@@ -1,7 +1,6 @@
 package dev.multiprompt.companion.model
 
-import dev.multiprompt.companion.account.FAVORITES_SPLIT_ID
-import dev.multiprompt.companion.account.FREQUENT_SPLIT_ID
+import dev.multiprompt.companion.account.VIEW_SPLIT_IDS
 import dev.multiprompt.companion.data.SessionReadStore
 import dev.multiprompt.companion.data.WorkspaceStore
 
@@ -178,7 +177,7 @@ internal fun launcherFolderSignals(
     currentChat: TmuxSession?,
     folderRules: List<LauncherFolderRule>,
 ): LauncherFolderSignals {
-    val active = selectedWorkspace?.takeUnless { it == FAVORITES_SPLIT_ID || it == FREQUENT_SPLIT_ID || it == generalWorkspace }
+    val active = selectedWorkspace?.takeUnless { it in VIEW_SPLIT_IDS || it == generalWorkspace }
     return LauncherFolderSignals(
         activeWorkspaceName = active,
         folderRules = folderRules,

@@ -3,6 +3,8 @@ package dev.multiprompt.companion.account
 import org.json.JSONArray
 import org.json.JSONObject
 
+private const val SPLIT_ORDER = "split_order"
+
 object MultibotSyncExport {
 
     fun snapshot(previous: SyncSnapshot, local: SyncLocalState, now: Long): SyncSnapshot {
@@ -114,9 +116,13 @@ object MultibotSyncExport {
 
         val inbox = local.inbox?.let { value ->
             val previousEntity = previous.inboxSplits
+            if (previousEntity != null && SyncInboxValue.read(previousEntity) == value) return@let previousEntity
             entity(SyncInboxValue.ID, previousEntity, value.json(), now) { target ->
-                target.put("frequent", value.frequent).put("favorites", value.favorites)
-                    .put("all", value.all).put("frequent_first", value.frequentFirst)
+                value.writeTo(target)
+                target.optJSONArray(SPLIT_ORDER)?.let { order ->
+                    val ids = (0 until order.length()).map(order::getString)
+                    target.put(SPLIT_ORDER, JSONArray(splitOrderWithProactive(ids)))
+                }
             }
         } ?: previous.inboxSplits
 

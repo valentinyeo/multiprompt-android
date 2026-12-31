@@ -43,7 +43,7 @@ class SettingsNavigationTest {
             (updates.get(model.updates) as MutableStateFlow<UpdateState>).value = UpdateState.Checking
         }
         compose.onNodeWithText("Inbox").assertIsDisplayed()
-        compose.onNodeWithText("All").performClick()
+        compose.onNodeWithText("All").performScrollTo().performClick()
         compose.onNodeWithText("Fixture session").assertIsDisplayed()
     }
 

@@ -2,6 +2,8 @@ package dev.multiprompt.companion.data
 
 import dev.multiprompt.companion.account.FAVORITES_SPLIT_ID
 import dev.multiprompt.companion.account.FREQUENT_SPLIT_ID
+import dev.multiprompt.companion.account.PROACTIVE_WORKSPACE_ID
+import dev.multiprompt.companion.model.MultibotProactiveConfig
 import dev.multiprompt.companion.model.TmuxSession
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -111,5 +113,18 @@ class InboxSplitFilterTest {
         assertTrue(InboxSplitFilter.accepts(FAVORITES_SPLIT_ID, null, searching = true, favorite = false))
         assertFalse(InboxSplitFilter.accepts("Mobile", "Other", searching = false, favorite = false))
         assertTrue(InboxSplitFilter.accepts("Mobile", null, searching = true, favorite = false))
+    }
+
+    @Test
+    fun proactiveSplitShowsOnlyChatsWithProactiveModeOn() {
+        val on = session("mobile-on").copy(multibotProactive = MultibotProactiveConfig(true, 30))
+        val off = session("mobile-off").copy(multibotProactive = MultibotProactiveConfig(false, 30))
+        val never = session("other-never")
+        assertEquals(1, count(listOf(on, off, never), PROACTIVE_WORKSPACE_ID))
+        assertEquals(0, count(listOf(off, never), PROACTIVE_WORKSPACE_ID))
+        assertEquals(3, count(listOf(on, off, never), null))
+        assertTrue(InboxSplitFilter.accepts(PROACTIVE_WORKSPACE_ID, "Other", searching = false, favorite = false, proactive = true))
+        assertFalse(InboxSplitFilter.accepts(PROACTIVE_WORKSPACE_ID, "Other", searching = false, favorite = true, proactive = false))
+        assertTrue(InboxSplitFilter.accepts(PROACTIVE_WORKSPACE_ID, "Other", searching = true, favorite = false, proactive = false))
     }
 }

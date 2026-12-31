@@ -5,14 +5,14 @@ Dispatch `verify.yml` with `feature=inbox-reminders.md` for bucket switching and
 ## Sub-features
 
 - Bucket tabs: OPEN, WAITING and ARCHIVE, plus DISSOLVED for sessions the host retired.
-- Splits: Frequent and Favorites, shown as extra tabs in front of the workspace splits.
+- Splits: Frequent, Favorites and Proactive, shown as extra tabs in front of the workspace splits. Proactive lists only chats with proactive mode on; those rows carry a clock, and the chat header shows a tappable cadence chip. `Switch to Proactive workspace` in the palette opens it.
 - Sidebar groups: with `Show sidebar groups` off in Settings or the command palette, every split is one flat list; `Pinned` and `Recents` headings stay only while a chat is pinned, and never in All. Saved groups are kept and return when it is back on. `Switch to All workspace` in the palette opens the All split.
 - Per-row affordances: Draft label, waiting question, bookmark dot, reminder chip.
 - The inbox menu: Refresh, Session list actions, Settings and the reminder presets.
 
 ## How to get to it (user POV)
 
-Open the app and land on Inbox. The bucket tabs sit above the session list; tapping one filters the list to that bucket. The inbox menu opens from the overflow button in the top bar. Settings holds the split switches (`Show Frequent split`, `Frequent as first tab`, `Show Favorites split`), and saving them needs an account, so the debug fixture cannot prove that path.
+Open the app and land on Inbox. The bucket tabs sit above the session list; tapping one filters the list to that bucket. The inbox menu opens from the overflow button in the top bar. Settings holds the split switches (`Show Frequent split`, `Frequent as first tab`, `Show Favorites split`, `Show All split`, `Show Proactive split`); the last visible split cannot be turned off, and saving them needs an account, so the debug fixture cannot prove that path.
 
 ## Driving it with mpa
 

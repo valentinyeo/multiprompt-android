@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -42,7 +43,7 @@ class ClassicScreenTest {
 
     private fun openSettings() {
         compose.onNodeWithContentDescription("Session list actions").performClick()
-        compose.onNodeWithText("Open Settings").performClick()
+        compose.onNodeWithText("Open Settings").performScrollTo().performClick()
     }
 
     private fun settingsStyles(): List<TextStyle> = listOf(

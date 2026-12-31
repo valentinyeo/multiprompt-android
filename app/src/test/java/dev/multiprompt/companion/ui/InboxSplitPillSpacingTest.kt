@@ -61,7 +61,7 @@ class InboxSplitPillSpacingTest {
         assertEquals(screen() - Kit.ScreenEdge.value, right("All"), 1f)
         assertEquals(Kit.ControlGap.value, left("All") - right("Favorites"), 1f)
         assertEquals(Kit.ControlGap.value, left("Favorites") - right("Frequent"), 1f)
-        assertTrue("Bar must fit three pills on a phone", left("Frequent") > Kit.ScreenEdge.value + 1f)
+        assertTrue("Bar must fit four pills on a phone", left("Proactive") > Kit.ScreenEdge.value + 1f)
     }
 
     @Test fun fewPillsSitACloseGapFromTheLeftEdgeWhenAllIsOnTheLeft() {
@@ -70,7 +70,7 @@ class InboxSplitPillSpacingTest {
         assertEquals(Kit.ScreenEdge.value, left("All"), 1f)
         assertEquals(Kit.ControlGap.value, left("Favorites") - right("All"), 1f)
         assertEquals(Kit.ControlGap.value, left("Frequent") - right("Favorites"), 1f)
-        assertTrue("Bar must fit three pills on a phone", right("Frequent") <= screen() - Kit.ScreenEdge.value)
+        assertTrue("Bar must fit four pills on a phone", right("Proactive") <= screen() - Kit.ScreenEdge.value)
     }
 
     @Test fun overflowingBarKeepsTheFirstPillAtTheLeftInset() {
