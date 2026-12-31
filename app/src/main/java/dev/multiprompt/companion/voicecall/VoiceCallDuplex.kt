@@ -9,14 +9,37 @@ const val CAPTURE_SAMPLE_RATE = 16_000
 const val FRAME_MS = 20
 const val FRAME_SAMPLES = 320
 const val FRAME_BYTES = 640
-const val TTS_ECHO_LEARN_FRAMES = 20
 const val PRE_ROLL_SAMPLES = 9_600
 const val PRE_ROLL_MS = 400
-const val ONSET_SPEECH_MS = 120
+const val ONSET_SPEECH_MS = 200
+const val ONSET_BARGE_IN_MS = 120
+const val ONSET_GAP_TOLERANCE_MS = 40
+const val ONSET_LISTENING_GAP_MS = 20
+const val SPEAKER_REF_ACTIVE_RMS = 150f
+const val SPEAKER_REF_CALIBRATE_RMS = 400f
+const val DEFAULT_ECHO_GAIN = 0.35f
+const val MAX_ECHO_GAIN = 0.85f
+const val ECHO_CALIBRATION_FRAMES = 10
+const val ECHO_WINDOW_FRAMES = 10
+const val ECHO_SETTLE_FRAMES = 16
+const val ECHO_SETTLE_GAP_FRAMES = 3
 const val CALL_SILENCE_END_MS = 1_200
 const val CALL_EXTENDED_SPEECH_MS = 3_000L
 const val CALL_MIN_SPEECH_MS = 200
 const val CALL_MAX_UTTERANCE_MS = 30_000
+
+internal fun pcmRms(pcm: ByteArray, start: Int = 0, end: Int = pcm.size): Float {
+    val count = (end - start) / 2
+    if (count <= 0) return 0f
+    var sum = 0.0
+    for (index in 0 until count) {
+        val low = pcm[start + 2 * index].toInt() and 0xFF
+        val high = pcm[start + 2 * index + 1].toInt()
+        val sample = ((high shl 8) or low).toShort().toDouble()
+        sum += sample * sample
+    }
+    return sqrt(sum / count).toFloat()
+}
 
 fun audioLevel(rms: Float): Float {
     if (rms < 180f) return 0f
@@ -33,42 +56,85 @@ class NoiseFloor {
     }
 }
 
-class TtsEchoPeak {
-    var value: Float = 100f
+class EchoCoupling(gain: Float = DEFAULT_ECHO_GAIN) {
+    var gain: Float = gain
         private set
-    var frames: Int = 0
-        private set
+    private var calibratedFrames = 0
 
-    fun step(rms: Float, threshold: Float) {
-        frames += 1
-        val learning = frames <= TTS_ECHO_LEARN_FRAMES
-        if (!learning && rms >= threshold) return
-        val rise = if (learning) 0.6f else 0.05f
-        val rate = if (rms > value) rise else 0.002f
-        value += (rms - value) * rate
+    val isCalibrated: Boolean get() = calibratedFrames >= 5
+
+    fun step(micPeakRms: Float, idle: Float, speakerPeakRms: Float, threshold: Float, onsetActive: Boolean) {
+        if (speakerPeakRms < SPEAKER_REF_CALIBRATE_RMS) return
+        val observed = (maxOf(micPeakRms - idle, 0f) / speakerPeakRms).coerceIn(0f, 1.5f)
+        if (calibratedFrames == 0) {
+            gain = minOf(observed, 0.6f)
+            calibratedFrames = 1
+            return
+        }
+        val calibrating = calibratedFrames < ECHO_CALIBRATION_FRAMES
+        if (calibrating) calibratedFrames += 1
+        val mayRise = !onsetActive && (calibrating || micPeakRms < threshold)
+        val rate = when {
+            observed < gain -> if (calibrating) 0.35f else 0.15f
+            !mayRise -> 0f
+            calibrating -> 0.20f
+            else -> 0.02f
+        }
+        gain = minOf(gain + (observed - gain) * rate, MAX_ECHO_GAIN)
     }
+
+    fun expectedEcho(speakerPeakRms: Float): Float =
+        if (speakerPeakRms < SPEAKER_REF_ACTIVE_RMS) 0f else gain * speakerPeakRms
 }
 
-enum class AecState {
-    UNKNOWN,
-    ON,
-    OFF,
-    ABSENT,
-}
-
-fun bargeInThreshold(idle: Float, tts: Float, audible: Boolean, aec: AecState, msIntoReply: Int): Float {
-    if (!audible) return maxOf(300f, 3f * idle)
+fun bargeInThreshold(
+    idle: Float,
+    expectedEcho: Float,
+    speaking: Boolean,
+    calibrated: Boolean,
+    msIntoReply: Int,
+): Float {
     val base = maxOf(500f, 3f * idle)
-    val echoGate = if (aec == AecState.ON && tts <= 2f * maxOf(idle, 1f)) base else maxOf(base, 2.5f * tts)
-    val early = if (msIntoReply < 400) 1.6f else 1f
-    return echoGate * early
+    if (!speaking || expectedEcho <= 0.6f * base) return base
+    val echoGate = maxOf(base, idle + 1.55f * expectedEcho + 150f)
+    val startup = if (!calibrated && msIntoReply < 120) 1.25f else 1f
+    return echoGate * startup
+}
+
+internal class EchoWindow {
+    private val speaker = FloatArray(ECHO_WINDOW_FRAMES)
+    private val mic = FloatArray(ECHO_WINDOW_FRAMES)
+    private var pos = 0
+    private var playingFrames = 0
+    private var quietFrames = 0
+
+    val speakerPeak: Float get() = speaker.max()
+    val micPeak: Float get() = mic.max()
+    val isSettled: Boolean get() = playingFrames >= ECHO_SETTLE_FRAMES
+
+    fun push(micRms: Float, speakerRms: Float) {
+        speaker[pos] = maxOf(speakerRms, 0f)
+        mic[pos] = micRms
+        pos = (pos + 1) % ECHO_WINDOW_FRAMES
+        quietFrames = if (speakerRms >= SPEAKER_REF_ACTIVE_RMS) 0 else minOf(quietFrames + 1, ECHO_SETTLE_GAP_FRAMES + 1)
+        playingFrames = if (quietFrames > ECHO_SETTLE_GAP_FRAMES) 0 else minOf(playingFrames + 1, ECHO_SETTLE_FRAMES)
+    }
 }
 
 class OnsetDetector {
     private var highMs = 0
     private var gapMs = 0
 
-    fun step(rms: Float, frameMs: Int, threshold: Float, msSinceKey: Int, continuous: Boolean): Boolean {
+    val isActive: Boolean get() = highMs > 0
+
+    fun step(
+        rms: Float,
+        frameMs: Int,
+        threshold: Float,
+        msSinceKey: Int,
+        requiredMs: Int,
+        maxGapMs: Int,
+    ): Boolean {
         if (msSinceKey < 400) {
             highMs = 0
             gapMs = 0
@@ -79,12 +145,12 @@ class OnsetDetector {
             gapMs = 0
         } else {
             gapMs += frameMs
-            if (continuous || gapMs > 20) {
+            if (gapMs > maxGapMs) {
                 highMs = 0
                 gapMs = 0
             }
         }
-        if (highMs < ONSET_SPEECH_MS) return false
+        if (highMs < requiredMs) return false
         highMs = 0
         gapMs = 0
         return true
@@ -167,11 +233,12 @@ sealed interface DuplexEvent {
 }
 
 class DuplexProcessor(
-    private val aec: AecState = AecState.UNKNOWN,
     private var turnPace: VoiceTurnPace = VoiceTurnPace.BALANCED,
 ) {
     private val noiseFloor = NoiseFloor()
-    private val ttsEcho = TtsEchoPeak()
+    private var echo = EchoCoupling()
+    private var gainBeforeReply = echo.gain
+    private var echoWindow = EchoWindow()
     private var onset = OnsetDetector()
     private var preroll = PreRoll()
     private var tracker = CallUtteranceTracker()
@@ -186,7 +253,25 @@ class DuplexProcessor(
     fun setSpeaking(speaking: Boolean) {
         this.speaking = speaking
         msIntoReply = 0
+        echoWindow = EchoWindow()
+        if (speaking) {
+            onset = OnsetDetector()
+            gainBeforeReply = echo.gain
+        }
     }
+
+    private fun bargeIn(signals: MutableList<DuplexEvent>) {
+        setSpeaking(false)
+        signals.add(DuplexEvent.BargeIn)
+    }
+
+    private fun speechThreshold(): Float = bargeInThreshold(
+        idle = noiseFloor.value,
+        expectedEcho = echo.expectedEcho(echoWindow.speakerPeak),
+        speaking = speaking,
+        calibrated = echo.isCalibrated,
+        msIntoReply = msIntoReply,
+    )
 
     fun setTurnPace(pace: VoiceTurnPace) {
         turnPace = pace
@@ -205,23 +290,24 @@ class DuplexProcessor(
     private fun resetCapture() {
         onset = OnsetDetector()
         tracker = CallUtteranceTracker()
+        echoWindow = EchoWindow()
         activePcm = ByteArray(0)
     }
 
-    fun stepFrame(framePcm: ByteArray): List<DuplexEvent> {
+    fun stepFrame(framePcm: ByteArray, speakerRms: Float = 0f): List<DuplexEvent> {
         pending = pending + framePcm
         val signals = mutableListOf<DuplexEvent>()
         var offset = 0
         while (pending.size - offset >= FRAME_BYTES) {
             val frame = pending.copyOfRange(offset, offset + FRAME_BYTES)
             offset += FRAME_BYTES
-            stepOne(frame, signals)
+            stepOne(frame, speakerRms, signals)
         }
         if (offset > 0) pending = pending.copyOfRange(offset, pending.size)
         return signals
     }
 
-    private fun stepOne(frame: ByteArray, signals: MutableList<DuplexEvent>) {
+    private fun stepOne(frame: ByteArray, speakerRms: Float, signals: MutableList<DuplexEvent>) {
         if (muted) {
             resetCapture()
             msSinceKey = advance(msSinceKey, FRAME_MS)
@@ -232,6 +318,7 @@ class DuplexProcessor(
             }
             return
         }
+        if (speaking && tracker.isOpen) bargeIn(signals)
         val samples = ShortArray(FRAME_SAMPLES)
         for (index in 0 until FRAME_SAMPLES) {
             val low = frame[2 * index].toInt() and 0xFF
@@ -245,18 +332,31 @@ class DuplexProcessor(
         signals.add(DuplexEvent.Level(level))
         msSinceKey = advance(msSinceKey, FRAME_MS)
         if (speaking) msIntoReply = advance(msIntoReply, FRAME_MS)
-        val thresholdBefore = bargeInThreshold(noiseFloor.value, ttsEcho.value, speaking, aec, msIntoReply)
-        if (speaking) ttsEcho.step(rms, thresholdBefore) else noiseFloor.step(rms)
-        val threshold = bargeInThreshold(noiseFloor.value, ttsEcho.value, speaking, aec, msIntoReply)
-        if (!tracker.isOpen && onset.step(rms, FRAME_MS, threshold, msSinceKey, speaking)) {
+        if (speaking) {
+            echoWindow.push(rms, speakerRms)
+            if (echoWindow.isSettled) {
+                echo.step(
+                    micPeakRms = echoWindow.micPeak,
+                    idle = noiseFloor.value,
+                    speakerPeakRms = echoWindow.speakerPeak,
+                    threshold = speechThreshold(),
+                    onsetActive = onset.isActive,
+                )
+            }
+        } else {
+            noiseFloor.step(rms)
+        }
+        val threshold = speechThreshold()
+        val requiredMs = if (speaking) ONSET_BARGE_IN_MS else ONSET_SPEECH_MS
+        val maxGapMs = if (speaking) ONSET_GAP_TOLERANCE_MS else ONSET_LISTENING_GAP_MS
+        if (!tracker.isOpen && onset.step(rms, FRAME_MS, threshold, msSinceKey, requiredMs, maxGapMs)) {
             tracker.open()
             activePcm = preroll.copyLastPcmBytes(PRE_ROLL_MS)
-            tracker.step(rms, threshold, ONSET_SPEECH_MS, turnPace)
+            tracker.step(rms, threshold, requiredMs, turnPace)
             signals.add(DuplexEvent.SpeechActive(true))
             if (speaking) {
-                speaking = false
-                msIntoReply = 0
-                signals.add(DuplexEvent.BargeIn)
+                bargeIn(signals)
+                echo = EchoCoupling(maxOf(gainBeforeReply, DEFAULT_ECHO_GAIN))
             }
         } else if (tracker.isOpen) {
             activePcm = activePcm + frame
@@ -273,19 +373,6 @@ class DuplexProcessor(
                 null -> {}
             }
         }
-    }
-
-    private fun pcmRms(pcm: ByteArray): Float {
-        val count = pcm.size / 2
-        if (count == 0) return 0f
-        var sum = 0.0
-        for (index in 0 until count) {
-            val low = pcm[2 * index].toInt() and 0xFF
-            val high = pcm[2 * index + 1].toInt()
-            val sample = ((high shl 8) or low).toShort().toDouble()
-            sum += sample * sample
-        }
-        return sqrt(sum / count).toFloat()
     }
 
     private fun advance(value: Int, delta: Int): Int = if (value > Int.MAX_VALUE - delta) Int.MAX_VALUE else value + delta

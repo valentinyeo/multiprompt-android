@@ -218,7 +218,7 @@ class VoiceCallController(
             recorder = newRecorder
             speaker = newSpeaker
             val turnPace = loadTurnPace()
-            duplex = DuplexProcessor(newRecorder.aecState, turnPace)
+            duplex = DuplexProcessor(turnPace)
             lastSpoken = ""
             pendingRequestId = null
             summarySending = false
@@ -254,8 +254,9 @@ class VoiceCallController(
                     continue
                 }
                 val frame = if (count == buffer.size) buffer.copyOf() else buffer.copyOf(count)
-                val events = synchronized(lock) { duplex.stepFrame(frame) }
-                handleDuplexEvents(events)
+                synchronized(lock) {
+                    handleDuplexEvents(duplex.stepFrame(frame, speaker?.currentPlaybackRms() ?: 0f))
+                }
             }
         }
         return true
@@ -271,7 +272,6 @@ class VoiceCallController(
             restartHoldTimer()
             return
         }
-        var wasSpeaking = false
         val request = synchronized(lock) {
             val before = _state.value
             if (!before.isActive) return
@@ -282,7 +282,7 @@ class VoiceCallController(
                 else -> -1
             }
             clearHold()
-            wasSpeaking = resetReply()
+            cancelReply()
             val utterance = if (continued >= 0) stitchContinuation(before.turns[continued].text, text) else text
             updateState { state ->
                 state.copy(
@@ -301,7 +301,6 @@ class VoiceCallController(
                 claimLastUserTurn()
             }
         }
-        if (wasSpeaking) runCatching { speaker?.stop() }
         request?.let(::sendTurn)
     }
 
@@ -704,80 +703,71 @@ class VoiceCallController(
     }
 
     private fun speakReply(spoken: String, seq: Long) {
-        synchronized(lock) { lastSpoken = spoken }
-        val ready = synchronized(lock) { speaker }
-        if (spoken.isEmpty() || ready == null) {
-            if (isCurrent(seq)) {
-                updateState { it.copy(phase = VoiceCallPhase.LISTENING) }
-                synchronized(lock) { duplex.setSpeaking(false) }
+        val job = synchronized(lock) {
+            if (requestSeq != seq) return
+            if (spoken.isEmpty() || speaker == null || speechActive) {
+                _state.value = _state.value.copy(phase = VoiceCallPhase.LISTENING)
+                duplex.setSpeaking(false)
+                return
             }
-            return
+            val speed = _state.value.speed
+            scope.launch(start = CoroutineStart.LAZY) {
+                val result: Result<ByteArray> = try {
+                    tts(spoken, speed)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Throwable) {
+                    Result.failure(failure)
+                }
+                finishSpeech(seq, spoken, result)
+            }.also { ttsJob = it }
         }
-        val speed = _state.value.speed
-        val job = scope.launch(start = CoroutineStart.LAZY) {
-            val result: Result<ByteArray> = try {
-                tts(spoken, speed)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Throwable) {
-                Result.failure(failure)
-            }
-            finishSpeech(seq, result)
-        }
-        synchronized(lock) { ttsJob = job }
         job.start()
     }
 
-    private fun finishSpeech(seq: Long, result: Result<ByteArray>) {
+    private fun finishSpeech(seq: Long, spoken: String, result: Result<ByteArray>) {
         val audio = result.getOrNull()
         val failure = result.exceptionOrNull()
-        var playback: Pair<VoiceCallSpeaker, ByteArray>? = null
-        val active = synchronized(lock) {
-            if (requestSeq != seq) {
-                false
-            } else {
-                ttsJob = null
-                val currentSpeaker = speaker
-                if (audio == null || audio.isEmpty() || currentSpeaker == null) {
-                    val state = _state.value
-                    _state.value = state.copy(
-                        phase = VoiceCallPhase.LISTENING,
-                        error = failure?.message?.takeIf { it.isNotBlank() } ?: state.error,
-                    )
-                    duplex.setSpeaking(false)
-                    false
-                } else {
-                    _state.value = _state.value.copy(phase = _state.value.phase.startSpeaking())
-                    duplex.setSpeaking(true)
-                    playback = currentSpeaker to audio
-                    true
-                }
+        synchronized(lock) {
+            if (requestSeq != seq) return
+            ttsJob = null
+            val currentSpeaker = speaker
+            if (audio == null || audio.isEmpty() || currentSpeaker == null || speechActive) {
+                val state = _state.value
+                _state.value = state.copy(
+                    phase = VoiceCallPhase.LISTENING,
+                    error = failure?.message?.takeIf { it.isNotBlank() } ?: state.error,
+                )
+                duplex.setSpeaking(false)
+                return
             }
+            lastSpoken = spoken
+            _state.value = _state.value.copy(phase = _state.value.phase.startSpeaking())
+            duplex.setSpeaking(true)
+            currentSpeaker.playPcm24k(audio) { finishSpeaking(seq) }
         }
-        if (active) playback?.let { (target, pcm) -> target.playPcm24k(pcm) { finishSpeaking(seq) } }
     }
 
     private fun finishSpeaking(seq: Long) {
-        if (!isCurrent(seq)) return
-        updateState { it.copy(phase = it.phase.finishSpeaking()) }
-        synchronized(lock) { duplex.setSpeaking(false) }
+        synchronized(lock) {
+            if (requestSeq != seq) return
+            _state.value = _state.value.copy(phase = _state.value.phase.finishSpeaking())
+            duplex.setSpeaking(false)
+        }
     }
 
     private fun cancelReply() {
-        if (resetReply()) runCatching { speaker?.stop() }
-    }
-
-    private fun resetReply(): Boolean = synchronized(lock) {
-        pendingRequestId = null
-        turnJob?.cancel()
-        turnJob = null
-        ttsJob?.cancel()
-        ttsJob = null
-        requestSeq += 1
-        val wasSpeaking = _state.value.phase == VoiceCallPhase.SPEAKING
-        duplex.setSpeaking(false)
-        updateState { if (it.isActive) it.copy(phase = VoiceCallPhase.LISTENING) else it }
-        wasSpeaking
+        synchronized(lock) {
+            pendingRequestId = null
+            turnJob?.cancel()
+            turnJob = null
+            ttsJob?.cancel()
+            ttsJob = null
+            requestSeq += 1
+            if (_state.value.phase == VoiceCallPhase.SPEAKING) runCatching { speaker?.stop() }
+            duplex.setSpeaking(false)
+            updateState { if (it.isActive) it.copy(phase = VoiceCallPhase.LISTENING) else it }
+        }
     }
 
     private fun failTurn(seq: Long, message: String) {
