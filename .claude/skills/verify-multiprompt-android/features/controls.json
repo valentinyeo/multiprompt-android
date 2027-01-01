@@ -4078,6 +4078,15 @@
       }
     },
     {
+      "id": "attach-menu.paste-image",
+      "screen": "Attach menu",
+      "label": "Paste image",
+      "site": "app/src/main/java/dev/multiprompt/companion/ui/MultipromptApp.kt:top-level:KitMenuRow:04d5b4a1e6ca4a35:1",
+      "source": "app/src/main/java/dev/multiprompt/companion/ui/MultipromptApp.kt:6118",
+      "journey": null,
+      "missing": "No automated journey exercises this control and checks its result."
+    },
+    {
       "id": "attach-menu.add-file",
       "screen": "Attach menu",
       "label": "Add file",
@@ -5938,6 +5947,15 @@
       "label": "Add image",
       "site": "app/src/main/java/dev/multiprompt/companion/ui/DesignKit.kt:KitOptionPill:clickable:05f1cc3e776882d0:1",
       "source": "app/src/main/java/dev/multiprompt/companion/ui/DesignKit.kt:195",
+      "journey": null,
+      "missing": "No automated journey exercises this control and checks its result."
+    },
+    {
+      "id": "multibot-options.paste-image",
+      "screen": "Daemon chat options",
+      "label": "Paste image",
+      "site": "app/src/main/java/dev/multiprompt/companion/ui/DesignKit.kt:KitOptionPill:selectable:8f241ba5a420dbc8:1",
+      "source": "app/src/main/java/dev/multiprompt/companion/ui/DesignKit.kt:198",
       "journey": null,
       "missing": "No automated journey exercises this control and checks its result."
     },
