@@ -318,6 +318,29 @@ class ChatOptionsTrayTest {
         compose.onNodeWithText("High").assertIsNotSelected()
     }
 
+    @Test fun optionsPanelOffersPasteImageOnlyWithAnImageOnTheClipboard() {
+        var pasted = 0
+        var offered by mutableStateOf(false)
+        render {
+            MultibotOptionsPanel(
+                agent = "claude",
+                options = MultibotSessionOptions(),
+                harnesses = emptyList(),
+                workers = 0,
+                onSelect = {},
+                onAddImage = {},
+                onAddFile = {},
+                onSwitchAi = {},
+                onWorkers = {},
+                onPasteImage = if (offered) ({ pasted++ }) else null,
+            )
+        }
+        compose.onNodeWithText("Paste image").assertDoesNotExist()
+        compose.runOnIdle { offered = true }
+        compose.onNodeWithText("Paste image").performClick()
+        compose.runOnIdle { assertEquals(1, pasted) }
+    }
+
     @Test fun optionsPanelKeepsAddImageAddFileSwitchAiAndWorkersReachable() {
         var images = 0
         var files = 0

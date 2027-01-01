@@ -164,6 +164,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -215,6 +216,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.focus.focusRequester
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.view.ContentInfoCompat
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withLink
@@ -4473,7 +4475,8 @@ internal fun ReaderScreen(
     var imageKeyDialogVisible by remember(connection) { mutableStateOf(false) }
     var imageKeyDraft by remember(connection) { mutableStateOf("") }
     var imageKeyError by remember(connection) { mutableStateOf<String?>(null) }
-    var imageUploading by remember(connection) { mutableStateOf(false) }
+    var imageUploads by remember(connection) { mutableIntStateOf(0) }
+    val imageUploading = imageUploads > 0
     var imageUploadError by remember(connection) { mutableStateOf<String?>(null) }
     var dismissedComposerError by remember(connection) { mutableStateOf<String?>(null) }
     LaunchedEffect(microphoneError, dictationState.error, imageUploadError) {
@@ -4688,47 +4691,67 @@ internal fun ReaderScreen(
             }
         }
     }
-    val imagePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(maxItems = MAX_IMAGE_SELECTION),
-    ) { uris ->
-        if (uris.isNotEmpty()) {
-            imageUploading = true
-            imageUploadError = null
-            readerScope.launch {
+    val heldPastes = remember(connection) { mutableSetOf<ContentInfoCompat>() }
+    fun attachImageUris(uris: List<Uri>, pasted: Boolean = true, onFinished: () -> Unit = {}) {
+        val selected = uris.take(MAX_IMAGE_SELECTION)
+        if (selected.isEmpty()) {
+            onFinished()
+            return
+        }
+        val direct = session.isMultibot && !connection.bridged
+        fun failureText(error: Throwable): String = when {
+            pasted -> pastedImageFailure(error)
+            error.message != null -> error.message.orEmpty()
+            session.isMultibot -> "Could not send the image to the server"
+            else -> "Image upload failed"
+        }
+        imageUploads += 1
+        imageUploadError = null
+        readerScope.launch {
+            try {
+                val ready = direct || runCatching { screencast.prepare() }.getOrElse {
+                    imageUploadError = failureText(it)
+                    return@launch
+                }
+                if (!ready) {
+                    imageKeyDialogVisible = true
+                    return@launch
+                }
                 val uploadedUrls = buildList {
-                    uris.forEach { uri ->
+                    selected.forEach { uri ->
                         runCatching {
-                            if (session.isMultibot && !connection.bridged) {
+                            if (direct) {
                                 withContext(Dispatchers.IO) {
-                                    connection.sendFile(DeviceFile.from(draftContext.contentResolver, uri))
+                                    val image = DeviceFile.from(draftContext.contentResolver, uri)
+                                    check(image.size != 0L) { "The image is empty" }
+                                    connection.sendFile(image)
                                 }
                             } else {
                                 screencast.upload(uri)
                             }
                         }
                             .onSuccess(::add)
-                            .onFailure {
-                                imageUploadError = it.message ?: if (session.isMultibot) {
-                                    "Could not send the image to the server"
-                                } else {
-                                    "Image upload failed"
-                                }
-                            }
+                            .onFailure { imageUploadError = failureText(it) }
                     }
                 }
                 if (uploadedUrls.isNotEmpty()) {
                     imageAttachments = (imageAttachments + uploadedUrls).distinct()
                 }
-                imageUploading = false
+            } finally {
+                imageUploads -= 1
+                onFinished()
             }
         }
     }
+    val imagePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(maxItems = MAX_IMAGE_SELECTION),
+    ) { uris -> attachImageUris(uris, pasted = false) }
     val pickImages: () -> Unit = {
         if (session.isMultibot && !connection.bridged) {
             imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         } else {
             readerScope.launch {
-                imageUploading = true
+                imageUploads += 1
                 try {
                     if (screencast.prepare()) {
                         imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -4736,7 +4759,7 @@ internal fun ReaderScreen(
                         imageKeyDialogVisible = true
                     }
                 } finally {
-                    imageUploading = false
+                    imageUploads -= 1
                 }
             }
             Unit
@@ -4746,7 +4769,7 @@ internal fun ReaderScreen(
         ActivityResultContracts.OpenMultipleDocuments(),
     ) { uris ->
         if (uris.isNotEmpty()) {
-            imageUploading = true
+            imageUploads += 1
             imageUploadError = null
             readerScope.launch {
                 val serverPaths = buildList {
@@ -4763,11 +4786,32 @@ internal fun ReaderScreen(
                 if (serverPaths.isNotEmpty()) {
                     imageAttachments = (imageAttachments + serverPaths).distinct()
                 }
-                imageUploading = false
+                imageUploads -= 1
             }
         }
     }
     val dictationActive = dictationState.status.active
+    val clipboardImageUris: () -> List<Uri> = {
+        val clipboard = draftContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        extractClipboardImageUris(clipboard.primaryClip) { uri -> draftContext.contentResolver.getType(uri) }
+    }
+    val pasteClipboardImage: () -> Unit = {
+        val uris = clipboardImageUris()
+        if (uris.isEmpty()) {
+            imageUploadError = CLIPBOARD_IMAGE_MISSING
+        } else {
+            attachImageUris(uris)
+        }
+    }
+    val pasteImageOffered = remember(attachMenuExpanded, multibotOptionsOpen, shellSession) {
+        !shellSession && (attachMenuExpanded || multibotOptionsOpen) && clipboardOffersImage(
+            (draftContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClipDescription,
+        )
+    }
+    ImageContentReceiver(enabled = !shellSession) { uris, payload ->
+        heldPastes += payload
+        attachImageUris(uris) { heldPastes -= payload }
+    }
     val readerView = LocalView.current
     DisposableEffect(readerView, dictationActive) {
         val previousKeepScreenOn = readerView.keepScreenOn
@@ -5848,6 +5892,14 @@ internal fun ReaderScreen(
                             multibotOptionsOpen = false
                             pickImages()
                         },
+                        onPasteImage = if (pasteImageOffered) {
+                            {
+                                multibotOptionsOpen = false
+                                pasteClipboardImage()
+                            }
+                        } else {
+                            null
+                        },
                         onAddFile = {
                             multibotOptionsOpen = false
                             filePicker.launch(arrayOf("*/*"))
@@ -6062,6 +6114,16 @@ internal fun ReaderScreen(
                                         pickImages()
                                     }
                                 )
+                                if (pasteImageOffered) {
+                                    KitMenuRow(
+                                        label = "Paste image",
+                                        icon = Icons.Outlined.OutlinedImage,
+                                        onClick = {
+                                            attachMenuExpanded = false
+                                            pasteClipboardImage()
+                                        },
+                                    )
+                                }
                                 KitMenuRow(
                                     label = "Add file",
                                     icon = Icons.Outlined.AttachFile,
@@ -6143,88 +6205,97 @@ internal fun ReaderScreen(
                         if (skillSpans.isEmpty()) VisualTransformation.None else SkillPillText(skillSpans, skillAccent(sunlightMode))
                     }
                     if (TypingProbe.enabled) androidx.compose.runtime.SideEffect { TypingProbe.composed("Composer") }
-                    BasicTextField(
-                        value = promptField.value,
-                        onValueChange = {
-                            if (TypingProbe.enabled && it.text != promptField.value.text) TypingProbe.edited()
-                            if (it.text != promptField.value.text) terminalCommandNotice = null
-                            if (it.text != promptField.value.text) connection.clearActionError()
-                            if (it.text != promptField.value.text) queuedSelection = null
-                            val held = if (shellSession) null else holdPastedSecrets(promptField.value, it)
-                            held?.secrets?.forEach { secret -> composerSecrets.hold(secret) }
-                            promptField.value = held?.field ?: it
-                        },
-                        modifier = Modifier.weight(1f).heightIn(min = Kit.ControlInnerSize).focusRequester(promptFocusRequester)
-                            .onPreviewKeyEvent { event ->
-                                val pasted = if (isPlainPasteShortcut(event)) {
-                                    (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                                        .primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                                } else {
-                                    ""
-                                }
-                                if (pasted.isNotEmpty()) {
-                                    promptField.value = insertAtSelection(promptField.value, pasted)
-                                    queuedSelection = null
-                                    true
-                                } else {
-                                    val result = reduceQueuedPromptKey(
-                                        event = event,
-                                        selection = queuedSelection,
-                                        prompts = if (session.isMultibot) connection.state.value.queued else emptyList(),
-                                        field = promptField.value,
-                                        pickerOpen = composerPicker.value.open || searchOpen || menuExpanded || attachMenuExpanded,
-                                    )
-                                    queuedSelection = result.nextSelection
-                                    when (val action = result.action) {
-                                        is QueuedNavAction.Edit -> editQueuedPrompt(action.prompt)
-                                        is QueuedNavAction.SendNow -> sendAgainPrompt(action.prompt)
-                                        is QueuedNavAction.Delete -> cancelQueuedPrompt(action.prompt)
-                                        null -> Unit
-                                    }
-                                    result.consumed
-                                }
-                            }
-                            .drawWithContent {
-                                drawContent()
-                                if (sendMarkPending && prompt.isEmpty()) {
-                                    SendTiming.mark("box_cleared_frame")
-                                    sendMarkPending = false
-                                }
+                    ImageKeyboardInput(enabled = !shellSession) {
+                        BasicTextField(
+                            value = promptField.value,
+                            onValueChange = {
+                                if (TypingProbe.enabled && it.text != promptField.value.text) TypingProbe.edited()
+                                if (it.text != promptField.value.text) terminalCommandNotice = null
+                                if (it.text != promptField.value.text) connection.clearActionError()
+                                if (it.text != promptField.value.text) queuedSelection = null
+                                val held = if (shellSession) null else holdPastedSecrets(promptField.value, it)
+                                held?.secrets?.forEach { secret -> composerSecrets.hold(secret) }
+                                promptField.value = held?.field ?: it
                             },
-                        textStyle = composerText,
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        visualTransformation = skillText,
-                        onTextLayout = { TypingProbe.laidOut("ComposerText") },
-                        minLines = 1,
-                        maxLines = ReaderComposerMaxLines,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(onSend = { submitPrompt() }),
-                        readOnly = false,
-                        decorationBox = { inner ->
-                            Column(Modifier.padding(horizontal = Kit.InnerInset)) {
-                                replyTo?.let { quoted ->
-                                    ReplyQuoteBar(
-                                        message = quoted,
-                                        sunlight = sunlightMode,
-                                        onCancel = { replyTo = null },
-                                        modifier = Modifier.padding(top = Kit.InnerInset),
-                                    )
+                            modifier = Modifier.weight(1f).heightIn(min = Kit.ControlInnerSize).focusRequester(promptFocusRequester)
+                                .onPreviewKeyEvent { event ->
+                                    if (!shellSession && isImagePasteShortcut(event)) {
+                                        val images = clipboardImageUris()
+                                        if (images.isNotEmpty()) {
+                                            if (event.nativeKeyEvent.repeatCount == 0) attachImageUris(images)
+                                            return@onPreviewKeyEvent true
+                                        }
+                                    }
+                                    val pasted = if (isPlainPasteShortcut(event)) {
+                                        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                                            .primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                                    } else {
+                                        ""
+                                    }
+                                    if (pasted.isNotEmpty()) {
+                                        promptField.value = insertAtSelection(promptField.value, pasted)
+                                        queuedSelection = null
+                                        true
+                                    } else {
+                                        val result = reduceQueuedPromptKey(
+                                            event = event,
+                                            selection = queuedSelection,
+                                            prompts = if (session.isMultibot) connection.state.value.queued else emptyList(),
+                                            field = promptField.value,
+                                            pickerOpen = composerPicker.value.open || searchOpen || menuExpanded || attachMenuExpanded,
+                                        )
+                                        queuedSelection = result.nextSelection
+                                        when (val action = result.action) {
+                                            is QueuedNavAction.Edit -> editQueuedPrompt(action.prompt)
+                                            is QueuedNavAction.SendNow -> sendAgainPrompt(action.prompt)
+                                            is QueuedNavAction.Delete -> cancelQueuedPrompt(action.prompt)
+                                            null -> Unit
+                                        }
+                                        result.consumed
+                                    }
                                 }
-                                Box(Modifier.fillMaxWidth().heightIn(min = Kit.ControlInnerSize).padding(vertical = Kit.ControlTextInset)) {
-                                    if (prompt.isEmpty()) {
-                                        Text(
-                                            if (working) "Queue another message..." else "Message ${session.displayName}",
-                                            style = composerText,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                .drawWithContent {
+                                    drawContent()
+                                    if (sendMarkPending && prompt.isEmpty()) {
+                                        SendTiming.mark("box_cleared_frame")
+                                        sendMarkPending = false
+                                    }
+                                },
+                            textStyle = composerText,
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            visualTransformation = skillText,
+                            onTextLayout = { TypingProbe.laidOut("ComposerText") },
+                            minLines = 1,
+                            maxLines = ReaderComposerMaxLines,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(onSend = { submitPrompt() }),
+                            readOnly = false,
+                            decorationBox = { inner ->
+                                Column(Modifier.padding(horizontal = Kit.InnerInset)) {
+                                    replyTo?.let { quoted ->
+                                        ReplyQuoteBar(
+                                            message = quoted,
+                                            sunlight = sunlightMode,
+                                            onCancel = { replyTo = null },
+                                            modifier = Modifier.padding(top = Kit.InnerInset),
                                         )
                                     }
-                                    inner()
+                                    Box(Modifier.fillMaxWidth().heightIn(min = Kit.ControlInnerSize).padding(vertical = Kit.ControlTextInset)) {
+                                        if (prompt.isEmpty()) {
+                                            Text(
+                                                if (working) "Queue another message..." else "Message ${session.displayName}",
+                                                style = composerText,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        inner()
+                                    }
                                 }
-                            }
-                        },
-                    )
+                            },
+                        )
+                    }
                     if (dictationState.status in listOf(DictationStatus.CONNECTING, DictationStatus.FINISHING)) {
                         CircularProgressIndicator(Modifier.size(Kit.ControlInnerSize), strokeWidth = 2.dp)
                     } else if (dictationActive) {
@@ -7681,6 +7752,7 @@ internal fun MultibotOptionsPanel(
     sessionEffort: String? = null,
     hostId: String = "",
     hostCliVersions: HostCliVersions = emptyMap(),
+    onPasteImage: (() -> Unit)? = null,
 ) {
     val caps = MultibotOptions.capabilities(agent)
     val modelsList = remember(agent, harnesses, models) { MultibotOptions.modelChoices(agent, harnesses, models) }
@@ -7747,6 +7819,9 @@ internal fun MultibotOptionsPanel(
                     modifier = Modifier.testTag("options-permission-host-hint"),
                 )
             }
+        }
+        if (onPasteImage != null) {
+            KitOptionPill(text = "Paste image", selected = false, onClick = onPasteImage, modifier = Modifier.fillMaxWidth())
         }
         Row(
             Modifier.fillMaxWidth().testTag("options-quick-actions"),
